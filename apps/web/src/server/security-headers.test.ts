@@ -123,7 +123,9 @@ describe("cabeceras de cada respuesta", () => {
 
   it("una ruta con token no manda su dirección a nadie y no se indexa", () => {
     const list = securityHeaders({ pathname: "/invite/x", nonce: "n", tokenPath: true }, HTTPS);
-    expect(header(list, "referrer-policy")).toBe("no-referrer");
+    // Only the site. With `no-referrer` the browser would send its forms with `Origin: null`, and the
+    // guard of `proxy.ts` would reject them.
+    expect(header(list, "referrer-policy")).toBe("strict-origin");
     expect(header(list, "x-robots-tag")).toBe("noindex, nofollow");
   });
 

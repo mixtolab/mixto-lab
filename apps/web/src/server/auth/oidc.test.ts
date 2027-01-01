@@ -1571,9 +1571,9 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const person = await linkedPerson();
     const lost = await browserOf(person.email);
     const here = await browserOf(person.email);
-    expect(await identificationOptions(db, person.id, true)).toEqual({
+    expect(await identificationOptions(db, person.id, [{ issuer: provider.issuer }])).toEqual({
       password: true,
-      provider: true,
+      providers: [{ issuer: provider.issuer }],
     });
     const result = await reauth(here, person.identity);
     expect(result.location).toBe(ACCOUNT_PATH);
@@ -1615,18 +1615,18 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const plain = await newPerson();
     const reads = provider.discoveryReads();
     // With the provider down or hung the screen is drawn the same: it does not wait for it.
-    expect(await identificationOptions(db, person.id, true)).toEqual({
+    expect(await identificationOptions(db, person.id, [{ issuer: provider.issuer }])).toEqual({
       password: true,
-      provider: true,
+      providers: [{ issuer: provider.issuer }],
     });
-    expect(await identificationOptions(db, plain.id, true)).toEqual({
+    expect(await identificationOptions(db, plain.id, [{ issuer: provider.issuer }])).toEqual({
       password: true,
-      provider: false,
+      providers: [],
     });
     // Without a provider in the installation, the saved identity does not offer that path.
-    expect(await identificationOptions(db, person.id, false)).toEqual({
+    expect(await identificationOptions(db, person.id, [])).toEqual({
       password: true,
-      provider: false,
+      providers: [],
     });
     expect(provider.discoveryReads()).toBe(reads);
   });

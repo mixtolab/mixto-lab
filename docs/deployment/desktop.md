@@ -100,6 +100,21 @@ With them, each version also has `mixto-lab-mac-arm64.dmg`. The last one is alwa
 Without any of them, the version is published only for the apps already installed. The reasoning is in
 [ADR 0314](../adr/0314-the-desktop-app-is-signed-for-any-mac.md).
 
+### Signing in with Google
+
+The app signs people in with Google without them setting anything up, if it is built with its own Google client (ADR
+[0383](../adr/0383-google-apple-and-another-provider-set-up-from-the-app.md)). It is a client of the type "Desktop
+app", created in [Google Cloud](https://console.cloud.google.com/auth/clients), in two secrets of the repository:
+
+```sh
+gh secret set GOOGLE_DESKTOP_CLIENT_ID
+gh secret set GOOGLE_DESKTOP_CLIENT_SECRET
+```
+
+Google does not treat that secret as confidential: it travels inside the app, and anybody can read it there. Without
+the two, the app is the same and its button only appears if whoever uses it writes a client of theirs in Settings, Sign-in.
+With only one, the build stops. Apple does not allow its sign-in in an app that is not from its store.
+
 ## Where the data is
 
 In `~/Library/Application Support/com.mixtolab.desktop`: the database, the uploaded files, the logs

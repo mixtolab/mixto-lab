@@ -21,7 +21,7 @@ import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { and, eq, sql } from "drizzle-orm";
 import { PgDatabase } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeOwnPassword } from "./account";
+import { changeOwnPassword, createOwnPassword, markIdentified } from "./account";
 import { type AuthConfig, createAuth } from "./auth";
 import type * as PasswordHash from "./password-hash";
 import { hashPassword, needsRehash, verifyPassword } from "./password-hash";
@@ -306,6 +306,34 @@ describe("2. el hash nuevo usa el costo de OWASP y guarda sus parámetros", {
     await completePasswordReset(db, { token: link.token, password: "otra frase para el enlace 8" });
     expect(await stored(person.id)).toMatch(CURRENT_FORMAT);
     expect(await signIn(person.email, "otra frase para el enlace 8")).toMatchObject({ ok: true });
+  });
+
+  it("the one created by whoever signed in only with a provider (ADR 0383)", async () => {
+    for (const place of ["empty", "missing"]) {
+      const person = await newPerson();
+      const here = await browser(person.email, LEGACY.password);
+      if (place === "empty") {
+        await db.update(account).set({ password: null }).where(credentialOf(person.id));
+      } else {
+        await db.delete(account).where(credentialOf(person.id));
+      }
+      const [row] = await db.select().from(session).where(eq(session.id, here.sessionId));
+      const who = { userId: person.id, sessionId: here.sessionId };
+      const marked = { ...who, sessionToken: row?.token ?? "", ageSeconds: 0 };
+      const sessionToken = (await markIdentified(db, marked)) ?? "";
+      const created = await createOwnPassword(
+        { db, logger },
+        {
+          ...who,
+          sessionToken,
+          newPassword: NEW_PASSWORD,
+          address: null,
+        },
+      );
+      expect(created, place).toMatchObject({ ok: true });
+      expect(await stored(person.id)).toMatch(CURRENT_FORMAT);
+      expect(await signIn(person.email, NEW_PASSWORD)).toMatchObject({ ok: true });
+    }
   });
 
   it("al restablecer la de una cuenta que entraba solo con el proveedor: la crea", async () => {

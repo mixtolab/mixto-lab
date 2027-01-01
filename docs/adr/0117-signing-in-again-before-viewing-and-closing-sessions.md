@@ -2,7 +2,9 @@
 
 Phase and task: F1
 
-Date: 2026-11-23. Status: accepted, reviewed. Fix (SA-15 of the [control
+Date: 2026-11-23. Status: accepted, reviewed; one point added by [ADR
+0383](0383-google-apple-and-another-provider-set-up-from-the-app.md): with Google and Apple, which do not say
+when the person identified, going there and back confirms it. Fix (SA-15 of the [control
 list](../security/checklist.md)). It touches sensitive paths: `apps/web/src/server/auth/` (`account.ts`,
 `oidc.ts`, `oidc-http.ts`, `policy.ts`, `throttle.ts`, `users.ts` and the test provider
 `testing/fake-oidc-provider.ts`), the route `app/api/auth/oidc/start` and `packages/db/src/schema.ts` (a

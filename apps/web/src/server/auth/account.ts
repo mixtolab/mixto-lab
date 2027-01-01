@@ -30,7 +30,7 @@
  *   identifying again) leaves here only towards whoever sets the cookie (`issueSessionCookie`).
  *   Neither goes in a result nor in the log.
  */
-import type { Logger } from "@mixto/core";
+import type { AuditAction, Logger } from "@mixto/core";
 import {
   account,
   clearAttempts,
@@ -42,10 +42,11 @@ import {
   session,
   user,
 } from "@mixto/db";
-import { and, desc, eq, gt, inArray, not, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, not, sql } from "drizzle-orm";
 import { hashPassword, type TurnOptions, verifyPassword } from "./password-hash";
 import { membershipsOf } from "./password-reset";
 import { PASSWORD_MAX_LENGTH, REAUTH_WINDOW_MS, SESSION_PROOF_THROTTLE } from "./policy";
+import { plainIssuer, waysOf } from "./provider-kinds";
 import {
   newSessionToken,
   type SessionLimits,
@@ -122,7 +123,7 @@ type Standing =
  * number alone. Whoever also changes something calls it inside their transaction, with the row
  * already locked.
  */
-async function standingOf(db: DatabaseExecutor, who: SessionRef): Promise<Standing> {
+export async function standingOf(db: DatabaseExecutor, who: SessionRef): Promise<Standing> {
   const [own] = await db
     .select({
       presented: sql<boolean>`${session.token} = ${who.sessionToken}`,
@@ -237,33 +238,19 @@ export async function reidentifyWithPassword(
   return { ok: true };
 }
 
-/** How a person can identify again from the account. */
-export interface IdentificationOptions {
+/** What an account signs in with. */
+export interface SignInWays {
   /** Has a password in the installation. */
   password: boolean;
-  /**
-   * The installation has an identity provider and the person has a provider identity linked. It
-   * only decides whether the button is shown: who identifies themselves is checked on the way back.
-   */
-  provider: boolean;
+  /** The issuers of the identities it has linked, also of providers that are no longer set up. */
+  issuers: readonly string[];
 }
 
 /**
- * Which ways the person has to identify again: their password, if they have one here, and the
- * provider (`providerConfigured`: the installation has one), if they have a linked provider
- * identity. Whoever has a password and forgot it, but signs in with the provider, still has the
- * second.
- *
- * It asks the provider nothing: the screen waits for nobody outside to be drawn. That is why it does
- * not tell today's provider identity from one of an earlier provider (if the installation changed
- * issuer); whoever only has an earlier one is told on the way back that the provider did not
- * confirm.
+ * What a person signs in with. It asks the providers nothing: the screen waits for nobody outside
+ * to be drawn.
  */
-export async function identificationOptions(
-  db: DatabaseExecutor,
-  userId: string,
-  providerConfigured: boolean,
-): Promise<IdentificationOptions> {
+export async function signInWaysOf(db: DatabaseExecutor, userId: string): Promise<SignInWays> {
   const rows = await db
     .select({ providerId: account.providerId, password: account.password })
     .from(account)
@@ -275,8 +262,44 @@ export async function identificationOptions(
         typeof row.password === "string" &&
         row.password !== "",
     ),
-    provider:
-      providerConfigured && rows.some((row) => row.providerId.startsWith(OIDC_PROVIDER_PREFIX)),
+    issuers: rows.flatMap(({ providerId }) =>
+      providerId.startsWith(OIDC_PROVIDER_PREFIX)
+        ? [plainIssuer(providerId.slice(OIDC_PROVIDER_PREFIX.length))]
+        : [],
+    ),
+  };
+}
+
+/** How a person can identify again from the account. */
+export interface IdentificationOptions<P> {
+  /** Has a password in the installation. */
+  password: boolean;
+  /**
+   * The providers of the installation that serve this person. It only decides which buttons are
+   * shown: who identifies themselves is checked on the way back.
+   */
+  providers: P[];
+}
+
+/**
+ * Which ways the person has to identify again: their password, if they have one here, and each of
+ * the providers the installation has (`providers`) that they have linked. Whoever has a password and
+ * forgot it, but signs in with the provider, still has the second. One that cannot prove a new
+ * identification (`./provider-kinds`) only serves whoever has no password (ADR 0383).
+ */
+export async function identificationOptions<P extends { issuer: string }>(
+  db: DatabaseExecutor,
+  userId: string,
+  providers: readonly P[],
+): Promise<IdentificationOptions<P>> {
+  const { password, issuers } = await signInWaysOf(db, userId);
+  return {
+    password,
+    providers: providers.filter(
+      ({ issuer }) =>
+        issuers.includes(plainIssuer(issuer)) &&
+        (!password || waysOf(issuer).reauth === "auth_time"),
+    ),
   };
 }
 
@@ -693,6 +716,69 @@ async function replacePassword(
   });
 }
 
+export type CreatePasswordResult =
+  | { ok: true; email: string; name: string; locale: string | null }
+  /** It has one already: that is changed with the current one. */
+  | { ok: false; reason: "has_password" }
+  | { ok: false; reason: "identify_first" }
+  | { ok: false; reason: "session_closed" };
+
+/**
+ * Gives a password to an account that signs in only with a provider (ADR 0383). There is no current
+ * one to ask for, so what it asks is that this session identified itself again recently (ADR 0117).
+ * Throws `validation_failed` if the password does not comply.
+ */
+export async function createOwnPassword(
+  deps: AccountDeps,
+  input: SessionRef & { newPassword: string; address: string | null },
+): Promise<CreatePasswordResult> {
+  const { db } = deps;
+  const [person] = await db
+    .select({ email: user.email, name: user.name })
+    .from(user)
+    .where(eq(user.id, input.userId));
+  if (!person) return SESSION_CLOSED;
+  assertPasswordAllowed(input.newPassword, person);
+  if (!(await identifiedRecently(db, input))) return IDENTIFY_FIRST;
+  const passwordHash = await hashPassword(input.newPassword, WAIT_TURN);
+  return db.transaction(async (tx): Promise<CreatePasswordResult> => {
+    // Hashing takes a while: what was true before it is looked at again.
+    const standing = await standingOf(tx, input);
+    if (standing === "gone") return SESSION_CLOSED;
+    if (standing === "not_identified") return IDENTIFY_FIRST;
+    // The place of the password may be there and empty.
+    const filled = await tx
+      .update(account)
+      .set({ password: passwordHash, updatedAt: new Date() })
+      .where(
+        and(
+          eq(account.userId, input.userId),
+          eq(account.providerId, CREDENTIAL_PROVIDER),
+          isNull(account.password),
+        ),
+      )
+      .returning({ id: account.id });
+    if (filled.length === 0) {
+      const added = await tx
+        .insert(account)
+        .values({
+          userId: input.userId,
+          providerId: CREDENTIAL_PROVIDER,
+          accountId: input.userId,
+          password: passwordHash,
+        })
+        .onConflictDoNothing({ target: [account.providerId, account.accountId] })
+        .returning({ id: account.id });
+      if (added.length === 0) return { ok: false, reason: "has_password" };
+    }
+    const owner = await auditOwnAccount(tx, input.userId, "account.password_created", {
+      after: {},
+      address: input.address,
+    });
+    return { ok: true, ...owner };
+  });
+}
+
 // ── Changing the name ──────────────────────────────────────────────────────────────────
 
 export type ChangeNameResult = { ok: true; name: string } | { ok: false; reason: "gone" };
@@ -731,15 +817,20 @@ export async function changeOwnName(
 /**
  * Leaves the row of a change to the account in each workspace of the person: there is a single
  * account for all. Who acts is the person themselves. The row carries their email and what changed
- * (how many sessions were closed, or the name); never a token, a session identifier or a password.
+ * (how many sessions were closed, the name, or the issuer of a provider); never a token, a session
+ * identifier, a password or who the person is at the provider.
  */
-async function auditOwnAccount(
+export async function auditOwnAccount(
   tx: DatabaseExecutor,
   userId: string,
-  action: "account.name_changed" | "account.password_changed" | "account.sessions_closed",
+  action: Extract<AuditAction, `account.${string}`>,
   detail: {
     before?: { name: string };
-    after: { name: string } | { sessionsClosed: number };
+    after:
+      | { name: string }
+      | { sessionsClosed: number }
+      | { provider: string; sessionsClosed?: number }
+      | Record<string, never>;
     address: string | null;
   },
 ): Promise<{ email: string; name: string; locale: string | null }> {

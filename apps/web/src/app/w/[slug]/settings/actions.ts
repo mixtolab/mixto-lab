@@ -8,7 +8,7 @@
 import { createLogger, isAppError } from "@mixto/core";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { identifyWithPassword } from "@/app/account/identify";
 import type { IdentifyState } from "@/app/account/types";
@@ -31,10 +31,11 @@ import { getPresentedSession, normalizeEmail, revokeUserSessions } from "@/serve
 import { clientAddress } from "@/server/auth/address";
 import { revokeAgentGrant } from "@/server/auth/agent-grants";
 import { registerActionDenied } from "@/server/auth/denied";
-import { getOidc } from "@/server/auth/instance";
+import { getResetSetup, reachProvider } from "@/server/auth/instance";
 import { createResetLinkAsAdmin, resetLink } from "@/server/auth/password-reset";
 import { LOGIN_PATH } from "@/server/auth/paths";
 import { PASSWORD_RESET_TTL_MS } from "@/server/auth/policy";
+import { isProviderKind, type ProviderKind } from "@/server/auth/provider-kinds";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
 import { isUniqueViolation, violatesConstraint } from "@/server/db-errors";
@@ -42,6 +43,12 @@ import { createInvitation, revokeInvitation } from "@/server/invitations";
 import { getMailer } from "@/server/mail";
 import { closeMemberSessions, removeMember, setMemberRole } from "@/server/members";
 import { getSecretBox } from "@/server/secrets";
+import {
+  type ProviderChange,
+  removeProvider,
+  saveProvider,
+  setProviderEnabled,
+} from "@/server/sign-in-settings";
 import { acceptFactoryTheme } from "@/server/theme";
 import { updateWorkspaceSettings } from "@/server/workspaces";
 
@@ -80,6 +87,9 @@ const KNOWN_REASONS = new Set([
   "mail_configured",
   "signs_in_with_provider",
   "theme_changed",
+  "own_way_in",
+  "provider_not_from_app",
+  "provider_on",
 ]);
 
 /** Notes a `403` of an action in the security log (ADR 0122). */
@@ -373,7 +383,7 @@ export async function createResetLinkAction(
         userId: text(form, "userId"),
         address: clientAddress(await headers(), config),
       },
-      { mailConfigured: getMailer() !== null, providerConfigured: getOidc() !== null },
+      { mailConfigured: getMailer() !== null, ...(await getResetSetup()) },
     );
     return {
       errors: {},
@@ -447,4 +457,106 @@ export async function removeAnalystAction(slug: string): Promise<void> {
   const ctx = await getWorkspaceContext(slug);
   await removeAnalystSettings({ db: getDb() }, ctx.actor, ctx.workspace.id);
   revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/analyst"));
+}
+
+export interface SignInProviderState extends FormState {
+  /** What was typed, to not lose it. The secret never comes back. */
+  typed?: { clientId: string; teamId: string; issuer: string; name: string };
+  /** How many people would be left without a way in: it is done if it is asked for again. */
+  leavesOut?: number;
+}
+
+const signInDeps = () => ({
+  db: getDb(),
+  box: getSecretBox(),
+  config: getConfig(),
+  reach: reachProvider,
+});
+
+/** The sign-in screen changes too, and the list of Settings says what is on. */
+function afterProviderChange(change: ProviderChange, ctx: WorkspaceContext): SignInProviderState {
+  if (!change.ok) return { errors: {}, leavesOut: change.leavesOut };
+  revalidatePath(workspaceHref(ctx.workspace.slug), "layout");
+  return { errors: {}, saved: true };
+}
+
+/** The kind comes from the browser with the rest: only the three there are. */
+function kindOr404(kind: string): ProviderKind {
+  if (!isProviderKind(kind)) notFound();
+  return kind;
+}
+
+/** Tries the keys of a provider and, if they are good, saves them and turns it on (ADR 0383). */
+export async function saveSignInProviderAction(
+  slug: string,
+  kind: string,
+  _prev: SignInProviderState,
+  form: FormData,
+): Promise<SignInProviderState> {
+  const ctx = await getWorkspaceContext(slug);
+  const typed = {
+    clientId: text(form, "clientId"),
+    teamId: text(form, "teamId"),
+    issuer: text(form, "issuer"),
+    name: text(form, "name"),
+  };
+  try {
+    const change = await saveProvider(
+      signInDeps(),
+      ctx.actor,
+      ctx.workspace.id,
+      kindOr404(kind),
+      { ...typed, keyId: text(form, "keyId"), secret: text(form, "secret") },
+      text(form, "confirmed") === "1",
+    );
+    return { ...afterProviderChange(change, ctx), typed };
+  } catch (error) {
+    unstable_rethrow(error);
+    const { field, problem } = isAppError(error) ? error.details : {};
+    if (typeof field === "string" && typeof problem === "string") {
+      return { errors: { [field]: problem }, typed };
+    }
+    return { errors: { form: await errorKey(error, "sign_in_provider.save", ctx) }, typed };
+  }
+}
+
+/** Turns a provider on or off, without forgetting its keys. */
+export async function turnSignInProviderAction(
+  slug: string,
+  kind: string,
+  _prev: SignInProviderState,
+  form: FormData,
+): Promise<SignInProviderState> {
+  const ctx = await getWorkspaceContext(slug);
+  try {
+    const change = await setProviderEnabled(
+      signInDeps(),
+      ctx.actor,
+      ctx.workspace.id,
+      kindOr404(kind),
+      text(form, "on") === "1",
+      text(form, "confirmed") === "1",
+    );
+    return afterProviderChange(change, ctx);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { errors: { form: await errorKey(error, "sign_in_provider.turn", ctx) } };
+  }
+}
+
+/** Forgets a provider that is off, with its keys. */
+export async function removeSignInProviderAction(
+  slug: string,
+  kind: string,
+  _prev: SignInProviderState,
+  _form: FormData,
+): Promise<SignInProviderState> {
+  const ctx = await getWorkspaceContext(slug);
+  try {
+    await removeProvider(signInDeps(), ctx.actor, ctx.workspace.id, kindOr404(kind));
+  } catch (error) {
+    unstable_rethrow(error);
+    return { errors: { form: await errorKey(error, "sign_in_provider.remove", ctx) } };
+  }
+  return afterProviderChange({ ok: true }, ctx);
 }

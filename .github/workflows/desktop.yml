@@ -44,7 +44,11 @@ jobs:
       - run: pnpm --filter @mixto/web build
       - run: pnpm --filter @mixto/web build:ops
       - run: pnpm --filter @mixto/db build:migrate
+      # With the Google client of the app, people sign in with Google without setting anything up (ADR 0383).
       - run: pnpm --filter @mixto/desktop run runtime
+        env:
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
       - run: pnpm --filter @mixto/desktop run app --version "$VERSION"
       # After compiling, so that nothing of what is compiled runs with the certificate at hand. Without any of the
       # secrets it publishes as before: updates and no disk image. With only some, it stops.

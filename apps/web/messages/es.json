@@ -219,7 +219,11 @@
       "formatLocaleByLanguage": "Como el idioma del espacio",
       "currency": "Moneda",
       "weekStart": "La semana empieza el",
-      "choose": "Elige una opción"
+      "choose": "Elige una opción",
+      "looks": "Así se ven tus cifras y fechas",
+      "looksWeek": "la semana parte el {day}",
+      "looksChange": "Cambiar",
+      "looksDone": "Listo"
     },
     "errors": {
       "required": "Este campo es obligatorio.",
@@ -264,7 +268,16 @@
       "noLocalPassword": "Tu cuenta no tiene contraseña aquí: entras con el proveedor de identidad.",
       "ownSessions": "Tus propias sesiones se cierran desde tu cuenta.",
       "theme_changed": "El tema cambió mientras lo mirabas. Recarga la página y revísalo de nuevo.",
-      "tooManyKeys": "Ya tienes el máximo de claves vigentes en este espacio. Revoca una primero."
+      "tooManyKeys": "Ya tienes el máximo de claves vigentes en este espacio. Revoca una primero.",
+      "providerExpired": "Pasó mucho rato desde que volviste de tu proveedor. Vuelve a continuar con él o escribe tu correo.",
+      "issuerUrl": "Escribe una dirección que empiece con https://, sin parámetros (?) ni #.",
+      "appleKey": "Ese archivo no es una clave de Apple. Es el que termina en .p8.",
+      "provider_unreachable": "No pudimos hablar con el proveedor. Revisa la dirección y la conexión a internet.",
+      "provider_keys": "El proveedor no reconoce estos datos. Revisa el ID y el secreto.",
+      "provider_return_address": "El proveedor reconoce el ID, pero no tiene registrada la dirección de vuelta del paso 2.",
+      "own_way_in": "Es lo único con lo que entras tú. Antes, crea una contraseña en Tu cuenta.",
+      "provider_not_from_app": "Este proveedor no se cambia desde la app.",
+      "provider_on": "Está activo. Apágalo primero."
     },
     "password": {
       "show": "Ver",
@@ -519,17 +532,20 @@
     }
   },
   "setup": {
-    "title": "Primer arranque",
-    "intro": "Crea la cuenta de quien será propietario y el primer espacio de trabajo. Después de esto, solo se entra por invitación.",
-    "ownerSection": "Tu cuenta",
-    "workspaceSection": "Tu espacio de trabajo",
+    "title": "Crea tu cuenta",
+    "intro": "{place, select, mac {La cuenta y tus datos se quedan en este Mac.} computer {La cuenta y tus datos se quedan en este equipo.} other {Es la primera vez que se abre este Mixto Lab. Quien crea esta cuenta lo administra; los demás entran con invitación.}}",
     "ownerName": "Tu nombre",
     "email": "Correo",
     "password": "Contraseña",
     "passwordHint": "Al menos {min} caracteres.",
-    "passwordConfirm": "Repite la contraseña",
-    "submit": "Crear y continuar",
-    "submitting": "Creando…"
+    "next": "Crear cuenta",
+    "spaceTitle": "Ponle nombre a tu espacio",
+    "spaceIntro": "Ahí quedan tus páginas y tus datos. Todo esto se cambia después en Ajustes.",
+    "arrivedAs": "Entraste como {name}",
+    "other": "Usar otra",
+    "submit": "Abrir mi espacio",
+    "submitting": "Un momento…",
+    "back": "Volver a tu cuenta"
   },
   "roles": {
     "owner": "Propietario",
@@ -816,7 +832,12 @@
         "theme_factory_accepted": "Tema de fábrica nuevo aceptado",
         "agent_settings_changed": "Interruptor o tope de los agentes cambiado",
         "analyst_settings_changed": "Modelo o clave del analista cambiados",
-        "account_name_changed": "Nombre cambiado desde la cuenta"
+        "account_name_changed": "Nombre cambiado desde la cuenta",
+        "account_password_created": "Contraseña creada desde la cuenta",
+        "account_provider_connected": "Cuenta de un proveedor conectada",
+        "account_provider_removed": "Cuenta de un proveedor quitada",
+        "sign_in_provider_changed": "Inicio de sesión cambiado",
+        "sign_in_provider_removed": "Proveedor de inicio de sesión quitado"
       }
     },
     "agents": {
@@ -1046,23 +1067,96 @@
     "values": {
       "on": "Encendido",
       "off": "Apagado"
+    },
+    "signIn": {
+      "title": "Inicio de sesión",
+      "intro": "Con qué se entra a este Mixto Lab. Lo que actives aquí aparece en la pantalla de entrada.",
+      "introDesktop": "Con qué se entra a este Mixto Lab.",
+      "password": "Correo y contraseña",
+      "always": "Siempre disponible",
+      "active": "Activo",
+      "activeWith": "Activo · {count, plural, one {entra # persona} other {entran # personas}}",
+      "byServer": "{state} · lo puso quien instaló este Mixto Lab",
+      "withApp": "Viene con la app. Se abre en tu navegador",
+      "withInstallation": "Viene con esta instalación",
+      "off": "Apagado",
+      "notSet": "Sin configurar",
+      "needsAddress": "Necesita que este Mixto Lab tenga un dominio propio con https",
+      "setUp": "Configurar",
+      "add": "Agregar",
+      "edit": "Editar",
+      "returnAddress": "Pega allá esta dirección de vuelta.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "clientId": "ID de cliente",
+      "secret": "Secreto",
+      "secretKept": "Guardado. Escribe otro solo para cambiarlo.",
+      "secretOnce": "Se guarda cifrado y no vuelve a mostrarse.",
+      "tryAndTurnOn": "Probar y activar",
+      "save": "Guardar",
+      "trying": "Probando…",
+      "saveAnyway": "Guardar de todas formas",
+      "turnOff": "Apagar",
+      "turnOffAnyway": "Apagar de todas formas",
+      "turnOn": "Encender",
+      "turnOffHint": "Al apagarlo deja de aparecer en la entrada. Las claves quedan guardadas.",
+      "remove": "Quitar con sus claves",
+      "leavesOut": "{count, plural, one {# persona entra solo con {name} y ya no podrá entrar. Antes, pídele que cree una contraseña en Tu cuenta.} other {# personas entran solo con {name} y ya no podrán entrar. Antes, pídeles que creen una contraseña en Tu cuenta.}}",
+      "who": "Quién puede entrar",
+      "whoBody": "Solo quien fue invitado. Entrar con Google, Apple u otro proveedor no crea cuentas.",
+      "invite": "Invitar a alguien",
+      "google": {
+        "title": "Google",
+        "make": "{desktop, select, yes {Crea el acceso en Google, del tipo «App de escritorio».} other {Crea el acceso en Google, del tipo «Aplicación web».}}",
+        "open": "Abrir Google Cloud",
+        "paste": "Pega aquí lo que te dio Google."
+      },
+      "apple": {
+        "title": "Apple",
+        "make": "En tu cuenta de desarrollador de Apple, crea un «Services ID» y una clave para iniciar sesión.",
+        "open": "Abrir Apple Developer",
+        "paste": "Pega aquí lo que te dio Apple.",
+        "clientId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "key": "Clave (.p8)",
+        "renewed": "Apple hace vencer el permiso cada 6 meses; Mixto Lab lo renueva solo.",
+        "desktop": "No se puede en la app de escritorio: Apple solo lo permite en sitios web y en apps del App Store",
+        "choose": "Elegir archivo",
+        "keyOnce": "Se guarda cifrada y no vuelve a mostrarse.",
+        "keyKept": "Guardada. Elige otra solo para cambiarla."
+      },
+      "other": {
+        "title": "Otro proveedor",
+        "what": "El de tu empresa, si usa OpenID Connect",
+        "make": "Crea el acceso en tu proveedor, para una aplicación web con OpenID Connect.",
+        "paste": "Pega aquí lo que te dio tu proveedor.",
+        "name": "Nombre para el botón",
+        "issuer": "Dirección del proveedor"
+      }
     }
   },
   "invite": {
-    "title": "Invitación a {workspace}",
-    "intro": "Te invitaron como {role} con el correo {email}.",
-    "createAccount": "Crea tu cuenta para entrar.",
+    "title": "{inviter} te invitó a {workspace}",
     "name": "Tu nombre",
     "password": "Contraseña",
     "passwordHint": "Al menos {min} caracteres.",
-    "passwordConfirm": "Repite la contraseña",
     "accept": "Aceptar y entrar",
     "accepting": "Entrando…",
-    "signInFirst": "Ya hay una cuenta con ese correo. Entra con ella y vuelve a abrir este enlace.",
+    "signInFirst": "Ya hay una cuenta con el correo {email}. Entra con ella y vuelves aquí.",
     "signIn": "Entrar",
     "wrongAccount": "Estás dentro como {email}. Para aceptar, sal y abre el enlace otra vez.",
     "invalidTitle": "Este enlace ya no sirve",
-    "invalidBody": "La invitación venció, ya se usó o fue anulada. Pide una nueva a quien te invitó."
+    "invalidBody": "La invitación venció, ya se usó o fue anulada. Pide una nueva a quien te invitó.",
+    "as": {
+      "owner": "Entras como propietario: puedes hacer todo, también en los ajustes.",
+      "admin": "Entras como administrador: puedes invitar personas y cambiar los ajustes.",
+      "editor": "Entras como editor: puedes crear y cambiar páginas.",
+      "viewer": "Entras como lector: puedes ver las páginas."
+    },
+    "asOther": "Entras como {role}.",
+    "or": "o crea una contraseña",
+    "email": "Correo"
   },
   "auth": {
     "backdrop": {
@@ -1075,7 +1169,7 @@
       "retry": "Intentar salir de nuevo"
     },
     "signIn": {
-      "title": "Entrar",
+      "title": "Entra a Mixto Lab",
       "email": "Correo",
       "password": "Contraseña",
       "submit": "Entrar",
@@ -1083,9 +1177,9 @@
       "invalid": "El correo o la contraseña no son correctos.",
       "blocked": "Demasiados intentos fallidos. Prueba de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
       "busy": "Hay muchas entradas a la vez en este momento. Prueba de nuevo en unos segundos.",
-      "or": "o",
-      "withProvider": "Entrar con {name}",
-      "withProviderGeneric": "Entrar con la cuenta de tu organización",
+      "or": "o con tu correo",
+      "withProvider": "Continuar con {name}",
+      "withProviderGeneric": "Continuar con la cuenta de tu organización",
       "handoff": {
         "title": "Entrando con tu proveedor",
         "link": "Continuar a tu proveedor de identidad"
@@ -1095,11 +1189,22 @@
         "oidc_email": "Tu proveedor no confirma tu correo, así que no podemos saber cuál es tu cuenta aquí.",
         "oidc_no_account": "No hay una cuenta con tu correo en esta instalación. Pide una invitación a quien la administra.",
         "oidc_conflict": "Tu cuenta ya está enlazada a otra identidad de este proveedor. Pide ayuda a quien administra la instalación.",
-        "oidc_rate_limited": "Hubo demasiados intentos de entrada con el proveedor desde tu red. Espera unos minutos o entra con tu correo y contraseña."
+        "oidc_rate_limited": "Hubo demasiados intentos de entrada con el proveedor desde tu red. Espera unos minutos o entra con tu correo y contraseña.",
+        "oidc_taken": "Esa cuenta ya entra aquí como otra persona. Elige otra o usa una contraseña."
       },
-      "forgot": "¿Olvidaste tu contraseña?",
-      "noAccount": "¿No tienes cuenta? Pide una invitación a quien administra tu espacio.",
-      "passwordChanged": "Tu contraseña cambió. Entra con la nueva."
+      "forgot": "¿La olvidaste?",
+      "noAccount": "¿No tienes cuenta? Aquí se entra con invitación. Pídesela a quien administra este Mixto Lab.",
+      "passwordChanged": "Tu contraseña cambió. Entra con la nueva.",
+      "lastTime": "la última vez",
+      "stranger": {
+        "title": "Ese correo no tiene cuenta aquí",
+        "body": "En este Mixto Lab se entra con invitación. Pídesela a quien lo administra, y ábrela con esta misma cuenta de {name}.",
+        "bodyGeneric": "En este Mixto Lab se entra con invitación. Pídesela a quien lo administra, y ábrela con esta misma cuenta.",
+        "bodyDesktop": "La cuenta de este Mixto Lab es otra. Elige la que usaste al crearla, o entra con tu correo y contraseña.",
+        "other": "Elegir otra cuenta de {name}",
+        "otherGeneric": "Elegir otra cuenta",
+        "email": "Entrar con correo y contraseña"
+      }
     },
     "link": {
       "title": "Enlaza tu cuenta",
@@ -1139,6 +1244,21 @@
       "invalidTitle": "Este enlace ya no sirve",
       "invalidBody": "El enlace venció, ya se usó o fue reemplazado por otro más nuevo. Pide uno nuevo.",
       "requestAnother": "Pedir otro enlace"
+    },
+    "browser": {
+      "title": "Termina en tu navegador",
+      "body": "Abrimos {name} ahí. Elige tu cuenta y vuelve: esta ventana entra sola.",
+      "waiting": "Esperando a {name}…",
+      "again": "Abrir {name} de nuevo",
+      "leave": "Entrar de otra forma",
+      "generic": "tu proveedor",
+      "goneTitle": "Se acabó el tiempo",
+      "goneBody": "Pasó mucho rato sin que volvieras del navegador. Empieza de nuevo.",
+      "startAgain": "Empezar de nuevo",
+      "doneTitle": "Ya puedes volver a Mixto Lab",
+      "doneBody": "Cierra esta pestaña: la ventana de Mixto Lab sigue sola.",
+      "lateTitle": "Esta entrada ya no sirve",
+      "lateBody": "Vuelve a la ventana de Mixto Lab y empieza de nuevo desde ahí."
     }
   },
   "account": {
@@ -1159,8 +1279,12 @@
       "submitting": "Cambiando…",
       "done": "Tu contraseña cambió. {count, plural, =0 {No tenías otras sesiones abiertas.} one {Se cerró # sesión más.} other {Se cerraron # sesiones más.}}",
       "blocked": "Demasiados intentos fallidos. Prueba de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
-      "providerOnly": "Entras con el proveedor de identidad de tu organización, así que tu cuenta no tiene una contraseña aquí. Se cambia en ese proveedor.",
-      "set": "Activa"
+      "set": "Activa",
+      "none": "Sin contraseña: entras solo con tu proveedor",
+      "create": "Crear",
+      "createSubmit": "Crear la contraseña",
+      "createHint": "Al menos {min} caracteres.",
+      "created": "Ya puedes entrar también con tu correo y esta contraseña."
     },
     "sessions": {
       "title": "Sesiones",
@@ -1192,7 +1316,24 @@
     "signIn": {
       "title": "Con qué entras",
       "provider": "La cuenta de tu organización",
-      "linked": "Conectada"
+      "linked": "Conectada",
+      "unlinked": "Sin conectar",
+      "connect": "Conectar",
+      "connectLabel": "Conectar {name}",
+      "remove": "Quitar",
+      "removeBody": "Ya no podrás entrar con {name}, y se cierran tus otras sesiones.",
+      "removeConfirm": "Quitar {name}",
+      "removed": "Quitada. {count, plural, =0 {No tenías otras sesiones abiertas.} one {Se cerró # sesión más.} other {Se cerraron # sesiones más.}}",
+      "onlyWayIn": "Es lo único con lo que entras. Para quitarla, primero crea una contraseña o conecta otra cuenta.",
+      "unexpected": "No pudimos quitarla. Intenta de nuevo.",
+      "identifyIntro": "Antes de cambiar con qué entras, confirma que eres tú.",
+      "identifyFailed": "No se pudo confirmar que eres tú. Inténtalo de nuevo.",
+      "identifyNone": "Desde aquí no tienes cómo confirmar que eres tú. Sal, vuelve a entrar y prueba de nuevo.",
+      "notices": {
+        "failed": "No se pudo conectar la cuenta. Intenta de nuevo.",
+        "taken": "Esa cuenta ya entra aquí como otra persona. Elige otra.",
+        "has_another": "Ya tienes conectada otra cuenta de ese proveedor. Quítala primero."
+      }
     },
     "preferences": {
       "title": "Idioma y apariencia",
@@ -1211,6 +1352,10 @@
     "passwordChangedFromAccount": {
       "subject": "Tu contraseña de {app} cambió",
       "body": "Hola, {name}:\n\nLa contraseña de tu cuenta en {app} ({url}) acaba de cambiar desde la pantalla de tu cuenta, y se cerraron tus otras sesiones abiertas.\n\nSi no fuiste tú, avisa de inmediato a quien administra la instalación."
+    },
+    "passwordCreated": {
+      "subject": "Tu cuenta de {app} ahora tiene contraseña",
+      "body": "Hola, {name}:\n\nTu cuenta en {app} ({url}) ya tiene una contraseña, creada desde la pantalla de tu cuenta. Puedes entrar con ella o como lo hacías.\n\nSi no fuiste tú, avisa de inmediato a quien administra la instalación."
     }
   },
   "datasets": {

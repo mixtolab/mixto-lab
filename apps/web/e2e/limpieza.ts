@@ -37,6 +37,7 @@ import {
   appEnvironment,
   FLOWS,
   FLOWS_BOOT,
+  FLOWS_DESKTOP,
   FLOWS_HTTPS,
   FLOWS_SERVERLESS,
   FLOWS_SERVERLESS_HTTPS,
@@ -56,6 +57,7 @@ export const ALL_INSTALLATIONS: readonly FlowsInstance[] = [
   FLOWS_HTTPS,
   FLOWS_SERVERLESS_HTTPS,
   FLOWS_WITH_OIDC,
+  FLOWS_DESKTOP,
   FLOWS_BOOT,
 ];
 

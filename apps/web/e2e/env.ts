@@ -2,11 +2,12 @@
  * Data of the walkthroughs' environment. Everything is made up and only serves these tests: the
  * databases create and drop themselves, and the keys open nothing outside them.
  *
- * There are five installations: the usual one, without email; a second one with email configured,
+ * There are six installations: the usual one, without email; a second one with email configured,
  * for the walkthrough of recovering the password by email; a third whose only connector is a fake
  * one (`conectores-de-prueba.ts`), to test the form with field classes the Postgres connector does
  * not use; a fourth that believes itself served over https, for the headers that only go with
- * https; and a fifth with an identity provider, for the walkthrough of signing in with a provider.
+ * https; a fifth with an identity provider, for the walkthrough of signing in with a provider; and a
+ * sixth as the desktop app starts it, for signing in through the person's browser (ADR 0383).
  * With a test S3 service two more are added in serverless mode: one without https and another that
  * believes itself served over https. What changes between them is decided on starting, which is why
  * one alone is not enough.
@@ -23,9 +24,11 @@ const PUERTOS = await puertosDeLaCorrida([
   "https",
   "serverlessHttps",
   "proveedor",
+  "escritorio",
   "arranque",
   "smtp",
   "oidc",
+  "google",
   "imagenes",
 ]);
 
@@ -51,6 +54,14 @@ export const FLOWS_OIDC_ISSUER = `http://127.0.0.1:${FLOWS_OIDC_PORT}`;
 export const FLOWS_OIDC_AUTHORIZATION_HOST = "localhost";
 export const FLOWS_OIDC_CLIENT_ID = "mixto-recorridos";
 export const FLOWS_OIDC_CLIENT_SECRET = "recorridos-oidc-secreto-inventado-01";
+/**
+ * The fake Google (`google-de-prueba.ts`, ADR 0383). In the installation with an identity provider
+ * its client is not in the variables: the walkthrough writes it in Settings. The desktop app brings
+ * it.
+ */
+export const FLOWS_GOOGLE_PORT = PUERTOS.google;
+export const FLOWS_GOOGLE_CLIENT_ID = "recorridos.apps.googleusercontent.com";
+export const FLOWS_GOOGLE_CLIENT_SECRET = "recorridos-google-secreto-inventado-01";
 
 /**
  * The foreign origin of the images (ADR 0212): the name the data writes and the port where the
@@ -75,8 +86,10 @@ export interface FlowsInstance {
   redisDatabase: number;
   /** Whether the installation has email configured. */
   mail: boolean;
-  /** Whether the installation has an identity provider configured. */
+  /** Whether the installation has an identity provider configured, and reaches the fake Google. */
   oidc: boolean;
+  /** Whether it starts as the desktop app starts it, with its Google client; that Google is the fake. */
+  desktop: boolean;
   /**
    * Whether it runs in serverless mode: files in an S3 service and nothing that runs after
    * responding.
@@ -110,6 +123,7 @@ function instance(
   options: {
     mail?: boolean;
     oidc?: boolean;
+    desktop?: boolean;
     testConnectors?: boolean;
     serverless?: boolean;
     https?: boolean;
@@ -127,6 +141,7 @@ function instance(
     redisDatabase,
     mail: options.mail === true,
     oidc: options.oidc === true,
+    desktop: options.desktop === true,
     testConnectors: options.testConnectors === true,
     serverless: options.serverless === true,
     reachDatabase: options.reachDatabase === true,
@@ -235,6 +250,10 @@ export const FLOWS_SERVERLESS_HTTPS = instance(
  * provider. The provider is the fake one, on `FLOWS_OIDC_PORT`.
  */
 export const FLOWS_WITH_OIDC = instance(PUERTOS.proveedor, `${BASE}_oidc`, 7, { oidc: true });
+/** The installation inside the desktop app (`apps/desktop/runtime/start.mjs`). */
+export const FLOWS_DESKTOP = instance(PUERTOS.escritorio, `${BASE}_escritorio`, 9, {
+  desktop: true,
+});
 
 /**
  * The serverless installation the migrations walkthrough starts by hand, over and over, and which
@@ -322,6 +341,13 @@ export function appEnvironment(
           OIDC_ISSUER: FLOWS_OIDC_ISSUER,
           OIDC_CLIENT_ID: FLOWS_OIDC_CLIENT_ID,
           OIDC_CLIENT_SECRET: FLOWS_OIDC_CLIENT_SECRET,
+        }
+      : {}),
+    ...(which.desktop
+      ? {
+          DESKTOP_APP: "1",
+          GOOGLE_CLIENT_ID: FLOWS_GOOGLE_CLIENT_ID,
+          GOOGLE_CLIENT_SECRET: FLOWS_GOOGLE_CLIENT_SECRET,
         }
       : {}),
   };

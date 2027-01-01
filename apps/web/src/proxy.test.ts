@@ -95,7 +95,7 @@ describe("cabeceras desde el paso previo", () => {
     const proxy = await proxyFor("http://localhost:3000");
     for (const path of ["/invite/abc", "/reset-password/abc"]) {
       const response = await proxy(request(`http://localhost:3000${path}`));
-      expect(response.headers.get("referrer-policy"), path).toBe("no-referrer");
+      expect(response.headers.get("referrer-policy"), path).toBe("strict-origin");
       expect(response.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
     }
     const listing = await proxy(request("http://localhost:3000/invite"));

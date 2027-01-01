@@ -100,6 +100,8 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
       OIDC_SCOPES: ${OIDC_SCOPES:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Sending email (optional). Without it, whoever administers the workspace creates the link
       # to change a password.
       SMTP_HOST: ${SMTP_HOST:-}

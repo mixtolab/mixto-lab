@@ -1,6 +1,7 @@
 "use client";
 
-import { Building2, KeyRound, Mail, Monitor, Moon, Smartphone, Sun, UserRound } from "lucide-react";
+import { buttonClass } from "@mixto/ui";
+import { KeyRound, Mail, Monitor, Moon, Smartphone, Sun, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -17,10 +18,20 @@ import { describedBy, Field, FormError, inputClass } from "@/components/forms/fi
 import { PasswordInput } from "@/components/forms/password-input";
 import { Segmented } from "@/components/pages/segmented";
 import { OpenRow } from "@/components/settings/open-row";
-import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
+import { SettingsRow } from "@/components/settings/section";
+import type { ProviderChoice } from "@/components/sign-in/provider-buttons";
+import { ProviderMark } from "@/components/sign-in/provider-mark";
+import { buttonDanger, buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { LOCALES, type Locale } from "@/i18n/locales";
 import { MODES, type Mode } from "@/lib/mode";
-import type { IdentifyState, NameState, PasswordState, SessionsState } from "./types";
+import { OIDC_START_PATH } from "@/server/auth/paths";
+import type {
+  DisconnectState,
+  IdentifyState,
+  NameState,
+  PasswordState,
+  SessionsState,
+} from "./types";
 
 type Action<S> = (state: S, form: FormData) => Promise<S>;
 
@@ -30,7 +41,6 @@ type Action<S> = (state: S, form: FormData) => Promise<S>;
  */
 const ICONS = {
   mail: Mail,
-  provider: Building2,
   password: KeyRound,
   computer: Monitor,
   phone: Smartphone,
@@ -87,73 +97,175 @@ export function NameRow({ name, action }: { name: string; action: Action<NameSta
 }
 
 /**
- * The password, changed in its own row: first the current one, then the new one. Passwords never
- * come back from the action: the form is left empty.
+ * The password, in its own row: to change it, first the current one and then the new one; whoever
+ * signs in only with a provider creates it, once they have identified again. Passwords never come
+ * back from the action: the form is left empty.
  */
 export function PasswordRow({
   action,
+  has,
+  identify,
   passwordMin,
 }: {
   action: Action<PasswordState>;
+  /** The account has a password here. */
+  has: boolean;
+  /** What to ask for before creating one; null if there is no need. */
+  identify: ReactNode;
   passwordMin: number;
 }) {
   const t = useTranslations("account.password");
   const [state, formAction, pending] = useActionState(action, { errors: {} });
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (state.sessionsClosed !== undefined) setOpen(false);
+    if (state.sessionsClosed !== undefined || state.created) setOpen(false);
   }, [state]);
   const errors = state.errors;
-  const hint = t("newHint", { min: passwordMin });
+  const hint = t(has ? "newHint" : "createHint", { min: passwordMin });
+  const said = open
+    ? null
+    : state.sessionsClosed !== undefined
+      ? t("done", { count: state.sessionsClosed })
+      : state.created
+        ? t("created")
+        : null;
   return (
     <OpenRow
       icon={<KeyRound aria-hidden className="size-4.5" />}
       name={t("title")}
-      value={
-        state.sessionsClosed !== undefined && !open ? (
-          <span role="status">{t("done", { count: state.sessionsClosed })}</span>
-        ) : (
-          t("set")
-        )
-      }
+      value={said ? <span role="status">{said}</span> : t(has ? "set" : "none")}
+      {...(has ? {} : { label: t("create") })}
       open={open}
       onOpenChange={setOpen}
     >
-      <form action={formAction} className="flex max-w-sm flex-col gap-3.5" noValidate>
-        <FormError error={errors.form} />
-        {state.blockedMinutes !== undefined ? (
-          <p
-            role="alert"
-            className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
-          >
-            {t("blocked", { minutes: state.blockedMinutes })}
-          </p>
-        ) : null}
-        <Field id="account-current" label={t("current")} error={errors.currentPassword}>
-          <PasswordInput
-            id="account-current"
-            name="currentPassword"
-            required
-            autoComplete="current-password"
-            {...describedBy("account-current", errors.currentPassword)}
-          />
-        </Field>
-        <Field id="account-new" label={t("new")} hint={hint} error={errors.password}>
-          <PasswordInput
-            id="account-new"
-            name="password"
-            required
-            minLength={passwordMin}
-            autoComplete="new-password"
-            {...describedBy("account-new", errors.password, hint)}
-          />
-        </Field>
-        <div>
-          <button type="submit" disabled={pending} className={buttonPrimary}>
-            {pending ? t("submitting") : t("submit")}
-          </button>
-        </div>
-      </form>
+      {identify ?? (
+        <form action={formAction} className="flex max-w-sm flex-col gap-3.5" noValidate>
+          <FormError error={errors.form} />
+          {state.blockedMinutes !== undefined ? (
+            <p
+              role="alert"
+              className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
+            >
+              {t("blocked", { minutes: state.blockedMinutes })}
+            </p>
+          ) : null}
+          {has ? (
+            <Field id="account-current" label={t("current")} error={errors.currentPassword}>
+              <PasswordInput
+                id="account-current"
+                name="currentPassword"
+                required
+                autoComplete="current-password"
+                {...describedBy("account-current", errors.currentPassword)}
+              />
+            </Field>
+          ) : null}
+          <Field id="account-new" label={t("new")} hint={hint} error={errors.password}>
+            <PasswordInput
+              id="account-new"
+              name="password"
+              required
+              minLength={passwordMin}
+              autoComplete="new-password"
+              {...describedBy("account-new", errors.password, hint)}
+            />
+          </Field>
+          <div>
+            <button type="submit" disabled={pending} className={buttonPrimary}>
+              {pending ? t("submitting") : t(has ? "submit" : "createSubmit")}
+            </button>
+          </div>
+        </form>
+      )}
+    </OpenRow>
+  );
+}
+
+/**
+ * One of the providers of the installation, in what the person signs in with (ADR 0383): to connect
+ * it or to remove it. Whoever has identified again a moment ago connects it with one press.
+ */
+export function ProviderRow({
+  provider: { id, kind, name },
+  connected,
+  onlyWayIn,
+  screen,
+  identify,
+  disconnect,
+}: {
+  provider: ProviderChoice;
+  connected: boolean;
+  /** Without it the person could not come back in. */
+  onlyWayIn: boolean;
+  screen: string;
+  /** What to ask for before changing it; null if there is no need. */
+  identify: ReactNode;
+  disconnect: Action<DisconnectState>;
+}) {
+  const t = useTranslations("account.signIn");
+  const [state, formAction, pending] = useActionState(disconnect, {});
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (state.sessionsClosed !== undefined) setOpen(false);
+  }, [state]);
+  const title = name ?? t("provider");
+  const connect = (
+    // A normal submission to the route that goes to the provider (ADR 0058).
+    <form method="post" action={OIDC_START_PATH}>
+      <input type="hidden" name="purpose" value="connect" />
+      <input type="hidden" name="next" value={screen} />
+      <button
+        type="submit"
+        name="provider"
+        value={id}
+        aria-label={t("connectLabel", { name: title })}
+        className={`${buttonClass("secondary", "small")} max-md:h-touch`}
+      >
+        {t("connect")}
+      </button>
+    </form>
+  );
+  if (!connected && identify === null && !open) {
+    return (
+      <SettingsRow icon={<ProviderMark kind={kind} />} name={title} action={connect}>
+        {state.sessionsClosed === undefined ? (
+          t("unlinked")
+        ) : (
+          <span role="status">{t("removed", { count: state.sessionsClosed })}</span>
+        )}
+      </SettingsRow>
+    );
+  }
+  const error = state.error ?? (onlyWayIn ? "only_way_in" : null);
+  return (
+    <OpenRow
+      icon={<ProviderMark kind={kind} />}
+      name={title}
+      value={t(connected ? "linked" : "unlinked")}
+      label={t(connected ? "remove" : "connect")}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {connected && onlyWayIn ? (
+        <p className="text-body">{t("onlyWayIn")}</p>
+      ) : (
+        (identify ??
+        (connected ? (
+          <form action={formAction} className="flex flex-col items-start gap-3">
+            <p className="text-body">{t("removeBody", { name: title })}</p>
+            {error ? (
+              <p role="alert" className="text-body text-danger">
+                {t(error === "only_way_in" ? "onlyWayIn" : "unexpected")}
+              </p>
+            ) : null}
+            <button type="submit" disabled={pending} className={buttonDanger}>
+              {t("removeConfirm", { name: title })}
+            </button>
+          </form>
+        ) : (
+          connect
+        )))
+      )}
     </OpenRow>
   );
 }

@@ -9,6 +9,10 @@
  * for a new identification (`prompt=login` or `max_age=0`), it is the authorization time; if not,
  * that of the session the person already had open at the provider (`authenticatedAt`), or that of
  * the authorization if no other was said.
+ *
+ * With `brand` it is Google or Apple as their documentation describes them (ADR 0383): it signs with
+ * their issuer, neither says when the person identified, and Apple takes no PKCE, wants its answer in
+ * a form and a secret the app signs. It still runs on this machine: it is reached with `reach`.
  */
 import {
   createHash,
@@ -19,6 +23,8 @@ import {
 } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { ProviderFetch } from "../oidc";
+import { APPLE_ISSUER, GOOGLE_ISSUER } from "../provider-kinds";
 
 export interface FakePerson {
   sub: string;
@@ -48,6 +54,12 @@ export interface FakeProviderOptions {
    * another origin than the issuer, as the standard allows.
    */
   authorizationHost?: string;
+  /** To answer as one of these two. Without this, as any provider of the standard. */
+  brand?: "google" | "apple";
+  /** Whether a secret is good, when it is not always the same one (Apple). */
+  secretOk?: (secret: string) => boolean;
+  /** The return addresses it has registered. Without this, it takes any. */
+  returnAddresses?: string[];
 }
 
 export interface FakeTamper {
@@ -81,6 +93,8 @@ export interface TokenRequest {
 
 export interface FakeProvider {
   issuer: string;
+  /** Reaches it also when its issuer is the address of another one. */
+  reach: ProviderFetch;
   clientId: string;
   clientSecret: string;
   /** What can be twisted. Each test leaves it as found with `reset`. */
@@ -105,7 +119,7 @@ export interface FakeProvider {
 interface Grant {
   person: FakePerson;
   nonce: string | null;
-  challenge: string;
+  challenge: string | null;
   redirectUri: string;
   used: boolean;
   /** The `auth_time` the token will carry, with the provider clock. */
@@ -125,6 +139,18 @@ async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(Buffer.from(chunk as Uint8Array));
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/** How Apple brings the person back: with a form that sends itself, and the name the first time. */
+function returnForm(back: URL, person: FakePerson): string {
+  const [firstName = "", ...rest] = (person.name ?? "").split(" ");
+  const user = JSON.stringify({ name: { firstName, lastName: rest.join(" ") } });
+  const fields = Object.entries({ ...Object.fromEntries(back.searchParams), user });
+  const inputs = fields.map(
+    ([name, value]) =>
+      `<input type="hidden" name="${name}" value="${value.replaceAll('"', "&quot;")}">`,
+  );
+  return `<!doctype html><form method="post" action="${back.origin}${back.pathname}">${inputs.join("")}</form><script>document.forms[0].submit()</script>`;
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {
@@ -159,11 +185,15 @@ export async function startFakeOidcProvider(
     const challenge = q.get("code_challenge");
     if (q.get("response_type") !== "code") throw new Error("fake provider: response_type");
     if (q.get("client_id") !== clientId) throw new Error("fake provider: client_id");
-    if (!(q.get("scope") ?? "").split(" ").includes("openid")) {
-      throw new Error("fake provider: scope");
+    const apple = options.brand === "apple";
+    const scopes = (q.get("scope") ?? "").split(" ");
+    if (!scopes.includes(apple ? "email" : "openid")) throw new Error("fake provider: scope");
+    // Apple does not give the name or the email to whoever does not ask for the form.
+    if (apple && q.get("response_mode") !== "form_post") {
+      throw new Error("fake provider: response_mode");
     }
     if (!redirectUri || !state) throw new Error("fake provider: redirect_uri or state missing");
-    if (!challenge || q.get("code_challenge_method") !== "S256") {
+    if (!apple && (!challenge || q.get("code_challenge_method") !== "S256")) {
       throw new Error("fake provider: PKCE S256 required");
     }
     const prompt = q.get("prompt");
@@ -186,7 +216,7 @@ export async function startFakeOidcProvider(
     const back = new URL(redirectUri);
     back.searchParams.set("code", code);
     back.searchParams.set("state", state);
-    back.searchParams.set("iss", issuer);
+    if (!apple) back.searchParams.set("iss", issuer);
     return back;
   }
 
@@ -218,18 +248,22 @@ export async function startFakeOidcProvider(
     const record: TokenRequest = {
       authMethod,
       clientIdOk: sentId === clientId,
-      secretOk: sentSecret === clientSecret,
+      secretOk: options.secretOk ? options.secretOk(sentSecret ?? "") : sentSecret === clientSecret,
       params,
     };
     tokenRequests.push(record);
     if (!record.clientIdOk || !record.secretOk) {
       return json(response, 401, { error: "invalid_client" });
     }
+    if (options.returnAddresses && !options.returnAddresses.includes(params.redirect_uri ?? "")) {
+      return json(response, 400, { error: "redirect_uri_mismatch" });
+    }
     const grant = grants.get(params.code ?? "");
     const verifier = params.code_verifier ?? "";
     const challengeOk =
       grant !== undefined &&
-      createHash("sha256").update(verifier).digest("base64url") === grant.challenge;
+      (grant.challenge === null ||
+        createHash("sha256").update(verifier).digest("base64url") === grant.challenge);
     if (
       params.grant_type !== "authorization_code" ||
       !grant ||
@@ -248,7 +282,7 @@ export async function startFakeOidcProvider(
       aud: clientId,
       iat: now,
       exp: now + 300,
-      auth_time: grant.authTime,
+      ...(options.brand ? {} : { auth_time: grant.authTime }),
       ...(grant.nonce === null ? {} : { nonce: grant.nonce }),
       ...(options.emailOnlyInUserInfo ? withoutEmail : all),
     };
@@ -264,7 +298,7 @@ export async function startFakeOidcProvider(
   }
 
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", issuer);
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const handle = async () => {
       if (url.pathname === "/.well-known/openid-configuration") {
         discoveryCount += 1;
@@ -272,13 +306,17 @@ export async function startFakeOidcProvider(
           issuer,
           authorization_endpoint: authorizationEndpoint,
           token_endpoint: `${issuer}/token`,
-          userinfo_endpoint: `${issuer}/userinfo`,
+          ...(options.brand === "apple" ? {} : { userinfo_endpoint: `${issuer}/userinfo` }),
           jwks_uri: `${issuer}/jwks`,
           response_types_supported: ["code"],
           subject_types_supported: ["public"],
           id_token_signing_alg_values_supported: ["RS256"],
-          code_challenge_methods_supported: ["S256"],
-          authorization_response_iss_parameter_supported: true,
+          ...(options.brand === "apple"
+            ? {}
+            : {
+                code_challenge_methods_supported: ["S256"],
+                authorization_response_iss_parameter_supported: true,
+              }),
           ...(options.authMethods
             ? { token_endpoint_auth_methods_supported: options.authMethods }
             : {}),
@@ -293,7 +331,12 @@ export async function startFakeOidcProvider(
           response.writeHead(403, { "content-type": "text/plain" });
           return response.end("fake provider: nobody is signed in");
         }
-        response.writeHead(302, { location: grantFor(url, browserPerson).toString() });
+        const back = grantFor(url, browserPerson);
+        if (url.searchParams.get("response_mode") === "form_post") {
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          return response.end(returnForm(back, browserPerson));
+        }
+        response.writeHead(302, { location: back.toString() });
         return response.end();
       }
       if (url.pathname === "/token" && request.method === "POST") return token(request, response);
@@ -314,11 +357,16 @@ export async function startFakeOidcProvider(
   });
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  issuer = `http://127.0.0.1:${port}`;
-  authorizationEndpoint = `http://${options.authorizationHost ?? "127.0.0.1"}:${port}/authorize`;
+  const here = `http://127.0.0.1:${port}`;
+  issuer =
+    options.brand === undefined ? here : options.brand === "google" ? GOOGLE_ISSUER : APPLE_ISSUER;
+  authorizationEndpoint = options.brand
+    ? `${issuer}/authorize`
+    : `http://${options.authorizationHost ?? "127.0.0.1"}:${port}/authorize`;
 
   return {
     issuer,
+    reach: (url, init) => fetch(url.replace(issuer, here), init),
     clientId,
     clientSecret,
     tamper,

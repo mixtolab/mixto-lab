@@ -111,13 +111,14 @@ export interface SettingsSection {
     | "appearance"
     | "agents"
     | "analyst"
+    | "sign-in"
     | "audit";
   /** Key of its name in the messages. */
   title:
     | "account.title"
     | "account.preferences.title"
     | "account.sessions.title"
-    | `settings.${"general" | "members" | "appearance" | "agents" | "analyst" | "audit"}.title`;
+    | `settings.${"general" | "members" | "signIn" | "appearance" | "agents" | "analyst" | "audit"}.title`;
   /** Null: it belongs to whoever is looking, in any workspace (ADR 0382). */
   permission: WorkspacePermission | null;
 }
@@ -129,6 +130,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "sessions", title: "account.sessions.title", permission: null },
   { id: "general", title: "settings.general.title", permission: "workspace.configure" },
   { id: "members", title: "settings.members.title", permission: "member.manage" },
+  { id: "sign-in", title: "settings.signIn.title", permission: "workspace.own" },
   { id: "appearance", title: "settings.appearance.title", permission: "appearance.edit" },
   { id: "agents", title: "settings.agents.title", permission: "agent.configure" },
   { id: "analyst", title: "settings.analyst.title", permission: "agent.configure" },

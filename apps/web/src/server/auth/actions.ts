@@ -8,8 +8,9 @@
  */
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { getAuthService, getOidc, usesSecureCookies } from "./instance";
+import { getAuthService, getSignInProviders, usesSecureCookies } from "./instance";
 import { erasedCookieAttributes, loginPathWithError, oidcCookieNames } from "./oidc-http";
+import { LAST_WAY_ATTRIBUTES, LAST_WAY_COOKIE, LAST_WAY_PASSWORD } from "./pass-cookies";
 import { LOGIN_PATH, safeReturnPath } from "./paths";
 
 export type SignInFormState =
@@ -31,7 +32,13 @@ export async function signInAction(
     { email, password: text(form.get("password")) },
     requestHeaders,
   );
-  if (result.ok) redirect(safeReturnPath(form.get("next")));
+  if (result.ok) {
+    (await cookies()).set(LAST_WAY_COOKIE, LAST_WAY_PASSWORD, {
+      ...LAST_WAY_ATTRIBUTES,
+      secure: usesSecureCookies(),
+    });
+    redirect(safeReturnPath(form.get("next")));
+  }
   if (result.reason === "too_many_attempts") {
     return { status: "blocked", email, minutes: Math.ceil(result.retryAfterSeconds / 60) };
   }
@@ -53,13 +60,14 @@ export async function confirmOidcLinkAction(
   _previous: ConfirmLinkFormState,
   form: FormData,
 ): Promise<ConfirmLinkFormState> {
-  const oidc = getOidc();
-  if (!oidc) notFound();
+  // What is pending says whose it is: any of them opens it.
+  const [provider] = await getSignInProviders();
+  if (!provider) notFound();
   const secure = usesSecureCookies();
   const name = oidcCookieNames(secure).link;
   const jar = await cookies();
   const requestHeaders = await headers();
-  const { result } = await oidc.confirmLink(
+  const { result } = await provider.oidc.confirmLink(
     { linkCookie: jar.get(name)?.value, password: text(form.get("password")) },
     getAuthService(),
     requestHeaders,

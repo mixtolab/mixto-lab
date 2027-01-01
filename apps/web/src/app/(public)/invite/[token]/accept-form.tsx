@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
+import { PasswordInput } from "@/components/forms/password-input";
 import { buttonPrimary } from "@/components/state-panel";
 import type { AcceptState } from "./types";
 
@@ -16,7 +17,8 @@ export function AcceptForm({
   passwordMin,
 }: {
   action: (state: AcceptState, form: FormData) => Promise<AcceptState>;
-  newAccount: boolean;
+  /** The email the new account will have, which is that of the invitation. Null: there is one. */
+  newAccount: { email: string } | null;
   passwordMin: number;
 }) {
   const t = useTranslations("invite");
@@ -28,7 +30,17 @@ export function AcceptForm({
       <FormError error={errors.form} />
       {newAccount ? (
         <>
-          <p className="text-body">{t("createAccount")}</p>
+          <Field id="invite-email" label={t("email")}>
+            {/* It is not changed: it is there to be seen, and for who keeps the password. */}
+            <input
+              id="invite-email"
+              type="email"
+              readOnly
+              autoComplete="username"
+              value={newAccount.email}
+              className="w-full min-w-0 bg-transparent text-body text-muted-foreground"
+            />
+          </Field>
           <Field id="invite-name" label={t("name")} error={errors.name}>
             <input
               id="invite-name"
@@ -42,26 +54,13 @@ export function AcceptForm({
             />
           </Field>
           <Field id="invite-password" label={t("password")} hint={hint} error={errors.password}>
-            <input
+            <PasswordInput
               id="invite-password"
               name="password"
-              type="password"
               required
               minLength={passwordMin}
               autoComplete="new-password"
-              className={inputClass}
               {...describedBy("invite-password", errors.password, hint)}
-            />
-          </Field>
-          <Field id="invite-password2" label={t("passwordConfirm")} error={errors.passwordConfirm}>
-            <input
-              id="invite-password2"
-              name="passwordConfirm"
-              type="password"
-              required
-              autoComplete="new-password"
-              className={inputClass}
-              {...describedBy("invite-password2", errors.passwordConfirm)}
             />
           </Field>
         </>

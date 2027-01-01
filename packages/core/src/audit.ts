@@ -83,6 +83,12 @@ export const AUDIT_ACTIONS = [
   "agent_settings.changed",
   // The model of the analyst on the screen (ADR 0300).
   "analyst_settings.changed",
+  // What people sign in with (ADR 0383): what the owner sets up, and what each one connects.
+  "sign_in_provider.changed",
+  "sign_in_provider.removed",
+  "account.provider_connected",
+  "account.provider_removed",
+  "account.password_created",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

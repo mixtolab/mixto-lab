@@ -175,7 +175,8 @@ export type SmtpSecurity = (typeof SMTP_SECURITY_MODES)[number];
  * travel through there: it has to be https. http is only accepted on the machine itself, for
  * testing.
  */
-function isIssuerUrl(value: string): boolean {
+/** Whether an address can be that of an identity provider: https, or this same machine. */
+export function isIssuerUrl(value: string): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -296,6 +297,13 @@ const base = z.object({
       "must be a space-separated list of scopes",
     )
     .refine((v) => v.split(" ").includes("openid"), "must include openid"),
+  // The Google client this installation came with (ADR 0383): with it, Google needs no setting up in
+  // the app. The desktop app brings that of its build. A client written in the app goes before it.
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalSecret,
+  // It is the desktop app that runs this: whoever uses it is alone on their computer, and an account
+  // from elsewhere is opened in the browser of the system, not in the window. Only `1` says so.
+  DESKTOP_APP: z.enum(["", "0", "1"]).default("0"),
   // Sending mail over SMTP. Optional: it is configured with SMTP_HOST and MAIL_FROM, or not at all.
   // Without mail, the app sends nothing and password recovery goes through an administrator.
   SMTP_HOST: optionalString
@@ -551,6 +559,10 @@ function dependencyProblems(env: RawEnv): ConfigProblem[] {
   if ([...oidc, ...oidcExtras].some((name) => env[name] !== undefined)) {
     for (const name of oidc) need(name, "when any OIDC_ variable is set");
   }
+  if (env.GOOGLE_CLIENT_ID !== undefined)
+    need("GOOGLE_CLIENT_SECRET", "when GOOGLE_CLIENT_ID is set");
+  if (env.GOOGLE_CLIENT_SECRET !== undefined)
+    need("GOOGLE_CLIENT_ID", "when GOOGLE_CLIENT_SECRET is set");
   // Mail is also configured in full: server and sender go together.
   const mail = ["SMTP_HOST", "MAIL_FROM"];
   const mailExtras = ["SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD"];

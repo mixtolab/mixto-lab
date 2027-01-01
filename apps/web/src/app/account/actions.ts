@@ -27,16 +27,25 @@ import {
   changeOwnName,
   changeOwnPassword,
   closeOwnSessions,
+  createOwnPassword,
   type SessionRef,
 } from "@/server/auth/account";
 import { clientAddress } from "@/server/auth/address";
+import { disconnectProvider } from "@/server/auth/identities";
+import { getSignInProviders } from "@/server/auth/instance";
 import { LOGIN_PATH, safeReturnPath } from "@/server/auth/paths";
 import { renderPasswordChangedMail } from "@/server/auth/reset-mail";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
 import { getMailer } from "@/server/mail";
 import { identifyWithPassword } from "./identify";
-import type { IdentifyState, NameState, PasswordState, SessionsState } from "./types";
+import type {
+  DisconnectState,
+  IdentifyState,
+  NameState,
+  PasswordState,
+  SessionsState,
+} from "./types";
 
 const passwordSchema = z.object({
   currentPassword: z
@@ -170,6 +179,93 @@ export async function changePasswordAction(
   }
   revalidatePath(safeReturnPath(screen));
   return { errors: {}, sessionsClosed: result.sessionsClosed };
+}
+
+/**
+ * Gives a password to whoever signs in only with a provider (ADR 0383). There is no current one to
+ * ask for: what it asks is that this session identified itself again recently (ADR 0117).
+ */
+export async function createPasswordAction(
+  screen: string,
+  _previous: PasswordState,
+  form: FormData,
+): Promise<PasswordState> {
+  const current = await sessionOrSignIn(screen);
+  const parsed = passwordSchema.shape.password.safeParse(text(form, "password"));
+  if (!parsed.success) {
+    return { errors: { password: parsed.error.issues[0]?.message ?? "invalid" } };
+  }
+  const config = getConfig();
+  const logger = createLogger({ level: config.LOG_LEVEL });
+  let result: Awaited<ReturnType<typeof createOwnPassword>>;
+  try {
+    result = await createOwnPassword(
+      { db: getDb(), logger },
+      {
+        ...current,
+        newPassword: parsed.data,
+        address: clientAddress(await headers(), config),
+      },
+    );
+  } catch (error) {
+    if (isAppError(error) && error.code === "validation_failed") {
+      return { errors: { password: passwordErrorKey(error) ?? "invalid" } };
+    }
+    logger.error("auth.password_create_failed", { error });
+    return { errors: { form: "unexpected" } };
+  }
+  if (!result.ok && result.reason === "session_closed") return signInAgain(screen);
+  // In the other two cases the screen is out of date: rebuilt, it asks for what is missing.
+  revalidatePath(safeReturnPath(screen));
+  if (!result.ok) return { errors: {} };
+  const mailer = getMailer();
+  if (mailer) {
+    const notice = { to: result.email, name: result.name, locale: result.locale };
+    after(async () => {
+      try {
+        await mailer.send(await renderPasswordChangedMail(notice, config.APP_URL, "created"));
+      } catch (error) {
+        logger.error("auth.password_create_notice_failed", { error });
+      }
+    });
+  }
+  return { errors: {}, created: true };
+}
+
+/** Removes a provider from what whoever asks signs in with (ADR 0383), and closes their other sessions. */
+export async function disconnectProviderAction(
+  screen: string,
+  providerId: string,
+  _previous: DisconnectState,
+  _form: FormData,
+): Promise<DisconnectState> {
+  const current = await sessionOrSignIn(screen);
+  const config = getConfig();
+  const logger = createLogger({ level: config.LOG_LEVEL });
+  let result: Awaited<ReturnType<typeof disconnectProvider>>;
+  try {
+    const providers = await getSignInProviders();
+    const provider = providers.find(({ id }) => id === providerId);
+    if (!provider) {
+      revalidatePath(safeReturnPath(screen));
+      return {};
+    }
+    result = await disconnectProvider(
+      { db: getDb(), logger },
+      current,
+      provider.issuer,
+      providers.map(({ issuer }) => issuer),
+      clientAddress(await headers(), config),
+    );
+  } catch (error) {
+    logger.error("auth.provider_disconnect_failed", { error });
+    return { error: "unexpected" };
+  }
+  if (!result.ok && result.reason === "session_closed") return signInAgain(screen);
+  revalidatePath(safeReturnPath(screen));
+  if (result.ok) return { sessionsClosed: result.sessionsClosed };
+  // Without a recent identification the screen, rebuilt, asks for it.
+  return result.reason === "only_way_in" ? { error: "only_way_in" } : {};
 }
 
 /**

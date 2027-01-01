@@ -75,7 +75,9 @@ Example for a trial on your own machine: `TLS_MODE=internal HTTP_PORT=8080 HTTPS
 The browser will warn that it does not know the certificate authority; its root is in Caddy's volume
 (`docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .`).
 
-To configure the identity provider (OIDC), add its variables to `.env` (`OIDC_ISSUER`,
+Google, Apple and another identity provider are set up from the app, in Settings, Sign-in
+([details](../installation.md#7-sign-in-with-google-apple-or-another-provider-optional)). To fix one from the
+server instead, out of reach of the app, add its variables to `.env` (`OIDC_ISSUER`,
 `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and the optional `OIDC_NAME`, `OIDC_SCOPES`) and run
 `./install.sh` again.
 

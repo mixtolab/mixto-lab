@@ -158,4 +158,12 @@ for (const [from, to] of [
 }
 for (const name of ["main.mjs", "start.mjs"])
   cpSync(join(HERE, "runtime", name), join(TARGET, name));
+// The Google client of the app (ADR 0383). Without it the app is the same and Google is not on.
+const { GOOGLE_DESKTOP_CLIENT_ID: id, GOOGLE_DESKTOP_CLIENT_SECRET: secret } = process.env;
+if (Boolean(id) !== Boolean(secret))
+  throw new Error(
+    "The Google client needs GOOGLE_DESKTOP_CLIENT_ID and GOOGLE_DESKTOP_CLIENT_SECRET",
+  );
+if (id) writeFileSync(join(TARGET, "google-client.json"), `${JSON.stringify({ id, secret })}\n`);
+else console.log("Without a Google client: this app does not bring that way of signing in");
 console.log(run("du", ["-sh", ...readdirSync(TARGET).map((name) => join(TARGET, name)), TARGET]));

@@ -4,11 +4,14 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { IdentifyForm } from "@/app/account/account-forms";
 import type { IdentifyState } from "@/app/account/types";
+import type { ProviderChoice } from "@/components/sign-in/provider-buttons";
+import { ProviderMark } from "@/components/sign-in/provider-mark";
 import { buttonSecondary } from "@/components/state-panel";
+import { OIDC_START_PATH } from "@/server/auth/paths";
 
 /**
- * Asks whoever has the session to confirm it is them (ADR 0117), with their password or with the
- * identity provider. The screen that shows it says what for; the texts of the box are the same.
+ * Asks whoever has the session to confirm it is them (ADR 0117), with their password or with a
+ * provider they sign in with. The screen that shows it says what for; the texts of the box are the same.
  */
 export function IdentifyPanel({
   intro,
@@ -16,18 +19,21 @@ export function IdentifyPanel({
   none,
   action,
   password,
-  provider,
+  providers,
+  returnTo,
 }: {
   intro: ReactNode;
   /** What to say if the provider did not confirm; null if it was not tried. */
   failed: string | null;
-  /** What to say to whoever has neither of the two ways. */
+  /** What to say to whoever has no way of doing it from here. */
   none: string;
   action: (state: IdentifyState, form: FormData) => Promise<IdentifyState>;
   /** The person has a password in this installation. */
   password: boolean;
-  /** The provider, if it serves this person: where it starts, where to return and its name. */
-  provider: { startPath: string; returnTo: string; name: string | null } | null;
+  /** The providers that serve this person. */
+  providers: readonly ProviderChoice[];
+  /** The screen that asks, where a provider brings them back to. */
+  returnTo: string;
 }) {
   const t = useTranslations("account.sessions");
   return (
@@ -45,21 +51,28 @@ export function IdentifyPanel({
         </p>
       ) : null}
       {password ? <IdentifyForm action={action} /> : null}
-      {provider ? (
+      {providers.length > 0 ? (
         // A normal submission to the route that starts the sign-in with the provider (ADR 0058). It
         // asks the provider for a new identification and comes back to `returnTo`, with this same
         // session.
-        <form method="post" action={provider.startPath}>
+        <form method="post" action={OIDC_START_PATH} className="flex flex-wrap gap-2">
           <input type="hidden" name="purpose" value="reauth" />
-          <input type="hidden" name="next" value={provider.returnTo} />
-          <button type="submit" className={buttonSecondary}>
-            {provider.name
-              ? t("identifyWithProvider", { name: provider.name })
-              : t("identifyWithProviderGeneric")}
-          </button>
+          <input type="hidden" name="next" value={returnTo} />
+          {providers.map(({ id, kind, name }) => (
+            <button
+              key={id}
+              type="submit"
+              name="provider"
+              value={id}
+              className={`${buttonSecondary} gap-2`}
+            >
+              <ProviderMark kind={kind} />
+              {name ? t("identifyWithProvider", { name }) : t("identifyWithProviderGeneric")}
+            </button>
+          ))}
         </form>
       ) : null}
-      {!password && !provider ? <p>{none}</p> : null}
+      {!password && providers.length === 0 ? <p>{none}</p> : null}
     </div>
   );
 }
