@@ -24,8 +24,8 @@ order: it is in the lists by area or under the project itself, further down.
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 3. **A visual editor of pages.** Today a page is built from a gallery, where charts are chosen by seeing them drawn with your own data, its pieces are moved and resized on it, several of them (line and
    bar charts, donut, treemap, heatmap, goal gauge, 100% bars and scatter among them) are configured by clicking on them, and the rest is changed in its document.
-   What is missing is configuring the other pieces the same way ([#133](https://github.com/mixtolab/mixto-lab/issues/133)) and starting a page from the data
-   ([#135](https://github.com/mixtolab/mixto-lab/issues/135)).
+   What is missing is configuring the other pieces the same way ([#133](https://github.com/mixtolab/mixto-lab/issues/133)). A new page can already
+   start from a dataset, with a proposal.
 4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
    [plan](https://github.com/mixtolab/mixto-lab/issues/74) and
    [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets.
