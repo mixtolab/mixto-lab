@@ -622,6 +622,14 @@ const NAMES = ["tile", "avatar", "glyph", "square"];
  * the table decided by itself: the name and the place of its total, its first order, the room of its
  * rows and the width of each column.
  */
+/** A change without a measure to compare with says no figure: there is nothing to write or to judge. */
+const SAYS_A_FIGURE = {
+  option: "columns.*.display",
+  is: "change",
+  not: true,
+  or: { option: "columns.*.against", is: null, not: true },
+} as const;
+
 const v8 = {
   ...v7,
   data: {
@@ -835,12 +843,15 @@ const v8 = {
       "columns.*.total": { option: "showTotals", is: true },
       "columns.*.accent": { option: "columns.*.display", is: COLORED },
       "columns.*.against": { option: "columns.*.display", is: ["change", "progress"] },
+      "columns.*.format": SAYS_A_FIGURE,
+      "columns.*.decimals": SAYS_A_FIGURE,
       // A change always says which way it went.
       "columns.*.signed": { option: "columns.*.display", is: "change", not: true },
       // Under the value, the change against the other period is there only while it is compared.
       "columns.*.goodWhen": [
         { option: "columns.*.display", is: [...WRITTEN, "change"] },
         { option: "columns.*.display", is: "change", orCompared: true },
+        SAYS_A_FIGURE,
       ],
       "columns.*.full": { option: "columns.*.display", is: "progress" },
       "columns.*.upTo": { option: "columns.*.display", is: "progress" },

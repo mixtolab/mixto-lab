@@ -40,3 +40,10 @@ that reads every file of tests (`audit-coverage.test.ts`) and one of `scripts/` 
 repository, and the files of tests of `main` that go through a folder instead of trying one piece. With more than
 three findings of the same kind in a file, the gate asks for a single line for the whole file
 (`cambia-conducta-archivo`), and one for each test is red.
+
+**And once the test of `main` was right.** The one that tries every control of the table failed with the new code: two controls
+of a column drawn as a change no longer did anything without a measure to compare with. The new version of that test had been
+given one, so it did not see it, and the line to declare was about to be written. So before declaring, the reason is written
+first: if it cannot be said without hiding something, what is wrong is the code. `scripts/check-against-main.mjs` had said
+that nothing was left, because it only runs the new tests with the code of `main`. The other way round is done by hand: each
+changed file of tests is brought from `main` under another name, run with the new code and deleted.

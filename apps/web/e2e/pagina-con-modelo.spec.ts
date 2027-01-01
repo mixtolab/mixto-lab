@@ -9,7 +9,7 @@ import { expect, type Page, test } from "./fixtures";
 import { borrarFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { armarModelo, MODELO, mapa, publicarModelo, publicarVentas } from "./modelos";
-import { datum, openTool } from "./page-editor";
+import { datum, drawnPage, openTool } from "./page-editor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -64,7 +64,7 @@ test("se arma una página con las medidas de un modelo y se publica", async ({ p
   // The table is made from the list of data, by touching what separates it.
   await datum(page, "Tienda").click();
   await page.getByRole("button", { name: "Tabla", exact: true }).click();
-  await expect(page.getByRole("region", { name: DETALLE })).toBeVisible();
+  await expect(drawnPage(page).getByRole("region", { name: DETALLE })).toBeVisible();
   await page.getByRole("button", { name: es.pages.editor.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: es.pages.editor.saved })).toBeVisible();
 

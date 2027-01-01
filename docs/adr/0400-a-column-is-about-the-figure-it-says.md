@@ -26,7 +26,8 @@ While a change was written in the code it was seldom seen. In the panel it is on
 - **A fixed goal is the one of a row.** What several rows add up to is not a part of it, and is written as it is. An
   average, or a ratio, is said against it like a row.
 - **The same field in two columns are two columns.** The order says by which of them it goes.
-- **The decimals of a column are also those of its change.** Until now they did nothing in it. The sign of a
+- **The decimals of a column are also those of its change.** Until now they did nothing in it. They are offered once there
+  is something to compare with, like its format and which change is good: before that it says no figure. The sign of a
   change is always there, so it is not offered.
 
 ## Options that were left out
