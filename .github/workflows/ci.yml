@@ -54,6 +54,9 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      DESDE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      HASTA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -75,13 +78,14 @@ jobs:
       # What a commit says outside its files: names, emails and message (ADR 0277).
       - run: node scripts/check-commits.mjs "$DESDE" "$HASTA"
         env:
-          DESDE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          HASTA: ${{ github.event.pull_request.head.sha || github.sha }}
           MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
           MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
           # In main and in the queue GitHub writes the commits again, and who merged is not looked at
           # (ADR 0321 and 0356). In a PR everything is.
           MIXTO_MERGED_ON_GITHUB: ${{ github.event_name != 'pull_request' }}
+      # If the merge queue will be able to apply the commits one by one (ADR 0356). Only before entering it.
+      - run: node scripts/check-replay.mjs "$DESDE" "$HASTA"
+        if: github.event_name == 'pull_request'
 
   lint:
     name: Lint y formato

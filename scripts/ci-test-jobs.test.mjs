@@ -483,7 +483,11 @@ describe("which jobs run", () => {
     // It carries only what does not come from the files: no step of it depends on the answer.
     assert.deepEqual(
       [...job("agnostic").matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]),
-      ["node scripts/check-agnostic.mjs", 'node scripts/check-commits.mjs "$DESDE" "$HASTA"'],
+      [
+        "node scripts/check-agnostic.mjs",
+        'node scripts/check-commits.mjs "$DESDE" "$HASTA"',
+        'node scripts/check-replay.mjs "$DESDE" "$HASTA"',
+      ],
     );
   });
 

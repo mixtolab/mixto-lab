@@ -61,7 +61,8 @@ gh api graphql -f id="$(gh pr view <number> --json id --jq .id)" \
 If it conflicts with `main`, do not merge `main` into it: the queue merges by rebase and cannot replay a
 merge that solved conflicts. Without rebasing or force-pushing what you already pushed, start a new
 branch from `main`, bring your commits with `git cherry-pick`, solve the conflicts there and open a new
-pull request.
+pull request. Each pull request checks it, and `node scripts/check-replay.mjs origin/main HEAD` says it
+before you push.
 
 ## Issues, milestones and the board
 
