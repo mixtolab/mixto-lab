@@ -8,6 +8,7 @@ const name = { es: "Uno", en: "One" };
 const control = (fallback: string) => ({ kind: "choice", fallback }) as const;
 const TYPE = {
   type: "grid",
+  version: 2,
   category: "relation",
   data: { slots: [], compare: false },
   panel: {
@@ -39,6 +40,7 @@ const grid = (shape: object, more: object = {}): DocumentObject => ({
     {
       id: "a",
       type: "grid",
+      typeVersion: 2,
       options: { ends: "all" },
       data: {
         dataset: "visits",
@@ -178,6 +180,13 @@ describe("the shapes an option asks for", () => {
     for (const id of ["a", "b"]) {
       expect(Object.keys(extraOf(both, id) ?? {}), id).toEqual(["lines"]);
     }
+  });
+
+  it("are not asked for in one of an earlier version, which would not take them", () => {
+    const before = grid(SHAPE);
+    const [other, one] = before.widgets as object[];
+    const document = { ...before, widgets: [other, { ...one, typeVersion: 1 }] };
+    expect(added(document)).toBe(document);
   });
 
   it("leave alone rows that come as they are, and what has no data of its own", () => {

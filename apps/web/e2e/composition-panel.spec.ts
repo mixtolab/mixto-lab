@@ -204,3 +204,42 @@ test("the average of each row and column is asked for from the panel, and comes 
   await expect(map.getByText("Promedio", { exact: true })).toHaveCount(2);
   await page.screenshot({ path: test.info().outputPath("averages.png") });
 });
+
+test("a map of averages made before is moved, keeps what it says and can be published", async ({
+  page,
+}) => {
+  const dataset = await prepararSeries(page);
+  const { pageId } = await crearPagina(page, dataset, "moved", [
+    widget("heatmap", "heatmap", "Usual", 0, {
+      shape: {
+        groupBy: ["region", "dia"],
+        measures: [{ name: "venta", agg: "avg", field: "venta" }],
+      },
+      slots: { x: ["region"], y: ["dia"], value: ["venta"] },
+    }),
+  ]);
+  await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
+  const preview = page.getByRole("region", { name: editor.previewLabel });
+  const map = preview.getByRole("region", { name: "Usual", exact: true }).getByRole("table");
+  await expect(map).toBeVisible();
+  const said = await map.innerText();
+
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", "Usual") })
+    .press("Enter");
+  const resize = page.getByRole("button", {
+    name: es.pages.arrange.resize.replace("{name}", "Usual"),
+  });
+  await resize.press("ArrowRight");
+  await expect(page.getByText(editor.unsaved, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: editor.save, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
+  // With something to fix it could not be published.
+  const publish = page.getByRole("button", { name: editor.publish, exact: true });
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect(page.getByText(editor.published)).toBeVisible();
+  await page.reload();
+  await expect(map).toBeVisible();
+  expect(await map.innerText()).toBe(said);
+});
