@@ -101,10 +101,14 @@ export function useStartingCharts({
   // Each chart keeps its name while it is proposed: what arrives for one is never drawn as another,
   // also between two models that have columns with the same name.
   const names = useRef(new Map<string, string>());
+  // By its name, each one that was proposed: one that left goes on being drawn until the next drawing
+  // arrives, and what is touched is what is seen.
+  const proposed = useRef(new Map<string, StartingChart>());
   const idOf = useCallback(
-    ({ key }: StartingChart) => {
-      const own = names.current.get(`${of}|${key}`) ?? `start_${names.current.size + 1}`;
-      names.current.set(`${of}|${key}`, own);
+    (chart: StartingChart) => {
+      const own = names.current.get(`${of}|${chart.key}`) ?? `start_${names.current.size + 1}`;
+      names.current.set(`${of}|${chart.key}`, own);
+      proposed.current.set(own, chart);
       return own;
     },
     [of],
@@ -152,9 +156,12 @@ export function useStartingCharts({
     /** Drawn; `null` while the first ones are on their way. */
     view: charts.length === 0 ? null : (shown?.view ?? null),
     document: shown?.document ?? null,
-    unread,
+    // Not only those of the data beside the page now: right after choosing others, what is still
+    // drawn goes on saying so. Names are never shared between the two.
+    unread: known.unread,
     arrived,
-    chartOf: (id: string) => charts.find((one) => idOf(one) === id) ?? null,
+    /** The one that is drawn with that name, also while another takes its place. */
+    chartOf: (id: string) => proposed.current.get(id) ?? null,
     /** There is something to start with, or it is on its way. */
     any: wanted && charts.length > 0 && (shown !== null || problem === null),
   };
