@@ -10,7 +10,7 @@ import {
 } from "@/components/settings/section";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
-import { getOidc } from "@/server/auth/instance";
+import { getResetSetup } from "@/server/auth/instance";
 import { listResettableMembers } from "@/server/auth/password-reset";
 import { getDb } from "@/server/db";
 import { listPendingInvitations } from "@/server/invitations";
@@ -49,7 +49,7 @@ export default async function MembersSettings({ params }: { params: Promise<{ sl
         ctx.actor,
         workspaceId,
         members.map((m) => m.userId),
-        { providerConfigured: getOidc() !== null },
+        await getResetSetup(),
       );
 
   return (

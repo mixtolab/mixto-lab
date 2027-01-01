@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { settingsHref, settingsLinks } from "@/lib/nav";
 import { getWorkspaceContext } from "@/server/access";
+import { getSignInProviders } from "@/server/auth/instance";
 import { getDb } from "@/server/db";
 import { settingsValues } from "@/server/settings-values";
 import { SettingsFrame } from "./settings-frame";
@@ -19,11 +20,11 @@ export default async function SettingsLayout({
   const { slug } = await params;
   const ctx = await getWorkspaceContext(slug);
   const { person, workspace } = settingsLinks(ctx.workspace.slug, ctx.allowed);
-  const values = await settingsValues(
-    getDb(),
-    ctx,
-    workspace.map((link) => link.id),
-  );
+  const sections = workspace.map((link) => link.id);
+  const [values, providers] = await Promise.all([
+    settingsValues(getDb(), ctx, sections),
+    sections.includes("sign-in") ? getSignInProviders() : [],
+  ]);
   return (
     <SettingsFrame
       base={settingsHref(ctx.workspace.slug)}
@@ -34,6 +35,7 @@ export default async function SettingsLayout({
           : []),
       ]}
       values={values}
+      signInWith={providers.map(({ id, kind, name }) => ({ id, kind, name }))}
     >
       {children}
     </SettingsFrame>

@@ -13,13 +13,20 @@ import {
   connectionSecret,
   connectionSecretContext,
   type Database,
+  signInProvider,
+  signInSecretContext,
   workspace,
 } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { tick } from "../jobs/builtin";
-import { RESEAL_IDLE_TIMEOUT_MS, RESEAL_TURN_SETTING, resealConnectionSecrets } from "./reseal";
+import {
+  RESEAL_IDLE_TIMEOUT_MS,
+  RESEAL_TURN_SETTING,
+  resealConnectionSecrets,
+  resealSignInProviders,
+} from "./reseal";
 
 // Keys and secrets made up for the test, different on each run.
 const key = (id: string) => `${id}:${randomBytes(32).toString("base64")}`;
@@ -710,5 +717,42 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
       remaining: 0,
     });
     expect(await resealedRows(mine)).toHaveLength(1);
+  });
+});
+
+describe("the secrets of what people sign in with (ADR 0383)", () => {
+  const secretOf = async () => (await db.select().from(signInProvider))[0]?.secretSealed ?? "";
+  const google = (secretSealed: string) =>
+    db
+      .insert(signInProvider)
+      .values({ kind: "google", enabled: true, clientId: "mixto", secretSealed });
+  const context = signInSecretContext("google");
+
+  beforeEach(async () => {
+    await db.delete(signInProvider);
+  });
+
+  it("are sealed again with the key of today on the tasks' call, and the old one can go", async () => {
+    await google(await box(OLD).seal("secreto-de-google", context));
+    const logs: string[] = [];
+    const logger = createLogger({ level: "debug", sink: (line) => logs.push(line) });
+    const rotating = box(NEW, OLD);
+    await tick(db, { secretBox: rotating, logger });
+    expect(await box(NEW).open(await secretOf(), context)).toBe("secreto-de-google");
+    expect(logs.join("\n")).toContain('"secrets.sign_in_resealed"');
+    expect(logs.join("\n")).not.toContain("secreto-de-google");
+    // What is already with the key of today is left as it is.
+    const before = await secretOf();
+    expect(await resealSignInProviders(db, rotating)).toEqual({ resealed: 0, failed: 0 });
+    expect(await secretOf()).toBe(before);
+  });
+
+  it("one that no key opens is counted and not touched, and a row without a secret is skipped", async () => {
+    const lost = await box(GONE).seal("x", context);
+    await google(lost);
+    expect(await resealSignInProviders(db, box(NEW, OLD))).toEqual({ resealed: 0, failed: 1 });
+    expect(await secretOf()).toBe(lost);
+    await db.update(signInProvider).set({ clientId: null, secretSealed: null });
+    expect(await resealSignInProviders(db, box(NEW, OLD))).toEqual({ resealed: 0, failed: 0 });
   });
 });

@@ -18,6 +18,12 @@ const state = vi.hoisted(() => ({
     Promise.reject(new Error("sin respuesta preparada")),
   beginCalls: [] as unknown[],
   beginOptions: [] as unknown[],
+  /** The providers that are on, and with which ones it was started. */
+  providers: ["server"],
+  begunWith: [] as string[],
+  desktop: false,
+  identified: true,
+  anybody: true,
   session: null as { user: { id: string }; session: { id: string } } | null,
   sessionReads: 0,
   cookies: [] as Array<{ name: string; value: string; attributes: Record<string, unknown> }>,
@@ -36,24 +42,37 @@ vi.mock("@/server/config", () => ({
   }),
 }));
 vi.mock("@/server/auth/instance", () => ({
-  getOidc: () =>
-    state.configured
-      ? {
-          begin: (next: unknown, options: unknown) => {
-            state.beginCalls.push(next);
-            state.beginOptions.push(options);
-            return state.begin(next);
-          },
-        }
-      : null,
+  getSignInProviders: async () =>
+    (state.configured ? state.providers : []).map((id) => ({
+      id,
+      name: id,
+      callbackPath: `/vuelta/${id}`,
+      oidc: {
+        begin: async (next: unknown, options: unknown) => {
+          state.begunWith.push(id);
+          state.beginCalls.push(next);
+          state.beginOptions.push(options);
+          return { state: `estado-${id}`, ...(await state.begin(next)) };
+        },
+      },
+    })),
   usesSecureCookies: () => state.secure,
+  inDesktopApp: () => state.desktop,
 }));
 vi.mock("@/server/auth", () => ({
   getSession: async () => {
     state.sessionReads += 1;
     return state.session;
   },
+  getPresentedSession: async () =>
+    state.session === null ? null : { current: state.session, token: "token-de-la-cookie" },
 }));
+vi.mock("@/server/auth/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/auth/account")>()),
+  identifiedRecently: async () => state.identified,
+}));
+vi.mock("@/server/db", () => ({ getDb: () => ({}) }));
+vi.mock("@/server/setup", () => ({ hasAnyUser: async () => state.anybody }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     set: (name: string, value: string, attributes: Record<string, unknown>) => {
@@ -322,5 +341,84 @@ describe("empezar a volver a identificarse con el proveedor (ADR 0117)", () => {
     expect(response.headers.get("location")).toBe("https://bi.ejemplo.test/account?reauth=failed");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(state.cookies).toEqual([]);
+  });
+});
+
+describe("several providers, and what each start is for (ADR 0383)", () => {
+  beforeEach(() => {
+    Object.assign(state, {
+      configured: true,
+      secure: false,
+      providers: ["server", "google", "apple"],
+      desktop: false,
+      identified: true,
+      anybody: true,
+      session: { user: { id: "persona-1" }, session: { id: "sesion-1" } },
+      begin: async () => ({ redirectTo: TARGET, flowCookie: "flujo-sellado" }),
+    });
+    for (const list of [state.begunWith, state.beginCalls, state.beginOptions, state.cookies]) {
+      list.length = 0;
+    }
+  });
+
+  it("goes to the one the button says, and without saying it to the server's or the first", async () => {
+    await send({ provider: "google" });
+    await send();
+    state.providers = ["google", "apple"];
+    await send();
+    expect(state.begunWith).toEqual(["google", "server", "google"]);
+    expect((await send({ provider: "facebook" })).status).toBe(404);
+    // One that was turned off is not changed for another.
+    state.providers = ["google"];
+    expect((await send({ provider: "apple" })).status).toBe(404);
+  });
+
+  it("connecting one asks for a session that identified itself again recently", async () => {
+    await send({ provider: "google", purpose: "connect", next: "/w/huerto/settings/account" });
+    expect(state.beginCalls).toEqual(["/w/huerto/settings/account"]);
+    expect(state.beginOptions).toMatchObject([
+      { purpose: { kind: "connect", userId: "persona-1", sessionId: "sesion-1" } },
+    ]);
+    state.identified = false;
+    const stale = await send({ provider: "google", purpose: "connect" });
+    expect(stale.headers.get("location")).toBe("https://bi.ejemplo.test/account");
+    state.session = null;
+    const out = await send({ provider: "google", purpose: "connect" });
+    expect(out.headers.get("location")).toBe("https://bi.ejemplo.test/login?next=%2Faccount");
+    expect(state.begunWith).toHaveLength(1);
+  });
+
+  it("an invitation goes back to its own page, and the first account only with nobody yet", async () => {
+    await send({ provider: "google", purpose: "invite", token: "abc", next: "/otra" });
+    expect(state.beginCalls).toEqual(["/invite/abc"]);
+    expect(state.beginOptions).toMatchObject([{ purpose: { kind: "invite", token: "abc" } }]);
+    for (const token of ["", "a".repeat(201)]) {
+      expect((await send({ purpose: "invite", token })).status).toBe(404);
+    }
+    expect((await send({ purpose: "setup" })).status).toBe(404);
+    state.anybody = false;
+    await send({ purpose: "setup" });
+    expect(state.beginCalls.at(-1)).toBe("/setup");
+    // If it cannot start, each one is told where they were.
+    state.begin = () => Promise.reject(new Error("no contesta"));
+    const failed = await send({ provider: "google", purpose: "invite", token: "abc" });
+    expect(failed.headers.get("location")).toBe(
+      "https://bi.ejemplo.test/invite/abc?error=oidc_failed",
+    );
+  });
+
+  it("in the desktop app the window goes to the screen that waits, and not to the provider", async () => {
+    state.desktop = true;
+    const response = await send({ provider: "google", next: "/w/huerto" });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("https://bi.ejemplo.test/login/browser");
+    expect(response.headers.get("refresh")).toBeNull();
+    expect(state.cookies.map((c) => c.value)).toEqual(["flujo-sellado"]);
+    const { readWaiting } = await import("@/server/auth/browser-handoff");
+    expect(readWaiting("estado-google")).toMatchObject({
+      target: TARGET,
+      callback: "/vuelta/google",
+      back: "/login",
+    });
   });
 });

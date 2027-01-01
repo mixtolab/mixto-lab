@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getOidc, usesSecureCookies } from "@/server/auth/instance";
+import { getSignInProviders, usesSecureCookies } from "@/server/auth/instance";
 import { loginPathWithError, oidcCookieNames } from "@/server/auth/oidc-http";
 import { LinkForm } from "./link-form";
 
@@ -15,10 +15,11 @@ export async function generateMetadata() {
  * account password is asked for, only once. With nothing pending, it goes back to sign-in.
  */
 export default async function LinkPage() {
-  const oidc = getOidc();
-  if (!oidc) notFound();
+  // What is pending says whose it is: any of them opens it.
+  const [provider] = await getSignInProviders();
+  if (!provider) notFound();
   const jar = await cookies();
-  const pending = await oidc.readPendingLink(
+  const pending = await provider.oidc.readPendingLink(
     jar.get(oidcCookieNames(usesSecureCookies()).link)?.value,
   );
   if (!pending) redirect(loginPathWithError("oidc_failed"));

@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Mail } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
 import { Initial } from "@/components/shell/menu-parts";
+import type { ProviderChoice } from "@/components/sign-in/provider-buttons";
+import { ProviderMark } from "@/components/sign-in/provider-mark";
 import type { SettingsLink } from "@/lib/nav";
 
 export interface SettingsGroupOfLinks {
@@ -26,12 +28,15 @@ export function SettingsFrame({
   base,
   groups,
   values,
+  signInWith = [],
   children,
 }: {
   base: string;
   groups: SettingsGroupOfLinks[];
   /** What each section says of today beside its name. */
   values: Partial<Record<SettingsLink["id"], string>>;
+  /** The providers that are on: that section says them with their marks. */
+  signInWith?: readonly ProviderChoice[];
   children: ReactNode;
 }) {
   const t = useTranslations();
@@ -84,6 +89,19 @@ export function SettingsFrame({
                             {value}
                           </span>
                         )}
+                        {link.id === "sign-in" ? (
+                          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                            <Mail aria-hidden className="size-4" />
+                            {signInWith.map(({ id: provider, kind, name }) => (
+                              <span key={provider}>
+                                <ProviderMark kind={kind} />
+                                <span className="sr-only">
+                                  {` ${name ?? t("account.signIn.provider")}`}
+                                </span>
+                              </span>
+                            ))}
+                          </span>
+                        ) : null}
                         {link.id === "preferences" ? (
                           <span className="shrink-0 text-support text-muted-foreground md:hidden">
                             {t(`locale.${locale}`)}

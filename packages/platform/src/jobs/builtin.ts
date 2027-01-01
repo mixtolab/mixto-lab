@@ -31,7 +31,7 @@ import type { Cache } from "../cache/types";
 import type { FileStore } from "../files/types";
 import { pruneResultFiles } from "../result-cache/result-cache";
 import { ensureKeyCheck } from "../secrets/key-check";
-import { resealConnectionSecrets } from "../secrets/reseal";
+import { resealConnectionSecrets, resealSignInProviders } from "../secrets/reseal";
 import { closePruneDays, pruneQueryRuns } from "./query-run-prune";
 import { databaseNow, type JobDefinition, runDueJobs, type TickResult } from "./runner";
 
@@ -267,6 +267,9 @@ export interface TickOptions extends InstallationJobsOptions {
 
 async function resealBatch(db: Database, box: SecretBox, logger?: Logger): Promise<void> {
   try {
+    const providers = await resealSignInProviders(db, box);
+    if (providers.resealed > 0) logger?.info("secrets.sign_in_resealed", { ...providers });
+    if (providers.failed > 0) logger?.warn("secrets.sign_in_reseal_failed", { ...providers });
     const result = await resealConnectionSecrets(db, box, { origin: "tick" });
     // Another instance has the turn of the batch: it will do it, or the next call.
     if (result.busy) return;

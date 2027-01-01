@@ -89,16 +89,18 @@ describe("the sections of Settings (ADR 0382)", () => {
     expect(ids(() => false)).toEqual([OWN, []]);
     expect(ids((p) => p === "audit.view")).toEqual([OWN, ["audit"]]);
     expect(ids((p) => p === "member.manage")).toEqual([OWN, ["members"]]);
+    // What people sign in with belongs to the owner, and not to whoever manages members (ADR 0383).
+    expect(ids((p) => p === "workspace.own")).toEqual([OWN, ["sign-in"]]);
     expect(ids((p) => p === "agent.configure")).toEqual([OWN, ["agents", "analyst"]]);
     expect(ids(() => true)).toEqual([
       OWN,
-      ["general", "members", "appearance", "agents", "analyst", "audit"],
+      ["general", "members", "sign-in", "appearance", "agents", "analyst", "audit"],
     ]);
   });
 
   it("the addresses of the workspace's are the ones they already had", () => {
     expect(settingsLinks("huerto", () => true).workspace.map((link) => link.href)).toEqual(
-      ["general", "members", "appearance", "agents", "analyst", "audit"].map(
+      ["general", "members", "sign-in", "appearance", "agents", "analyst", "audit"].map(
         (id) => `/w/huerto/settings/${id}`,
       ),
     );

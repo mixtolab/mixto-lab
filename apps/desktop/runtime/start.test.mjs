@@ -12,7 +12,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { choosePort, freePort, keepCopy, readSettings, saveSettings } from "./start.mjs";
+import {
+  choosePort,
+  freePort,
+  googleClient,
+  keepCopy,
+  readSettings,
+  saveSettings,
+} from "./start.mjs";
 
 let data;
 beforeEach(() => {
@@ -47,6 +54,23 @@ describe("The secrets of the installation on this computer", () => {
   test("are not made again over a database that already exists", () => {
     mkdirSync(join(data, "database"));
     expect(() => readSettings(data)).toThrow(/settings\.json is missing/);
+  });
+});
+
+describe("The Google client the app brings (ADR 0383)", () => {
+  test("goes to the server with the names it reads", () => {
+    writeFileSync(
+      join(data, "google-client.json"),
+      JSON.stringify({ id: "test.apps.googleusercontent.com", secret: "made-up" }),
+    );
+    expect(googleClient(data)).toEqual({
+      GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "made-up",
+    });
+  });
+
+  test("is optional: without it nothing of Google goes to the server", () => {
+    expect(googleClient(data)).toEqual({});
   });
 });
 

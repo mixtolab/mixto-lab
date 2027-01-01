@@ -50,8 +50,14 @@ import {
   RESET_REQUEST_ADDRESS_THROTTLE,
   RESET_REQUEST_EMAIL_THROTTLE,
 } from "./policy";
+import { plainIssuer } from "./provider-kinds";
 import { emailKey } from "./throttle";
-import { assertPasswordAllowed, CREDENTIAL_PROVIDER, closeSessions } from "./users";
+import {
+  assertPasswordAllowed,
+  CREDENTIAL_PROVIDER,
+  closeSessions,
+  OIDC_PROVIDER_PREFIX,
+} from "./users";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -287,6 +293,11 @@ export const PROVIDER_SIGN_IN_REASON = "signs_in_with_provider";
 export interface ResetSetup {
   /** The installation offers signing in with an identity provider. */
   providerConfigured: boolean;
+  /**
+   * The issuers of the ones it offers today. An identity of another one lets nobody in, so whoever
+   * only has that one does need the link. Without saying them, any identity counts.
+   */
+  issuers?: readonly string[];
 }
 
 /** Without saying anything the strictest is assumed: that there is a provider. */
@@ -348,6 +359,10 @@ async function usersWithProviderSignIn(
   setup: ResetSetup,
 ): Promise<Set<string>> {
   if (!setup.providerConfigured || userIds.length === 0) return new Set();
+  const serving = setup.issuers?.flatMap((issuer) => [
+    `${OIDC_PROVIDER_PREFIX}${plainIssuer(issuer)}`,
+    `${OIDC_PROVIDER_PREFIX}${plainIssuer(issuer)}/`,
+  ]);
   const rows = await db
     .select({ id: user.id })
     .from(user)
@@ -360,7 +375,14 @@ async function usersWithProviderSignIn(
             db
               .select({ id: account.id })
               .from(account)
-              .where(and(eq(account.userId, user.id), ne(account.providerId, CREDENTIAL_PROVIDER))),
+              .where(
+                and(
+                  eq(account.userId, user.id),
+                  serving
+                    ? inArray(account.providerId, serving)
+                    : ne(account.providerId, CREDENTIAL_PROVIDER),
+                ),
+              ),
           ),
         ),
       ),

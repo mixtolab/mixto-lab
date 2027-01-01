@@ -24,6 +24,16 @@ export const SIGN_OUT_FAILED_PATH = "/sign-out-failed";
  * a page of the app that sends the person to the provider (ADR 0058, review changes).
  */
 export const OIDC_START_PATH = "/api/auth/oidc/start";
+/**
+ * In the desktop app, the screen that waits for the person to sign in with the provider in their
+ * browser, what it asks meanwhile, and the one the browser ends on (ADR 0383).
+ */
+export const BROWSER_SIGN_IN_PATH = "/login/browser";
+export const BROWSER_WAIT_PATH = "/api/auth/oidc/wait";
+export const BROWSER_DONE_PATH = "/login/browser/done";
+/** Setting up the installation. It exists while it has nobody. */
+export const SETUP_PATH = "/setup";
+export const invitePath = (token: string): string => `/invite/${encodeURIComponent(token)}`;
 
 /** Routes whose last segment is a single-use token: whoever has it gets in. */
 const TOKEN_PATHS = [RESET_PASSWORD_PATH, "/invite"];

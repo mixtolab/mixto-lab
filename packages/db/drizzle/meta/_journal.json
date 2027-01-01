@@ -351,6 +351,13 @@
       "when": 1798776933731,
       "tag": "0055_connection_deletion_failure",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798807895679,
+      "tag": "0056_sign_in_provider",
+      "breakpoints": true
     }
   ]
 }

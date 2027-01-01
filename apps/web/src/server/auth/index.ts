@@ -24,6 +24,7 @@ export {
 export type { CurrentSession, PresentedSession, SignInResult } from "./service";
 export {
   assertPasswordAllowed,
+  createUserWithIdentity,
   createUserWithPassword,
   type NewUser,
   type NewUserInput,

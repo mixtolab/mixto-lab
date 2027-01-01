@@ -1,6 +1,7 @@
 "use server";
 
 import { createLogger, isAppError } from "@mixto/core";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { workspaceHref } from "@/lib/nav";
@@ -14,23 +15,24 @@ import {
   startSession,
 } from "@/server/auth";
 import { registerActionDenied } from "@/server/auth/denied";
+import { usesSecureCookies } from "@/server/auth/instance";
+import {
+  LAST_WAY_ATTRIBUTES,
+  LAST_WAY_COOKIE,
+  LAST_WAY_PASSWORD,
+} from "@/server/auth/pass-cookies";
+import { invitePath } from "@/server/auth/paths";
 import { getDb } from "@/server/db";
 import { acceptInvitation } from "@/server/invitations";
 import type { AcceptState } from "./types";
 
-const accountSchema = z
-  .object({
-    name: z.string().trim().min(1, "required").max(120, "tooLong"),
-    password: z
-      .string()
-      .min(PASSWORD_MIN_LENGTH, "passwordShort")
-      .max(PASSWORD_MAX_LENGTH, "tooLong"),
-    passwordConfirm: z.string(),
-  })
-  .refine((v) => v.password === v.passwordConfirm, {
-    path: ["passwordConfirm"],
-    message: "passwordMismatch",
-  });
+const accountSchema = z.object({
+  name: z.string().trim().min(1, "required").max(120, "tooLong"),
+  password: z
+    .string()
+    .min(PASSWORD_MIN_LENGTH, "passwordShort")
+    .max(PASSWORD_MAX_LENGTH, "tooLong"),
+});
 
 function text(form: FormData, key: string): string {
   const v = form.get(key);
@@ -54,7 +56,6 @@ export async function acceptInvitationAction(
     : accountSchema.safeParse({
         name,
         password: text(form, "password"),
-        passwordConfirm: text(form, "passwordConfirm"),
       });
   if (account && !account.success) return { name, errors: fieldErrors(account.error) };
 
@@ -78,7 +79,7 @@ export async function acceptInvitationAction(
     await registerActionDenied(error, { userId: current?.user.id ?? null });
     if (isAppError(error) && (error.code === "not_found" || error.code === "forbidden")) {
       // The link no longer serves or belongs to another person: the page explains it on reloading.
-      redirect(`/invite/${encodeURIComponent(token)}`);
+      redirect(invitePath(token));
     }
     // The password is one of the common ones or is built with the email or the name: which is said.
     const password = passwordErrorKey(error);
@@ -87,6 +88,12 @@ export async function acceptInvitationAction(
     return { name, errors: { form: "unexpected" } };
   }
 
-  if (!current) await startSession(result.userId);
+  if (!current) {
+    await startSession(result.userId);
+    (await cookies()).set(LAST_WAY_COOKIE, LAST_WAY_PASSWORD, {
+      ...LAST_WAY_ATTRIBUTES,
+      secure: usesSecureCookies(),
+    });
+  }
   redirect(workspaceHref(result.workspaceSlug));
 }

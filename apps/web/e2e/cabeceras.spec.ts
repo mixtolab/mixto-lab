@@ -97,7 +97,7 @@ function revisarCabeceras(cabeceras: Record<string, string>, esperado: Esperado)
   expect(d.has("upgrade-insecure-requests")).toBe(esperado.https);
 
   expect(cabeceras["x-content-type-options"]).toBe("nosniff");
-  expect(cabeceras["referrer-policy"]).toBe(esperado.conToken ? "no-referrer" : "same-origin");
+  expect(cabeceras["referrer-policy"]).toBe(esperado.conToken ? "strict-origin" : "same-origin");
   if (esperado.conToken) expect(cabeceras["x-robots-tag"]).toBe("noindex, nofollow");
 
   const hsts = cabeceras["strict-transport-security"];
@@ -168,7 +168,7 @@ async function revisarInstalacion(request: APIRequestContext, caso: Caso): Promi
     expect(conToken.status()).toBe(200);
     revisarCabeceras(conToken.headers(), { https, conNonce: true, conToken: true });
     const texto = await conToken.text();
-    expect(texto).toMatch(/<meta name="referrer" content="no-referrer"\s*\/?>/);
+    expect(texto).toMatch(/<meta name="referrer" content="strict-origin"\s*\/?>/);
     expect(texto).toMatch(/<meta name="robots" content="noindex, nofollow"\s*\/?>/);
   }
 }

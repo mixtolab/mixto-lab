@@ -5,6 +5,7 @@
  * visits it.
  */
 import { newRequestId } from "@mixto/core";
+import { APPLE_ISSUER, callbackPathOf } from "./auth/provider-kinds";
 
 export const REQUEST_ID_HEADER = "x-request-id";
 /**
@@ -36,6 +37,19 @@ export function isCrossSiteWrite(
   if (origin !== null) return origin !== appOrigin;
   const site = request.headers.get("sec-fetch-site");
   return site !== null && site !== "same-origin" && site !== "none";
+}
+
+/**
+ * The only submission from another site that is let in (ADR 0383): Apple brings the person back with a
+ * form. It gives nobody anything: the route only turns it into the address of any other return, and
+ * the flow cookie, which does not travel with it, is what decides there.
+ */
+export function isAppleReturn(request: { method: string; headers: Headers }, pathname: string) {
+  return (
+    request.method.toUpperCase() === "POST" &&
+    pathname === callbackPathOf("apple") &&
+    request.headers.get("origin") === APPLE_ISSUER
+  );
 }
 
 /**

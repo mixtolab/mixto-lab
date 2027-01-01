@@ -24,9 +24,12 @@ export const HSTS = "max-age=31536000; includeSubDomains";
 export const REFERRER_POLICY = "same-origin";
 
 /**
- * On routes with a single-use token the address is not sent to anyone, not even to the app itself.
+ * On routes with a single-use token the address is not sent to anyone, not even to the app itself:
+ * only which site it is. It was `no-referrer`, and the forms of those pages went out with
+ * `Origin: null`: accepting an invitation with Google was rejected as if it came from another site
+ * (ADR 0383).
  */
-export const TOKEN_REFERRER_POLICY = "no-referrer";
+export const TOKEN_REFERRER_POLICY = "strict-origin";
 export const TOKEN_ROBOTS = "noindex, nofollow";
 
 export const NO_STORE = "no-store";

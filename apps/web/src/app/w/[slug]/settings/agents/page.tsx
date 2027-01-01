@@ -24,8 +24,7 @@ import { AGENT_KEY_TERMS, agentDoorUrl } from "@/server/agent-settings";
 import { getPresentedSession } from "@/server/auth";
 import { identificationOptions, identifiedRecently } from "@/server/auth/account";
 import { AGENT_KEY_DEFAULT_DAYS, listWorkspaceAgentGrants } from "@/server/auth/agent-grants";
-import { getOidc } from "@/server/auth/instance";
-import { OIDC_START_PATH } from "@/server/auth/paths";
+import { getSignInProviders } from "@/server/auth/instance";
 import { REAUTH_WINDOW_MS } from "@/server/auth/policy";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
@@ -65,13 +64,12 @@ export default async function AgentsSettings({
   const db = getDb();
   const workspaceId = ctx.workspace.id;
   const base = workspaceHref(ctx.workspace.slug, "/settings/agents");
-  const oidc = getOidc();
   const [format, view, keys, presented, can, locale] = await Promise.all([
     getAppFormat(ctx.workspace),
     readAgentUse(db, ctx.actor, workspaceId),
     listWorkspaceAgentGrants(db, ctx.actor, workspaceId),
     getPresentedSession(),
-    identificationOptions(db, ctx.viewer.id, oidc !== null),
+    getSignInProviders().then((all) => identificationOptions(db, ctx.viewer.id, all)),
     getLocale(),
   ]);
   const { settings, days, use, limited } = view;
@@ -276,15 +274,8 @@ export default async function AgentsSettings({
               none={t("keys.identifyNone")}
               action={identifyForAgentKeysAction.bind(null, ctx.workspace.slug)}
               password={can.password}
-              provider={
-                can.provider && oidc
-                  ? {
-                      startPath: OIDC_START_PATH,
-                      returnTo: agentActivityHref(base, { connect: true }),
-                      name: oidc.name ?? null,
-                    }
-                  : null
-              }
+              providers={can.providers.map(({ id, kind, name }) => ({ id, kind, name }))}
+              returnTo={agentActivityHref(base, { connect: true })}
             />
           ),
         }}

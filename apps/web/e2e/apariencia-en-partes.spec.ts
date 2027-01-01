@@ -24,6 +24,7 @@ const SIN_MUESTRAS = [
   "/settings/sessions",
   "/settings/general",
   "/settings/members",
+  "/settings/sign-in",
   "/settings/audit",
 ];
 

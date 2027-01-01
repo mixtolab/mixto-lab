@@ -35,25 +35,30 @@ export async function elegirOpcion(campo: Locator, opcion: string): Promise<void
   await expect(campo).toContainText(opcion);
 }
 
-/** Fills the first start with the owner person and the password given, and submits it. */
-export async function enviarPrimerArranque(page: Page, clave = PROPIETARIO.clave): Promise<void> {
+/** Fills the account of the first start with the owner person and the password given, and submits it. */
+export async function enviarCuentaInicial(page: Page, clave = PROPIETARIO.clave): Promise<void> {
   await page.goto("/setup");
   await page.getByLabel("Tu nombre").fill(PROPIETARIO.nombre);
   await page.getByLabel("Correo").fill(PROPIETARIO.correo);
   await page.getByLabel("Contraseña", { exact: true }).fill(clave);
-  await page.getByLabel("Repite la contraseña").fill(clave);
+  await page.getByRole("button", { name: "Crear cuenta", exact: true }).click();
+}
+
+/** The second and last step of the first start: the workspace. */
+export async function enviarEspacioInicial(page: Page): Promise<void> {
   await page.getByLabel("Nombre del espacio").fill(ESPACIO.nombre);
   await page.getByLabel("Moneda").selectOption(MONEDA_ELEGIDA);
   // The time zone and the week start are filled in on their own with the browser's.
-  await expect(page.getByLabel("Zona horaria")).not.toHaveValue("");
-  await page.getByRole("button", { name: "Crear y continuar" }).click();
+  await expect(page.locator('[name="timezone"]')).not.toHaveValue("");
+  await page.getByRole("button", { name: "Abrir mi espacio" }).click();
 }
 
 /**
  * First start done through the screen, as whoever installs would do it. Ends inside the workspace.
  */
 export async function completarPrimerArranque(page: Page): Promise<void> {
-  await enviarPrimerArranque(page);
+  await enviarCuentaInicial(page);
+  await enviarEspacioInicial(page);
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 }
 
@@ -147,7 +152,6 @@ export async function aceptarInvitacion(
   await page.goto(enlace);
   await page.getByLabel("Tu nombre").fill(persona.nombre);
   await page.getByLabel("Contraseña", { exact: true }).fill(persona.clave);
-  await page.getByLabel("Repite la contraseña").fill(persona.clave);
   await page.getByRole("button", { name: "Aceptar y entrar" }).click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 }

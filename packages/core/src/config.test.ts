@@ -25,6 +25,29 @@ function problemsOf(env: Record<string, string | undefined>) {
   throw new Error("expected loadConfig to throw");
 }
 
+describe("the Google client of the installation and the desktop app (ADR 0383)", () => {
+  it("is set up whole or not at all, and nothing is the desktop app unless it says so", () => {
+    expect(loadConfig(valid).GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(loadConfig(valid).DESKTOP_APP).toBe("0");
+    const google = {
+      GOOGLE_CLIENT_ID: "mixto.apps.ejemplo.test",
+      GOOGLE_CLIENT_SECRET: "inventado",
+    };
+    expect(loadConfig({ ...valid, ...google, DESKTOP_APP: "1" })).toMatchObject({
+      ...google,
+      DESKTOP_APP: "1",
+    });
+    for (const missing of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] as const) {
+      expect(problemsOf({ ...valid, ...google, [missing]: undefined })).toMatchObject([
+        { variable: missing },
+      ]);
+    }
+    expect(problemsOf({ ...valid, DESKTOP_APP: "si" })).toMatchObject([
+      { variable: "DESKTOP_APP" },
+    ]);
+  });
+});
+
 describe("loadConfig", () => {
   it("acepta una configuración completa y pone valores por defecto", () => {
     const config = loadConfig(valid);

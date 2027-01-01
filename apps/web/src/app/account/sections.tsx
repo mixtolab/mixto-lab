@@ -12,10 +12,16 @@ import { StatusChip } from "@/components/status-chip";
 import { browserName } from "@/lib/browser-name";
 import { getAppFormat } from "@/lib/server-format";
 import { getPresentedSession, PASSWORD_MIN_LENGTH } from "@/server/auth";
-import { identificationOptions, listOwnSessions } from "@/server/auth/account";
-import { getOidc } from "@/server/auth/instance";
-import { LOGIN_PATH, OIDC_START_PATH } from "@/server/auth/paths";
+import {
+  identificationOptions,
+  identifiedRecently,
+  listOwnSessions,
+  signInWaysOf,
+} from "@/server/auth/account";
+import { getSignInProviders } from "@/server/auth/instance";
+import { LOGIN_PATH } from "@/server/auth/paths";
 import { REAUTH_WINDOW_MS } from "@/server/auth/policy";
+import { plainIssuer } from "@/server/auth/provider-kinds";
 import { sessionLimitsFrom } from "@/server/auth/session-lifecycle";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
@@ -27,12 +33,15 @@ import {
   ModePicker,
   NameRow,
   PasswordRow,
+  ProviderRow,
   SessionsForm,
 } from "./account-forms";
 import {
   changeNameAction,
   changePasswordAction,
   closeSessionsAction,
+  createPasswordAction,
+  disconnectProviderAction,
   identifyAction,
 } from "./actions";
 
@@ -51,14 +60,48 @@ async function presentedOrSignIn(screen: string) {
   return presented;
 }
 
+/** What the person comes back from a provider with, to the section they left from. */
+const CONNECT_NOTICES = ["failed", "taken", "has_another"] as const;
+
 /** Who the person is and what they sign in with. */
-export async function AccountSection({ screen }: SectionProps) {
-  const { current } = await presentedOrSignIn(screen);
-  const oidc = getOidc();
-  const [t, can] = await Promise.all([
+export async function AccountSection({
+  screen,
+  reauth,
+  connect,
+}: SectionProps & {
+  /** What the address brings back from a provider. */
+  reauth?: string | string[] | undefined;
+  connect?: string | string[] | undefined;
+}) {
+  const presented = await presentedOrSignIn(screen);
+  const { current } = presented;
+  const db = getDb();
+  const providers = await getSignInProviders();
+  const [t, ways, can, identified] = await Promise.all([
     getTranslations("account"),
-    identificationOptions(getDb(), current.user.id, oidc !== null),
+    signInWaysOf(db, current.user.id),
+    identificationOptions(db, current.user.id, providers),
+    identifiedRecently(db, {
+      userId: current.user.id,
+      sessionId: current.session.id,
+      sessionToken: presented.token,
+    }),
   ]);
+  const linked = (issuer: string) => ways.issuers.includes(plainIssuer(issuer));
+  const waysIn = providers.filter(({ issuer }) => linked(issuer)).length + (ways.password ? 1 : 0);
+  const notice = CONNECT_NOTICES.find((one) => one === connect);
+  // Changing what one signs in with asks for a recent identification, like the sessions (ADR 0117).
+  const identify = identified ? null : (
+    <IdentifyPanel
+      intro={t("signIn.identifyIntro")}
+      failed={reauth === "failed" ? t("signIn.identifyFailed") : null}
+      none={t("signIn.identifyNone")}
+      action={identifyAction.bind(null, screen)}
+      password={can.password}
+      providers={can.providers.map(({ id, kind, name }) => ({ id, kind, name }))}
+      returnTo={screen}
+    />
+  );
   return (
     <SettingsSection title={t("title")}>
       <SettingsList>
@@ -68,25 +111,36 @@ export async function AccountSection({ screen }: SectionProps) {
         </SettingsRow>
       </SettingsList>
       <SettingsGroup title={t("signIn.title")}>
-        <SettingsList>
-          {can.provider ? (
-            <SettingsRow
-              icon={<AccountIcon name="provider" />}
-              name={oidc?.name ?? t("signIn.provider")}
-            >
-              {t("signIn.linked")}
-            </SettingsRow>
-          ) : null}
-          {can.password ? (
-            <PasswordRow
-              action={changePasswordAction.bind(null, screen)}
-              passwordMin={PASSWORD_MIN_LENGTH}
+        {notice ? (
+          <p
+            role="alert"
+            className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
+          >
+            {t(`signIn.notices.${notice}`)}
+          </p>
+        ) : null}
+        <SettingsList label={t("signIn.title")}>
+          {providers.map(({ id, kind, name, issuer }) => (
+            <ProviderRow
+              key={id}
+              provider={{ id, kind, name }}
+              connected={linked(issuer)}
+              onlyWayIn={waysIn === 1 && linked(issuer)}
+              screen={screen}
+              identify={identify}
+              disconnect={disconnectProviderAction.bind(null, screen, id)}
             />
-          ) : (
-            <SettingsRow icon={<AccountIcon name="password" />} name={t("password.title")}>
-              {t("password.providerOnly")}
-            </SettingsRow>
-          )}
+          ))}
+          <PasswordRow
+            action={
+              ways.password
+                ? changePasswordAction.bind(null, screen)
+                : createPasswordAction.bind(null, screen)
+            }
+            has={ways.password}
+            identify={ways.password ? null : identify}
+            passwordMin={PASSWORD_MIN_LENGTH}
+          />
         </SettingsList>
       </SettingsGroup>
     </SettingsSection>
@@ -139,7 +193,6 @@ export async function SessionsSection({
   const { current } = presented;
   const db = getDb();
   const now = new Date();
-  const oidc = getOidc();
   const [t, format, view, can] = await Promise.all([
     getTranslations("account.sessions"),
     getAppFormat(null),
@@ -150,7 +203,7 @@ export async function SessionsSection({
       now,
       sessionLimitsFrom(getConfig()),
     ),
-    identificationOptions(db, current.user.id, oidc !== null),
+    getSignInProviders().then((all) => identificationOptions(db, current.user.id, all)),
   ]);
   // Relative time: it does not depend on the time zone, which outside a workspace there is nowhere
   // to take from.
@@ -165,11 +218,8 @@ export async function SessionsSection({
           none={t("identifyNone")}
           action={identifyAction.bind(null, screen)}
           password={can.password}
-          provider={
-            can.provider && oidc
-              ? { startPath: OIDC_START_PATH, returnTo: screen, name: oidc.name ?? null }
-              : null
-          }
+          providers={can.providers.map(({ id, kind, name }) => ({ id, kind, name }))}
+          returnTo={screen}
         />
       </SettingsSection>
     );

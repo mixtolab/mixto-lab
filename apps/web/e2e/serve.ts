@@ -30,6 +30,7 @@ import {
   ADMIN_DATABASE_URL,
   appEnvironment,
   FLOWS,
+  FLOWS_DESKTOP,
   FLOWS_HTTPS,
   FLOWS_SERVERLESS,
   FLOWS_SERVERLESS_HTTPS,
@@ -50,6 +51,7 @@ const INSTANCES: Record<string, FlowsInstance> = {
   https: FLOWS_HTTPS,
   "serverless-https": FLOWS_SERVERLESS_HTTPS,
   proveedor: FLOWS_WITH_OIDC,
+  escritorio: FLOWS_DESKTOP,
 };
 const which = INSTANCES[process.argv[2] ?? ""] ?? FLOWS;
 
@@ -141,6 +143,7 @@ async function servir(): Promise<never> {
   const harnesses = [
     ...(which.testConnectors ? ["conectores-de-prueba", "herramientas-de-prueba"] : []),
     ...(which.testImageOrigin ? ["origen-de-imagenes"] : []),
+    ...(which.oidc || which.desktop ? ["google-de-prueba"] : []),
   ];
   const preloadDir = harnesses.length > 0 ? await temporal("mixto-arneses-") : null;
   const preload: string[] = [];

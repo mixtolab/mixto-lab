@@ -23,6 +23,7 @@ import {
   workspace,
 } from "@mixto/db";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -218,6 +219,8 @@ export interface InvitationView {
   workspaceId: string;
   workspaceSlug: string;
   workspaceName: string;
+  /** Who invited, as the others see them. */
+  inviterName: string;
   /** An account with that email already exists: to accept, they have to sign in with it. */
   hasAccount: boolean;
 }
@@ -232,6 +235,7 @@ export async function findInvitationByToken(
   now = new Date(),
 ): Promise<InvitationView | null> {
   if (!token || token.length > 200) return null;
+  const inviter = alias(user, "inviter");
   const rows = await db
     .select({
       id: invitation.id,
@@ -241,10 +245,12 @@ export async function findInvitationByToken(
       workspaceSlug: workspace.slug,
       workspaceName: workspace.name,
       invitedBy: invitation.invitedBy,
+      inviterName: inviter.name,
       userId: user.id,
     })
     .from(invitation)
     .innerJoin(workspace, eq(workspace.id, invitation.workspaceId))
+    .innerJoin(inviter, eq(inviter.id, invitation.invitedBy))
     .leftJoin(user, eq(user.email, invitation.email))
     .where(
       and(
@@ -263,6 +269,7 @@ export async function findInvitationByToken(
     workspaceId: row.workspaceId,
     workspaceSlug: row.workspaceSlug,
     workspaceName: row.workspaceName,
+    inviterName: row.inviterName,
     hasAccount: row.userId !== null,
   };
 }

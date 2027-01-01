@@ -14,6 +14,15 @@ export interface PasswordState {
   blockedMinutes?: number;
   /** The password changed: how many other sessions were closed. */
   sessionsClosed?: number;
+  /** The account had none and now it does. */
+  created?: true;
+}
+
+/** State of removing a provider from what one signs in with. */
+export interface DisconnectState {
+  error?: "only_way_in" | "unexpected";
+  /** It was removed: how many other sessions were closed. */
+  sessionsClosed?: number;
 }
 
 /**

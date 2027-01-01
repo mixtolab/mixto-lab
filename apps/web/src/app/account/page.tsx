@@ -22,11 +22,15 @@ export async function generateMetadata() {
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string | string[]; reauth?: string | string[] }>;
+  searchParams: Promise<{
+    from?: string | string[];
+    reauth?: string | string[];
+    connect?: string | string[];
+  }>;
 }) {
   const current = await getSession();
   if (!current) redirect(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
-  const { from, reauth } = await searchParams;
+  const { from, reauth, connect } = await searchParams;
   const failed = reauth === "failed";
   const workspaces = await workspacesOfUser(getDb(), current.user.id);
   const cameFrom = typeof from === "string" ? workspaceSlugFromPath(from) : null;
@@ -54,7 +58,7 @@ export default async function AccountPage({
           </form>
         }
       />
-      <AccountSection screen={ACCOUNT_PATH} />
+      <AccountSection screen={ACCOUNT_PATH} reauth={reauth} connect={connect} />
       <PreferencesSection />
       <SessionsSection screen={ACCOUNT_PATH} failed={failed} />
     </>
