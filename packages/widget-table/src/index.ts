@@ -636,6 +636,23 @@ const v8 = {
         },
       },
     },
+    extra: {
+      ...v7.data.extra,
+      totals: {
+        ...v7.data.extra.totals,
+        slots: {
+          ...v7.data.extra.totals.slots,
+          // The total of a change is the change of the totals: it needs both (ADR 0400).
+          against: measures(
+            t(
+              "Totales de las medidas de comparación, con su mismo nombre",
+              "Totals of the comparison measures, with their same name",
+            ),
+            0,
+          ),
+        },
+      },
+    },
   },
   options: v7.options.extend({
     columns: z.array(columnV8).max(MAX_COLUMNS).default([]),
@@ -798,7 +815,12 @@ const v8 = {
       expanded: { true: "groups" },
       groupCount: { true: "groups" },
     },
-    asks: { totals: { when: { option: "showTotals", is: true }, from: { values: "columns" } } },
+    asks: {
+      totals: {
+        when: { option: "showTotals", is: true },
+        from: { values: "columns", against: "against" },
+      },
+    },
     when: {
       // Without a row of names there is nowhere to draw their icons.
       headerIcons: { option: "showHeader", is: true },
@@ -813,6 +835,8 @@ const v8 = {
       "columns.*.total": { option: "showTotals", is: true },
       "columns.*.accent": { option: "columns.*.display", is: COLORED },
       "columns.*.against": { option: "columns.*.display", is: ["change", "progress"] },
+      // A change always says which way it went.
+      "columns.*.signed": { option: "columns.*.display", is: "change", not: true },
       // Under the value, the change against the other period is there only while it is compared.
       "columns.*.goodWhen": [
         { option: "columns.*.display", is: [...WRITTEN, "change"] },
