@@ -152,6 +152,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
           control,
           ...names(option, control.kind === "values" ? `${option}.*` : option),
           add: panel.add?.[option] ?? null,
+          multiline: panel.multiline?.includes(option) ?? false,
           fields: fields.map(([key, field]) => {
             const path = `${option}.*.${key}`;
             return {

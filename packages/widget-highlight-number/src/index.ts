@@ -65,6 +65,20 @@ export const widget: WidgetDefinition = {
         abbreviate: ABBREVIATE_VALUE_LABELS,
         align: { start: t("Al comienzo", "At the start"), center: t("Al centro", "Centered") },
       },
+      panel: {
+        sections: [
+          { label: t("Texto", "Text"), options: ["text", "align"] },
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+        ],
+        labels: {
+          text: t("Bajo la cifra", "Under the figure"),
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar", "Abbreviate"),
+        },
+        empty: { text: t("Solo la cifra", "Only the figure") },
+        multiline: ["text"],
+      },
     },
   },
   upgrades: {},

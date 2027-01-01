@@ -89,6 +89,29 @@ export const widget: WidgetDefinition = {
         abbreviate: ABBREVIATE_VALUE_LABELS,
         ...looksValueLabels("names"),
       },
+      panel: {
+        sections: [
+          { label: t("Qué se dice", "What is said"), options: ["look", "limit", "abbreviate"] },
+          {
+            label: t("Ícono y color de un nombre", "Icon and color of a name"),
+            options: ["names"],
+          },
+        ],
+        labels: {
+          limit: t("Líneas, como máximo", "Lines at most"),
+          abbreviate: t("Abreviar", "Abbreviate"),
+          "names.*.value": t("Nombre, como viene", "Name, as it comes"),
+          "names.*.icon": t("Ícono", "Icon"),
+        },
+        add: { names: t("Agregar un nombre", "Add a name") },
+        empty: { "names.*.icon": t("Sin ícono", "No icon") },
+        // The list writes no amounts and only lines; the sentence draws no name apart.
+        when: {
+          limit: { option: "look", is: "list" },
+          names: { option: "look", is: "list" },
+          abbreviate: { option: "look", is: "sentence" },
+        },
+      },
       plainWhen: { option: "look", is: "sentence" },
     },
   },

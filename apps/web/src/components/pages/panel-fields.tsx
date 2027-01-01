@@ -5,7 +5,7 @@ import type { WrittenNumbers } from "@mixto/core/format";
  * The controls of the panel of a widget (ADR 0329). Which one goes with each option comes from its
  * schema: a switch, some options together, a list, a number, a text or the colors of the theme.
  */
-import { Switch } from "@mixto/ui";
+import { Switch, textAreaClass } from "@mixto/ui";
 import type { PanelValueControl } from "@mixto/widgets";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
@@ -112,6 +112,7 @@ export function PanelText({
   placeholder,
   maximum,
   type = "text",
+  multiline = false,
   onChange,
 }: {
   label: string;
@@ -119,20 +120,34 @@ export function PanelText({
   placeholder?: string | undefined;
   maximum?: number | null | undefined;
   type?: "text" | "date";
+  /** A box of several lines: one of a single line would join them on the first key. */
+  multiline?: boolean | undefined;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
     <PanelField label={label} htmlFor={id}>
-      <input
-        id={id}
-        type={type}
-        className={fieldClass}
-        value={value}
-        placeholder={placeholder}
-        maxLength={maximum ?? undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      {multiline ? (
+        <textarea
+          id={id}
+          rows={4}
+          className={`${textAreaClass} resize-y px-2!`}
+          value={value}
+          placeholder={placeholder}
+          maxLength={maximum ?? undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          type={type}
+          className={fieldClass}
+          value={value}
+          placeholder={placeholder}
+          maxLength={maximum ?? undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
     </PanelField>
   );
 }
@@ -262,6 +277,7 @@ export function PanelValue({
   valueLabels,
   place = 0,
   placeholder,
+  multiline,
   numbers,
   local,
   onChange,
@@ -273,6 +289,8 @@ export function PanelValue({
   /** Its place in the list it belongs to: from there comes the color nobody chose; `null`, a gray. */
   place?: number | null;
   placeholder?: string | undefined;
+  /** Only of a text. */
+  multiline?: boolean | undefined;
   numbers: WrittenNumbers;
   local: Local;
   onChange: (value: unknown) => void;
@@ -288,6 +306,7 @@ export function PanelValue({
         value={typeof value === "string" ? value : ""}
         placeholder={placeholder}
         maximum={control.maximum}
+        multiline={multiline}
         onChange={onChange}
       />
     );

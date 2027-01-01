@@ -767,6 +767,7 @@ function OptionField({ editing, option }: { editing: Editing; option: EditorPane
             : t("automatic")
           : undefined
       }
+      multiline={option.multiline}
       numbers={numbers}
       local={local}
       onChange={(value) =>
