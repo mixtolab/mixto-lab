@@ -58,6 +58,7 @@ import {
 } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
+import { withAsked } from "@/lib/page-editor/option-shapes";
 import { pageHref } from "@/lib/page-href";
 import { ComparisonNotes } from "./comparison-notes";
 import { FiltersPanel, useControlName } from "./filters-panel";
@@ -211,6 +212,18 @@ export function PageEditor({
     (next: string, about: string | null = null) =>
       put(change(current.current, next, about, Date.now()), saved),
     [put, saved],
+  );
+  /**
+   * A change that is not typed in the code. What an option needs is asked for in the same change
+   * (ADR 0396), so that undoing takes both.
+   */
+  const write = useCallback(
+    (next: DocumentObject, about: string | null = null) =>
+      edit(
+        writeDocument(withAsked(current.current.written.document, next, sources.widgets)),
+        about,
+      ),
+    [edit, sources.widgets],
   );
   const step = useCallback(
     (to: typeof undo) => {
@@ -472,12 +485,12 @@ export function PageEditor({
       const next = arrangeWidget(written, id, breakpoint, asked, least);
       const box = next === null ? null : boxOf(next, id, breakpoint);
       if (next === null || box === null) return;
-      edit(writeDocument(next));
+      write(next);
       setArranged(
         arrangeText("placed", { column: box.x + 1, row: box.y + 1, width: box.w, height: box.h }),
       );
     },
-    [sources.widgets, edit, arrangeText],
+    [sources.widgets, write, arrangeText],
   );
 
   // A failure is said at the top: whoever is further down the page has to see it.
@@ -735,7 +748,7 @@ export function PageEditor({
                 datasets={sources.datasets}
                 models={models}
                 disabled={busy !== null}
-                onApply={(next) => edit(writeDocument(next))}
+                onApply={write}
               />
               <Panel
                 title={t("previewLabel")}
@@ -812,7 +825,7 @@ export function PageEditor({
               formatLocale={formatLocale}
               sized={frame === "card" || frame === "plain"}
               onChange={(next, about) =>
-                edit(writeDocument(next), about === undefined ? null : `${selected}:${about}`)
+                write(next, about === undefined ? null : `${selected}:${about}`)
               }
               onClose={closeSettings}
               onCode={() => showProblem(`/widgets/${indexOfWidget(document, selected)}`)}
@@ -872,7 +885,7 @@ export function PageEditor({
                         : null
                     }
                     disabled={busy !== null}
-                    onApply={(next) => edit(writeDocument(next))}
+                    onApply={write}
                   />
                 ) : (
                   <VersionList

@@ -40,6 +40,7 @@ const options = z.toJSONSchema(
 );
 const label = { es: "Uno", en: "One" };
 const slots = { axis: {}, values: {}, projection: {} };
+const extra = { byAxis: { axis: {}, values: {} }, apart: { other: {} } };
 
 const lines: PanelSeries = {
   slot: "values",
@@ -59,7 +60,7 @@ const panel: WidgetPanel = {
 const misfits = (patch: Partial<WidgetPanel>, elsewhere = ["legend", "source"]) =>
   panelMisfits(
     { ...panel, ...patch },
-    { slots, options, paths: new Set(optionPaths(options)), elsewhere },
+    { slots, extra, options, paths: new Set(optionPaths(options)), elsewhere },
   ).map(({ path, kind }) => `${kind} ${path.join("/")}`);
 
 describe("the control of an option", () => {
@@ -310,5 +311,27 @@ describe("a text of several lines (ADR 0380)", () => {
       "misfit multiline/2",
       "misfit multiline/3",
     ]);
+  });
+});
+
+describe("the additional shapes the panel asks for", () => {
+  const when = { option: "fill", is: "soft" } as const;
+
+  it("are those of the type that somebody could fill and something asks for", () => {
+    expect(misfits({ asks: { byAxis: { when, unless: ["sum"] } } })).toEqual([]);
+    expect(
+      misfits({ asks: { byAxis: { when: [when, { option: "legend", is: true, or: when }] } } }),
+    ).toEqual([]);
+    expect(misfits({ asks: { nowhere: { when } } })).toEqual(["misfit asks/nowhere"]);
+    // Its slot has no main one to take its field from.
+    expect(misfits({ asks: { apart: { when } } })).toEqual(["misfit asks/apart"]);
+    for (const is of ["hard", true]) {
+      expect(misfits({ asks: { byAxis: { when: { option: "fill", is } } } })).toEqual([
+        "misfit asks/byAxis",
+      ]);
+    }
+    expect(
+      misfits({ asks: { byAxis: { when: { option: "goals.*.kind", is: "value" } } } }),
+    ).toEqual(["misfit asks/byAxis"]);
   });
 });

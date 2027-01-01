@@ -61,11 +61,12 @@ import { type DatasetDeps, listDatasets, MAX_LIST_LIMIT } from "./datasets";
 const measureSource = (data: DataDeclaration) =>
   Object.entries(data.slots).find(([, slot]) => slot.min > 0 && slot.roles.includes("measure"));
 
-/** The additional shape of measures only: the total. */
-function totalsOf(data: DataDeclaration): EditorTotals | null {
+/** The additional shape of measures only: the total. That of an option is asked for by its option. */
+function totalsOf(data: DataDeclaration, panel: WidgetVersion["panel"]): EditorTotals | null {
   const source = measureSource(data);
   if (source === undefined) return null;
   for (const [extra, declaration] of Object.entries(data.extra)) {
+    if (panel?.asks?.[extra] !== undefined) continue;
     const [only, other] = Object.entries(declaration.slots);
     if (only === undefined || other !== undefined) continue;
     const [values, slot] = only;
@@ -181,6 +182,12 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
     compare: read([...(version.askOnAdd?.compare ?? []), ...(panel.compared ?? [])]),
     code: (panel.code ?? []).map((option) => names(option).label),
+    asks: Object.entries(panel.asks ?? {}).map(([extra, ask]) => ({
+      extra,
+      slots: Object.keys(version.data?.extra[extra]?.slots ?? {}),
+      when: conditionsOf(ask.when).map(condition),
+      unless: ask.unless ?? [],
+    })),
   };
 }
 
@@ -214,7 +221,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
                   Object.values(data.slots).some((slot) => slot.roles.includes("measure")),
                 compare: data.compare,
                 trend: trendOf(data),
-                totals: totalsOf(data),
+                totals: totalsOf(data, version.panel),
                 asked: askedBy(version, optionSchema),
               },
         sizes: {

@@ -193,6 +193,8 @@ export interface Writers {
   readonly comparable: (...columns: readonly (WidgetColumn | undefined)[]) => boolean;
   /** Is this column, with what the person asks, written as a percentage? */
   readonly isPercent: (column: WidgetColumn | undefined, form: ValueForm) => boolean;
+  /** Is it written as an amount of money? Its decimals are those of its currency. */
+  readonly isMoney: (column: WidgetColumn | undefined, form: ValueForm) => boolean;
   /**
    * The change of `value` against `base`, ready to show: relative (`+6,2 %`) or, if the value is a
    * percentage, in points (`−0,6`, to which whoever draws adds the unit). `change` is the change as
@@ -256,6 +258,7 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",
+    isMoney: (column, form) => kindOf(column, form) === "currency",
     change(column, form, value, base, baseColumn, decimals = COMPUTED_DECIMALS) {
       const inPoints = kindOf(column, form) === "percent";
       const other = comparable(column, baseColumn) ? toNumber(base) : null;

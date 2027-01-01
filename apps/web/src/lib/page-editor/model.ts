@@ -118,6 +118,17 @@ export interface EditorSeries {
   readonly before: readonly string[];
 }
 
+/** An additional shape an option asks for: the figures of the main one, by fewer dimensions. */
+export interface EditorAsk {
+  readonly extra: string;
+  /** Its slots, which take what the main ones of the same name have. */
+  readonly slots: readonly string[];
+  /** It is asked for while all of these hold. */
+  readonly when: readonly EditorCondition[];
+  /** The calculations that the type works out by itself. */
+  readonly unless: readonly string[];
+}
+
 export interface EditorPanel {
   readonly series: readonly EditorSeries[];
   readonly sections: readonly {
@@ -128,6 +139,7 @@ export interface EditorPanel {
   readonly compare: readonly EditorPanelOption[];
   /** The names of what is still changed in the code. */
   readonly code: readonly LocalizedName[];
+  readonly asks?: readonly EditorAsk[];
 }
 
 /** An installed widget type, with what is needed to add it to a page. */

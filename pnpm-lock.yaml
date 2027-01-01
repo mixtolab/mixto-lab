@@ -1100,9 +1100,6 @@ importers:
 
   packages/widget-heatmap:
     dependencies:
-      '@mixto/charts':
-        specifier: workspace:*
-        version: link:../charts
       '@mixto/core':
         specifier: workspace:*
         version: link:../core
