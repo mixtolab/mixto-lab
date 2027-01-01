@@ -17,6 +17,6 @@ request, and its final tree is compared with the one that had passed. Before ask
 `gh api repos/<owner>/<repo>/pulls/<number> --jq .rebaseable` has to say `true`. The pull requests open that
 day were looked at: only the one stacked on this one had the same problem.
 
-**Guarded by.** Nothing yet: applying the commits one by one with `git merge-tree`, as the queue does, told
-apart the two that could not enter from the four that could, but only by hand. It has to become a check of
-each pull request.
+**Guarded by.** `scripts/check-replay.test.mjs`: each pull request applies its commits one by one, as the
+queue does, and is red if one conflicts. Tried with the seven of that day, it refused the three that could
+not enter and let the other four pass.
