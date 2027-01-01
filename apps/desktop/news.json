@@ -1,4 +1,42 @@
 {
+  "0.4.6": {
+    "en": [
+      {
+        "title": "Google sign-in",
+        "text": "the owner turns it on in Settings, Sign-in"
+      },
+      {
+        "title": "Other providers",
+        "text": "sign in with another provider too, set up there"
+      },
+      {
+        "title": "First screen",
+        "text": "what you type stays if the page is slow to load"
+      },
+      {
+        "title": "New versions",
+        "text": "the app looks every hour and when you come back"
+      }
+    ],
+    "es": [
+      {
+        "title": "Entrar con Google",
+        "text": "el dueño lo configura en Ajustes, Inicio de sesión"
+      },
+      {
+        "title": "Otro proveedor",
+        "text": "también puedes entrar con otro, desde ahí mismo"
+      },
+      {
+        "title": "Primera pantalla",
+        "text": "lo que escribes ya no se borra si tarda en cargar"
+      },
+      {
+        "title": "Versiones nuevas",
+        "text": "la app busca cada hora y cuando vuelves a ella"
+      }
+    ]
+  },
   "0.4.5": {
     "en": [
       {
