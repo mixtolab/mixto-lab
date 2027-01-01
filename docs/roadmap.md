@@ -32,7 +32,8 @@ order: it is in the lists by area or under the project itself, further down.
    Add [relations and measures](https://github.com/mixtolab/mixto-lab/issues/77), then
    [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76).
    [Try the whole chain of drafts](https://github.com/mixtolab/mixto-lab/issues/78) and see the result before publishing in one review.
-   See the [accepted design](builder.md).
+   See the [accepted design](builder.md). Of the plan, one step of the conversation with the model is there, with nothing on screen
+   that uses it yet ([ADR 0381](adr/0381-one-step-of-the-builder-hands-over-whole-calls-or-none.md)).
 5. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
 
 ## Versions and 1.0.0

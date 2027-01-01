@@ -5,3 +5,4 @@ export const PACKAGE_NAME = "@mixto/agent";
 export * from "./engine";
 export * from "./figures";
 export * from "./scripted";
+export * from "./step";
