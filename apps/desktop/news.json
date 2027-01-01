@@ -1,4 +1,21 @@
 {
+  "0.4.4": {
+    "en": [
+      { "title": "In range", "text": "see the zone a figure is in and what it takes to get back" },
+      { "title": "Panels", "text": "change the highlighted number and findings with a click" },
+      { "title": "Connections", "text": "see which are still being deleted, why, and try again" },
+      { "title": "Sums", "text": "one added from the gallery keeps the name of its column" }
+    ],
+    "es": [
+      {
+        "title": "En su rango",
+        "text": "ves en qué tramo está una cifra y cuánto falta para volver"
+      },
+      { "title": "Paneles", "text": "la cifra destacada y los hallazgos se cambian con un clic" },
+      { "title": "Conexiones", "text": "ves cuáles siguen borrándose, por qué, y reintentas" },
+      { "title": "Sumas", "text": "la de la galería toma el nombre de su columna" }
+    ]
+  },
   "0.4.3": {
     "en": [
       { "title": "Ranking", "text": "see how few names make half of the total" },
