@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { InvalidateCacheByUrl } from "@/components/cache/invalidate-cache";
 import { ConnectorIcon } from "@/components/connections/connector-icon";
+import { DeletingConnections } from "@/components/connections/deleting-connections";
 import { Forbidden } from "@/components/forbidden";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
@@ -10,7 +11,7 @@ import { StatusChip } from "@/components/status-chip";
 import { workspaceHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
-import { listConnections } from "@/server/connections";
+import { listConnections, listDeletingConnections } from "@/server/connections";
 import { toFormDefinition } from "@/server/connector-form";
 import { getConnectionDeps, getConnectorRegistry } from "@/server/connectors";
 
@@ -25,7 +26,11 @@ export default async function ConnectionsPage({ params }: { params: Promise<{ sl
     return <Forbidden ctx={ctx} permission="connection.manage" />;
   const format = await getAppFormat(ctx.workspace);
   const registry = getConnectorRegistry();
-  const connections = await listConnections(getConnectionDeps(), ctx.actor, ctx.workspace.id);
+  const deps = getConnectionDeps();
+  const [connections, deleting] = await Promise.all([
+    listConnections(deps, ctx.actor, ctx.workspace.id),
+    listDeletingConnections(deps, ctx.actor, ctx.workspace.id),
+  ]);
   const base = workspaceHref(ctx.workspace.slug, "/connections");
 
   return (
@@ -38,6 +43,16 @@ export default async function ConnectionsPage({ params }: { params: Promise<{ sl
             {t("new")}
           </Link>
         }
+      />
+
+      <DeletingConnections
+        slug={ctx.workspace.slug}
+        connections={deleting.map((c) => ({
+          id: c.id,
+          name: c.name,
+          failure: c.failure,
+          since: format.dateTime(c.deletingAt, "medium", "short"),
+        }))}
       />
 
       {connections.length === 0 ? (

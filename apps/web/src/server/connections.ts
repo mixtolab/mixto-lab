@@ -49,6 +49,7 @@ import {
 } from "@mixto/core";
 import {
   CONNECTION_NAME_MAX_LENGTH,
+  type ConnectionDeletionFailure,
   connection,
   type Database,
   type DatabaseExecutor,
@@ -389,6 +390,42 @@ export async function listConnections(
   );
   return rows.map((row) =>
     summaryOf(row, deps.registry.get(row.connectorId) !== undefined, secrets.get(row.id) ?? []),
+  );
+}
+
+/** A connection marked for deletion whose data is not all gone yet (ADR 0056). */
+export interface DeletingConnection {
+  id: string;
+  name: string;
+  connectorId: string;
+  deletingAt: Date;
+  /** What the last failed pass could not remove. Empty while no pass has failed. */
+  failure: ConnectionDeletionFailure | null;
+}
+
+/**
+ * The connections still being deleted, for whoever manages them to see and retry. They are apart
+ * from `listConnections` on purpose: nothing can be read or used on them (ADR 0379).
+ */
+export async function listDeletingConnections(
+  deps: Pick<ConnectionDeps, "db">,
+  actor: Actor,
+  workspaceId: string,
+): Promise<DeletingConnection[]> {
+  await assertManager(deps.db, actor, workspaceId);
+  const rows = await deps.db
+    .select({
+      id: connection.id,
+      name: connection.name,
+      connectorId: connection.connectorId,
+      deletingAt: connection.deletingAt,
+      failure: connection.deletionFailure,
+    })
+    .from(connection)
+    .where(and(eq(connection.workspaceId, workspaceId), isNotNull(connection.deletingAt)))
+    .orderBy(asc(connection.deletingAt), asc(connection.id));
+  return rows.flatMap(({ deletingAt, ...row }) =>
+    deletingAt === null ? [] : [{ ...row, deletingAt }],
   );
 }
 
@@ -817,9 +854,44 @@ export async function deleteConnection(
 
 /**
  * Stages 2 and 3 of the deletion, for an already marked connection. The caller may be the person
- * who asked for the deletion or the queue. Repeating it is not an error.
+ * who asked for the deletion or the queue. Repeating it is not an error. A pass that fails leaves
+ * noted what it could not remove; one that only met another pass did not fail.
  */
 async function finishDeletion(deps: DeletionDeps, row: Row): Promise<void> {
+  try {
+    await removeDataAndRow(deps, row);
+  } catch (error) {
+    if (!isAppError(error) || error.details.reason !== "in_progress") {
+      // If the database is what failed, this cannot be noted either: the first error is the one
+      // that counts.
+      await noteDeletionFailure(deps.db, row.id).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+/**
+ * Tables are removed before files (`removeConnectionFiles`), and the place in the table store
+ * last: if only uploads are left, it was the file storage.
+ */
+async function noteDeletionFailure(db: Database, connectionId: string): Promise<void> {
+  const [tables] = await db
+    .select({ id: materialization.id })
+    .from(materialization)
+    .where(eq(materialization.connectionId, connectionId))
+    .limit(1);
+  const [upload] = await db
+    .select({ id: fileUpload.id })
+    .from(fileUpload)
+    .where(eq(fileUpload.connectionId, connectionId))
+    .limit(1);
+  await db
+    .update(connection)
+    .set({ deletionFailure: tables === undefined && upload !== undefined ? "files" : "tables" })
+    .where(and(eq(connection.id, connectionId), isNotNull(connection.deletingAt)));
+}
+
+async function removeDataAndRow(deps: DeletionDeps, row: Row): Promise<void> {
   if ((await leftovers(deps.db, row.id)) > 0) {
     if (!deps.files || !deps.store || !deps.logger) throw cannotRemoveHere();
     await removeConnectionFiles(

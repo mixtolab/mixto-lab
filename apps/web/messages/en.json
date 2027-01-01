@@ -439,7 +439,8 @@
       "changeLimited": "Connections were created, or their destination or key changed, too many times. Wait {minutes, plural, one {# minute} other {# minutes}} and try again.",
       "inUse": "{count, plural, one {This connection is used by # dataset: remove or change that dataset before deleting it.} other {This connection is used by # datasets: remove or change those datasets before deleting it.}}",
       "inUseUnknown": "This connection is used by datasets: remove or change those datasets before deleting it.",
-      "loading": "A table of this connection is being loaded. Wait for it to finish before deleting it."
+      "loading": "A table of this connection is being loaded. Wait for it to finish before deleting it.",
+      "inProgress": "It is still being removed. Wait a moment and look again."
     },
     "catalog": {
       "title": "Source catalog",
@@ -501,6 +502,17 @@
     "columns": {
       "name": "Name",
       "type": "Type"
+    },
+    "deletion": {
+      "title": "Being deleted",
+      "retryLabel": "Try again to delete “{name}”",
+      "retry": "Try again",
+      "retrying": "Deleting…",
+      "pending": "Its data is still being removed.",
+      "failedTables": "It could not finish: the storage of its tables failed.",
+      "failedFiles": "It could not finish: the storage of its files failed.",
+      "since": "Deletion asked on {date}",
+      "note": "These connections can no longer be used. The app keeps trying on its own to remove their data."
     }
   },
   "setup": {

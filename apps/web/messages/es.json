@@ -439,7 +439,8 @@
       "changeLimited": "Se creó o cambió el destino o la clave de conexiones demasiadas veces. Espera {minutes, plural, one {# minuto} other {# minutos}} e inténtalo de nuevo.",
       "inUse": "{count, plural, one {Esta conexión la usa # dataset: quita o cambia ese dataset antes de eliminarla.} other {Esta conexión la usan # datasets: quita o cambia esos datasets antes de eliminarla.}}",
       "inUseUnknown": "Esta conexión la usan datasets: quita o cambia esos datasets antes de eliminarla.",
-      "loading": "Una tabla de esta conexión se está cargando. Espera a que termine para eliminarla."
+      "loading": "Una tabla de esta conexión se está cargando. Espera a que termine para eliminarla.",
+      "inProgress": "Todavía se está borrando. Espera un momento y vuelve a mirar."
     },
     "catalog": {
       "title": "Catálogo de la fuente",
@@ -501,6 +502,17 @@
     "columns": {
       "name": "Nombre",
       "type": "Tipo"
+    },
+    "deletion": {
+      "title": "Eliminándose",
+      "retryLabel": "Reintentar la eliminación de «{name}»",
+      "retry": "Reintentar",
+      "retrying": "Eliminando…",
+      "pending": "Sus datos todavía se están borrando.",
+      "failedTables": "No pudo terminar: falló el almacén de sus tablas.",
+      "failedFiles": "No pudo terminar: falló el almacén de sus archivos.",
+      "since": "Eliminación pedida el {date}",
+      "note": "Estas conexiones ya no se pueden usar. La aplicación sigue intentando borrar sus datos por su cuenta."
     }
   },
   "setup": {
