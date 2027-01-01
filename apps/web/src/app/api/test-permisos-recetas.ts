@@ -699,6 +699,12 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     POST: { call: (ids) => ({ params: { pageId: ids.pageId } }), ok: 204 },
     DELETE: { call: (ids) => ({ params: { pageId: ids.pageId } }), ok: 204 },
   },
+  "api/w/[slug]/pages/[pageId]/opened": {
+    POST: {
+      call: (ids) => ({ params: { pageId: ids.pageId }, body: { readyMs: 420 } }),
+      ok: 204,
+    },
+  },
   "api/w/[slug]/pages/[pageId]/state": {
     PATCH: {
       call: (ids) => ({

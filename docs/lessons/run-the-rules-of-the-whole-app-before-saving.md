@@ -27,6 +27,12 @@ of tables and the count of migrations, and a new table had been added. Those tes
 packages to test were chosen by hand, by looking at where there was code or a test that changed, and what had
 changed there was a migration.
 
+And a fifth, on 2027-01-01: the count of what each page is used was shown as finished with the tests of its own
+files. Running every test of the packages before the pull request found a route that was not in the list of
+permissions, and with it that it answered «done» to a page of another workspace; figures written with styles of
+Tailwind instead of those of the theme; and a test that starts from an old database and wrote a member in it with
+today's columns.
+
 **Cause.** Only the tests of the folders that had changed were run. The rules that read every file live
 elsewhere, so none of them was next to the change.
 

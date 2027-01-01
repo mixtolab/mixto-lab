@@ -16,6 +16,7 @@ import { getDb } from "@/server/db";
 import { listPendingInvitations } from "@/server/invitations";
 import { getMailer } from "@/server/mail";
 import { decideCloseMemberSessions, listMembers } from "@/server/members";
+import { usageSinceOf } from "@/server/workspaces";
 import {
   changeRoleAction,
   closeMemberSessionsAction,
@@ -26,6 +27,9 @@ import {
 } from "../actions";
 import { InviteForm, MemberRow, RevokeButton, RoleLabel } from "./member-forms";
 
+/** From how long without coming in it is said in the list: an account nobody uses is one to review. */
+const MEMBER_AWAY_MS = 90 * 86_400_000;
+
 export default async function MembersSettings({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("settings")]);
@@ -33,11 +37,27 @@ export default async function MembersSettings({ params }: { params: Promise<{ sl
   const format = await getAppFormat(ctx.workspace);
   const db = getDb();
   const workspaceId = ctx.workspace.id;
-  const [members, pending, ownerCount] = await Promise.all([
+  const [members, pending, ownerCount, usageSince] = await Promise.all([
     listMembers(db, workspaceId),
     listPendingInvitations(db, workspaceId),
     countOwners(db, workspaceId),
+    usageSinceOf(db, workspaceId),
   ]);
+  const now = new Date();
+  /** When they last came in. Before the workspace noted it, or they were in it, nothing is known. */
+  const seen = ({ lastSeenAt, joinedAt }: (typeof members)[number]) => {
+    const from = joinedAt > usageSince ? joinedAt : usageSince;
+    const date = format.date(lastSeenAt ?? from, "medium");
+    return {
+      away: now.getTime() - (lastSeenAt ?? from).getTime() > MEMBER_AWAY_MS,
+      seen:
+        lastSeenAt === null
+          ? t("members.notSeen", { date })
+          : date === format.date(now, "medium")
+            ? t("members.seenToday")
+            : t("members.seen", { when: date }),
+    };
+  };
   const roles = assignableRoles(ctx.actor, workspaceId).map((r) => r.key);
   // Generating the password link is the way of an installation without mail. With mail, the person
   // asks for it on their own and here it is not offered. Nor for whoever signs in with the
@@ -74,6 +94,7 @@ export default async function MembersSettings({ params }: { params: Promise<{ sl
               email={m.email}
               self={m.userId === ctx.viewer.id}
               joined={t("members.joined", { date: format.date(m.joinedAt, "medium") })}
+              {...seen(m)}
               role={m.role}
               roleOptions={
                 canGive.length < 2 || canGive.includes(m.role) ? canGive : [m.role, ...canGive]

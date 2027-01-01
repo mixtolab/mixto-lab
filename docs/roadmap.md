@@ -102,9 +102,9 @@ editor of pages, and refreshing on its own. The builder inside the app can come 
 ### Permissions and operation
 
 - **Works:** a role for each person, sign-in with an identity provider, an audit log, and encrypted secrets. Whoever builds pages can use the
-  data without changing it, and ask for what is missing.
+  data without changing it, ask for what is missing, and see how much each page is used.
 - **Missing:** rules that decide which rows each person sees, edited from the screen. Today they are applied, but they are not written there.
-- **Later:** roles of your own, alerts, sending pages, spending limits, how much each page is used, and moving the configuration to another installation.
+- **Later:** roles of your own, alerts, sending pages, spending limits, and moving the configuration to another installation.
 
 ### Installing it
 

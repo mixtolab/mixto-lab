@@ -39,6 +39,16 @@ export async function findWorkspaceBySlug(
   return rows[0] ?? null;
 }
 
+/** Since when the workspace notes how it is used (ADR 0401). */
+export async function usageSinceOf(db: Database, workspaceId: string): Promise<Date> {
+  const [row] = await db
+    .select({ since: workspace.usageSince })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  if (!row) throw new AppError("not_found", "Workspace not found");
+  return row.since;
+}
+
 /** Current workspaces the person is a member of, by name. */
 export async function workspacesOfUser(
   db: Database,

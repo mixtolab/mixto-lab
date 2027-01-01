@@ -3,7 +3,7 @@
  * member row) and builds the actor that `can` is asked with.
  */
 import { type Actor, actorFromMember, isUuid, OWNER_ROLE } from "@mixto/core";
-import { and, asc, count, eq, isNull } from "drizzle-orm";
+import { and, asc, count, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { DatabaseExecutor } from "./client";
 import { member, workspace } from "./schema";
 
@@ -55,4 +55,31 @@ export async function countOwners(db: DatabaseExecutor, workspaceId: string): Pr
     .from(member)
     .where(and(eq(member.workspaceId, workspaceId), eq(member.role, OWNER_ROLE)));
   return rows[0]?.owners ?? 0;
+}
+
+/** How often the last entry of a member is written down, at most. */
+export const MEMBER_SEEN_EVERY_MS = 60 * 60_000;
+
+/**
+ * Notes that a member is in the workspace (ADR 0401). To the hour: it says whether someone still
+ * comes in, not what they do, and a row is not written for each screen they open.
+ */
+export async function noteMemberSeen(
+  db: DatabaseExecutor,
+  ref: { userId: string; workspaceId: string },
+): Promise<void> {
+  await db
+    .update(member)
+    // Coming in does not change the membership.
+    .set({ lastSeenAt: sql`now()`, updatedAt: sql`${member.updatedAt}` })
+    .where(
+      and(
+        eq(member.userId, ref.userId),
+        eq(member.workspaceId, ref.workspaceId),
+        or(
+          isNull(member.lastSeenAt),
+          lt(member.lastSeenAt, sql`now() - ${MEMBER_SEEN_EVERY_MS} * interval '1 millisecond'`),
+        ),
+      ),
+    );
 }

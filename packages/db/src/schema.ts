@@ -250,6 +250,11 @@ export const workspace = pgTable(
     /** First day of the week: 1 Monday ... 7 Sunday (ISO 8601). */
     weekStart: smallint("week_start").notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * Since when the workspace notes its use: the openings of its pages and the last entry of each
+     * member (ADR 0401). Before this date nothing is known, which is not the same as «nobody».
+     */
+    usageSince: timestamp("usage_since", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -277,6 +282,8 @@ export const member = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").notNull(),
+    /** The last time they opened a screen of the workspace, to the hour (ADR 0401). */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1507,6 +1514,39 @@ export const userPageFavorite = pgTable(
 );
 
 /**
+ * Each time a person opened a published page (ADR 0401). It never leaves the installation. The hourly
+ * cleanup deletes what is older than `RETENTION.pageOpensMs`, except the last opening of each page,
+ * which stays without its person: it is what says since when nobody opens it.
+ */
+export const pageOpen = pgTable(
+  "page_open",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    userId: uuid("user_id").references(() => user.id, { onDelete: "set null" }),
+    /**
+     * From the page on screen to the arrival of the data of all its widgets. Null if there were none
+     * to wait for, or if it stopped being looked at before: a browser slows down what it hides.
+     */
+    readyMs: integer("ready_ms"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    // The page belongs to the same workspace the row names.
+    foreignKey({
+      name: "page_open_page_fk",
+      columns: [t.workspaceId, t.pageId],
+      foreignColumns: [page.workspaceId, page.id],
+    }).onDelete("cascade"),
+    index("page_open_page_idx").on(t.pageId, t.openedAt),
+    index("page_open_opened_at_idx").on(t.openedAt),
+    index("page_open_user_idx").on(t.userId),
+    check("page_open_ready_ms_check", sql`${t.readyMs} is null or ${t.readyMs} >= 0`),
+  ],
+);
+
+/**
  * What a person remembers of a page: at most one row per person and page. `document` is the
  * `page-state` document with its schema version: the last value they chose in each variable marked
  * with `remember`. It goes with the page and with the person. It is not a permission: who sees the
@@ -2569,4 +2609,5 @@ export const F5A_TABLES = [
   "analyst_turn",
   "sign_in_provider",
   "data_request",
+  "page_open",
 ] as const;

@@ -36,6 +36,8 @@ export interface MemberRow {
   email: string;
   role: string;
   joinedAt: Date;
+  /** To the hour, and null if they have not come in since the workspace notes it (ADR 0401). */
+  lastSeenAt: Date | null;
 }
 
 export interface MemberChangeResult {
@@ -51,6 +53,7 @@ export async function listMembers(db: DatabaseExecutor, workspaceId: string): Pr
       email: user.email,
       role: member.role,
       joinedAt: member.createdAt,
+      lastSeenAt: member.lastSeenAt,
     })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))

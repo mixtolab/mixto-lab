@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { PageTile } from "@/components/page-tile";
 import { DeletedPages } from "@/components/pages/deleted-pages";
 import { PageActions } from "@/components/pages/page-actions";
-import { buttonPrimary } from "@/components/state-panel";
+import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
 import { workspaceHref } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
@@ -59,9 +59,14 @@ export default async function PagesList({
         subtitle={t("intro")}
         actions={
           editor ? (
-            <Link href={workspaceHref(slug, "/pages/new")} className={buttonPrimary}>
-              {t("new")}
-            </Link>
+            <>
+              <Link href={workspaceHref(slug, "/usage")} className={buttonSecondary}>
+                {t("usage")}
+              </Link>
+              <Link href={workspaceHref(slug, "/pages/new")} className={buttonPrimary}>
+                {t("new")}
+              </Link>
+            </>
           ) : null
         }
       />

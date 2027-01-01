@@ -42,7 +42,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Versioned migrations in `packages/db/drizzle`. */
-const MIGRATION_COUNT = 52;
+const MIGRATION_COUNT = 53;
 
 let t: TestDatabase;
 let db: Database;
@@ -188,6 +188,7 @@ describe("migraciones", () => {
         "materialization",
         "member",
         "page",
+        "page_open",
         "page_version",
         "password_reset",
         "query_job",

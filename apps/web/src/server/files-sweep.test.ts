@@ -31,6 +31,7 @@ import { type ConnectorRegistry, createConnectorRegistry, SourceError } from "@m
 import { createTestContext } from "@mixto/connectors/testing";
 import {
   type Actor,
+  actorFromMember,
   createLogger,
   createSecretBox,
   isAppError,
@@ -979,14 +980,17 @@ describe("conversión de subidas guardadas antes de la migración 0026", () => {
     try {
       await runMigrations(migDb.db, migrationsFolder);
 
-      // The workspace and the connection are written by hand: today's functions use columns of
-      // migrations after 0026, which this database does not have yet.
+      // The workspace, the member and the connection are written by hand: today's functions use columns
+      // of migrations after 0026, which this database does not have yet.
       const ws = uuidv7();
       await migDb.db.execute(sql`
         insert into workspace (id, slug, name, timezone, locale, currency, week_start)
         values (${ws}, ${`ws-mig-${uuidv7().slice(-6)}`}, 'Archivos previos', 'Etc/UTC', 'es', 'XTS', 1)`);
       const userRow = await insertUser(migDb.db, `mig-${uuidv7()}@ejemplo.test`, "Miga");
-      const actor = await addMember(migDb.db, ws, userRow.id, OWNER_ROLE);
+      await migDb.db.execute(sql`
+        insert into member (id, workspace_id, user_id, role)
+        values (${uuidv7()}, ${ws}, ${userRow.id}, ${OWNER_ROLE})`);
+      const actor = actorFromMember({ workspaceId: ws, userId: userRow.id, role: OWNER_ROLE });
       const migDeps: FileDeps = {
         ...deps,
         db: migDb.db,
