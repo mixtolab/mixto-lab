@@ -270,8 +270,8 @@ test("changes recovered on coming back can be discarded, and that is undone too"
   page,
 }) => {
   await openEditor(page);
-  const title = page.getByRole("region", { name: "By the week" });
-  await page.getByRole("region", { name: "Of today" }).locator("canvas").first().click();
+  const title = chart(page, "By the week");
+  await chart(page, "Of today").locator("canvas").first().click();
   await look(page).click();
   await settings(page).getByRole("textbox", { name: es.pages.panel.title }).fill("By the week");
   await expect(title).toBeVisible();
@@ -282,7 +282,7 @@ test("changes recovered on coming back can be discarded, and that is undone too"
   await expect(page.getByText(editor.recovered)).toBeVisible();
   await expect(title).toBeVisible();
   await page.getByRole("button", { name: editor.discard, exact: true }).click();
-  await expect(page.getByRole("region", { name: "Of today" })).toBeVisible();
+  await expect(chart(page, "Of today")).toBeVisible();
   await expect(page.getByText(editor.unsaved, { exact: true })).toBeHidden();
 
   await page.getByRole("button", { name: editor.undo }).click();

@@ -203,12 +203,12 @@ interface Tried {
 /** Another value for each control of a column. */
 const OF_A_COLUMN: Readonly<Record<string, Tried>> = {
   label: { to: ["Written"] },
-  format: { to: ["percent"], with: [{ against: 0 }] },
-  decimals: { to: [2], with: [{ against: 0 }] },
+  format: { to: ["percent"], with: [{}, { against: 0 }] },
+  decimals: { to: [2], with: [{}, { against: 0 }] },
   align: { to: ["start", "end"] },
   width: { to: ["wide"] },
   against: { to: [0] },
-  goodWhen: { to: ["down"], with: [{ against: 0 }] },
+  goodWhen: { to: ["down"], with: [{}, { against: 0 }] },
   full: { to: [9_000_000] },
   upTo: { to: [2], with: [{ against: 0 }] },
   accent: { to: ["chart4"] },
