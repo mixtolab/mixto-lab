@@ -270,7 +270,9 @@ describe("la galería", () => {
   });
 
   // It goes over every control of three widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", { timeout: 30_000 }, async () => {
+  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", {
+    timeout: 30_000,
+  }, async () => {
     const { types, dataset } = await editorContext();
     for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
       const type = types.find((one) => one.type === name);
