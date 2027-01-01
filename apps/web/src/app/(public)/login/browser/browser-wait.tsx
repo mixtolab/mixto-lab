@@ -3,12 +3,15 @@
 import { Icon } from "@mixto/ui";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { BROWSER_WAIT_PATH, LOGIN_PATH } from "@/server/auth/paths";
 
 /** How often the window looks whether the person came back. */
 const LOOK_EVERY_MS = 1000;
+
+/** Nothing to listen to: whether the code of the screen is running does not change again. */
+const never = () => () => {};
 
 export function BrowserWait({
   waiting,
@@ -19,9 +22,21 @@ export function BrowserWait({
   const t = useTranslations("auth.browser");
   const [gone, setGone] = useState(waiting === null);
   const opened = useRef(false);
+  /** The person asked to leave: from then on the screen takes them nowhere else. */
+  const leaving = useRef(false);
   const { target, callback } = waiting ?? {};
+  /**
+   * False in what the server draws. The screen opens the provider by itself, and that cancels a
+   * navigation asked for a moment before: its links are offered only once it has.
+   */
+  const running = useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
 
-  useEffect(() => {
+  // Before anything can be clicked, also when the screen is not drawn by the server first.
+  useLayoutEffect(() => {
     if (target === undefined || callback === undefined || gone) return;
     // The window does not go to other sites: this opens the browser, and the window stays here.
     if (!opened.current) {
@@ -38,7 +53,7 @@ export function BrowserWait({
       } catch {
         // The next time.
       }
-      if (left) return;
+      if (left || leaving.current) return;
       if (status === "ready") window.location.replace(callback);
       else if (status === "gone") setGone(true);
       else timer = setTimeout(look, LOOK_EVERY_MS);
@@ -74,12 +89,15 @@ export function BrowserWait({
         <Icon name="spinner" className="size-4 motion-safe:animate-spin" />
         {t("waiting", { name })}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2${running ? "" : " invisible"}`}>
         <a href={waiting.target} className={buttonSecondary}>
           {t("again", { name })}
         </a>
         <Link
           href={waiting.back}
+          onClick={() => {
+            leaving.current = true;
+          }}
           className="inline-flex h-control items-center px-2 text-support text-muted-foreground hover:text-foreground hover:underline"
         >
           {t("leave")}
