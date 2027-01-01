@@ -33,7 +33,7 @@ import {
 } from "@/lib/sql-autocomplete";
 import { typeOverSelection } from "./type-over-selection";
 
-const theme = codeTheme("14rem", "28rem");
+const theme = codeTheme("9rem", "min(22rem, 40dvh)", false);
 
 const COMPLETION_TYPE: Record<CompletionKind, string> = {
   parameter: "variable",
@@ -47,6 +47,7 @@ export function SqlEditor({
   value,
   onChange,
   onSave,
+  onRun,
   sources,
   catalog,
   label,
@@ -56,6 +57,8 @@ export function SqlEditor({
   value: string;
   onChange: (value: string) => void;
   onSave?: () => void;
+  /** Mod-Enter: reads what is written. */
+  onRun?: () => void;
   sources: CompletionSources;
   /** Where the tables and columns of the connection come from. Without this none is offered. */
   catalog?: CatalogLookup | undefined;
@@ -72,8 +75,8 @@ export function SqlEditor({
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   // The latest the properties say, without rebuilding the editor each time.
-  const latest = useRef({ onChange, onSave, sources, catalog });
-  latest.current = { onChange, onSave, sources, catalog };
+  const latest = useRef({ onChange, onSave, onRun, sources, catalog });
+  latest.current = { onChange, onSave, onRun, sources, catalog };
 
   // The editor is created once. What changes afterwards (text from outside, sources) comes in
   // through `latest`.
@@ -129,6 +132,13 @@ export function SqlEditor({
               return true;
             },
           },
+          {
+            key: "Mod-Enter",
+            run: () => {
+              latest.current.onRun?.();
+              return latest.current.onRun !== undefined;
+            },
+          },
           ...closeBracketsKeymap,
           ...completionKeymap,
           ...historyKeymap,
@@ -156,9 +166,10 @@ export function SqlEditor({
   }, [value]);
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="relative">
       <div ref={host} />
-      <p id={hintId} className="text-caption text-muted-foreground">
+      {/* It is read on coming into the editor: whoever sees it leaves with the mouse. */}
+      <p id={hintId} className="sr-only">
         {keyboardHint}
       </p>
     </div>

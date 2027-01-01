@@ -17,10 +17,11 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 
 function page(widgets: unknown[], more: Record<string, unknown> = {}): Page {
   const checked = validatePage({
-    schemaVersion: 7,
+    schemaVersion: 8,
     title: "Orchard",
     datasets: {},
     models: {},
+    measures: {},
     variables: {},
     widgets,
     ...more,
@@ -43,6 +44,23 @@ describe("what publishing would change", () => {
     const line = { id: "a", title: "Apples", widgetType: "kpi-card", parts: [] };
     expect(pageChanges(empty, one).widgets).toEqual([{ ...line, change: "added" }]);
     expect(pageChanges(one, empty).widgets).toEqual([{ ...line, change: "removed" }]);
+  });
+
+  it("says the measures the page has of its own, with what people call them", () => {
+    const models = { trees: { id: DATASET } };
+    const measure = (label: string, value: string) => ({
+      model: "trees",
+      label,
+      formula: { kind: "value", type: "integer", value },
+    });
+    const before = page([], { models, measures: { _a: measure("Apples", "1") } });
+    const after = page([], { models, measures: { _a: measure("Apples", "2") } });
+    const line = { kind: "measure", name: "_a", ref: "Apples" };
+    expect(pageChanges(page([], { models }), before).named).toEqual([{ ...line, change: "added" }]);
+    expect(pageChanges(before, after).named).toEqual([{ ...line, change: "changed" }]);
+    expect(pageChanges(before, page([], { models })).named).toEqual([
+      { ...line, change: "removed" },
+    ]);
   });
 
   it("says which parts of a widget changed", () => {

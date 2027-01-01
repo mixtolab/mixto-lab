@@ -4,7 +4,8 @@
  *
  * - The document is `data-model` (ADR 0225). A named metric is a measure of its own, so it is
  *   versioned and returned with the model, whole or one by one.
- * - Each person has their **draft**. Publishing a version touches nobody's draft.
+ * - Each person has their **draft**. Publishing a version touches nobody's draft; leaving here the
+ *   measures of a page adds them to that of whoever does it (`addDataModelMeasures`).
  * - Seeing and editing asks for `query.edit` in each dataset the model names. Publishing and
  *   deleting also ask to see everything there is in the connections of those datasets, the earlier
  *   ones and those of now. Changing `openTables` asks for `data_access.manage`, and stays in the
@@ -22,6 +23,7 @@ import {
   type DatasetDefinition,
   datasetDefinitionDocument,
   isUuid,
+  type QuestionFormulas,
 } from "@mixto/core";
 import {
   checkDataModelDatasets,
@@ -42,6 +44,7 @@ import {
   serializeDataModel,
   validateDataModel,
 } from "@mixto/core/data-model";
+import { withMeasureNames } from "@mixto/core/formula";
 import {
   connection,
   type Database,
@@ -61,6 +64,9 @@ import {
 } from "@mixto/db";
 import { parseTemplate } from "@mixto/query";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { askedNames, nameFor } from "@/lib/model-editor/document";
+import { type ModelStart, type TwoTables, withTwoTables } from "@/lib/model-map/changes";
+import { relationNames } from "@/lib/model-map/questions";
 import { assertFullConnectionAccess } from "./data-access";
 import type { DatasetUsageProvider } from "./datasets";
 import { isUniqueViolation } from "./db-errors";
@@ -160,6 +166,11 @@ function invalidModel(problems: readonly DataModelProblem[]): AppError {
   });
 }
 
+const alreadyJoined = () =>
+  new AppError("conflict", "The tables are already joined", {
+    details: { reason: "already_joined" },
+  });
+
 function staleDraft(revision?: number): AppError {
   return new AppError("conflict", "The draft changed since it was loaded", {
     details: { reason: "stale_draft", ...(revision === undefined ? {} : { revision }) },
@@ -180,10 +191,30 @@ async function assertEditor(
   return current;
 }
 
-/** Whoever sees or changes a model can edit queries in each dataset it names. */
-function assertOverDatasets(actor: Actor, workspaceId: string, model: DataModel): void {
+/**
+ * Reads again whoever asks and checks that they can use the data. Without `query.edit` they reach
+ * the published models and nothing of what is being written (ADR 0393): `writes` says which of the two.
+ */
+async function assertReader(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+): Promise<{ current: Actor; writes: boolean }> {
+  const current = await findActor(db, { userId: actor.userId, workspaceId: actor.workspaceId });
+  assertCan(current, "query.use", { type: "query", workspaceId });
+  if (current === null) throw new AppError("forbidden", "Not allowed: query.use");
+  return { current, writes: can(current, "query.edit", { type: "query", workspaceId }) };
+}
+
+/** Whoever changes a model can edit queries in each dataset it names, and who sees it can use them. */
+function assertOverDatasets(
+  actor: Actor,
+  workspaceId: string,
+  model: DataModel,
+  permission: "query.edit" | "query.use" = "query.edit",
+): void {
   for (const id of dataModelDatasetIds(model)) {
-    assertCan(actor, "query.edit", { type: "query", workspaceId, id });
+    assertCan(actor, permission, { type: "query", workspaceId, id });
   }
 }
 
@@ -522,8 +553,63 @@ export async function listDataModels(
   actor: Actor,
   workspaceId: string,
 ): Promise<DataModelSummary[]> {
-  await assertEditor(deps.db, actor, workspaceId);
-  return summaries(deps.db, workspaceId);
+  const { writes } = await assertReader(deps.db, actor, workspaceId);
+  const all = await summaries(deps.db, workspaceId);
+  return writes ? all : all.filter((one) => one.published !== null);
+}
+
+/**
+ * Every model with what whoever asks would see of it: what is published or, while nothing is, their
+ * draft and, without one, the last version. It writes nothing. `null` if there is nothing yet, or if
+ * it names a dataset they cannot use. Whoever only uses the data has the published ones and no other.
+ */
+export async function seenDataModels(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  workspaceId: string,
+): Promise<(DataModelSummary & { document: DataModel | null })[]> {
+  const { current, writes } = await assertReader(deps.db, actor, workspaceId);
+  const all = await summaries(deps.db, workspaceId);
+  const listed = writes ? all : all.filter((one) => one.published !== null);
+  if (listed.length === 0) return [];
+  const versions = listed.flatMap((one) => (one.published ? [one.published.versionId] : []));
+  const pending = listed.flatMap((one) => (one.published ? [] : [one.id]));
+  const [published, drafts, last] = await Promise.all([
+    versions.length === 0
+      ? []
+      : deps.db
+          .select({ modelId: dataModelVersion.modelId, document: dataModelVersion.document })
+          .from(dataModelVersion)
+          .where(inArray(dataModelVersion.id, versions)),
+    pending.length === 0
+      ? []
+      : deps.db
+          .select({ modelId: dataModelDraft.modelId, document: dataModelDraft.document })
+          .from(dataModelDraft)
+          .where(
+            and(inArray(dataModelDraft.modelId, pending), eq(dataModelDraft.userId, actor.userId)),
+          ),
+    pending.length === 0
+      ? []
+      : deps.db
+          .selectDistinctOn([dataModelVersion.modelId], {
+            modelId: dataModelVersion.modelId,
+            document: dataModelVersion.document,
+          })
+          .from(dataModelVersion)
+          .where(inArray(dataModelVersion.modelId, pending))
+          .orderBy(dataModelVersion.modelId, desc(dataModelVersion.number)),
+  ]);
+  const documents = new Map([...last, ...drafts, ...published].map((one) => [one.modelId, one]));
+  return listed.map((one) => {
+    const found = documents.get(one.id);
+    if (found === undefined) return { ...one, document: null };
+    const document = read(found.document);
+    const sees = dataModelDatasetIds(document).every((id) =>
+      can(current, "query.use", { type: "query", workspaceId, id }),
+    );
+    return { ...one, document: sees ? document : null };
+  });
 }
 
 export async function getDataModel(
@@ -531,10 +617,10 @@ export async function getDataModel(
   actor: Actor,
   target: DataModelTarget,
 ): Promise<DataModelSummary> {
-  await assertEditor(deps.db, actor, target.workspaceId);
+  const { writes } = await assertReader(deps.db, actor, target.workspaceId);
   await findRow(deps.db, target);
   const [found] = await summaries(deps.db, target.workspaceId, target.modelId);
-  if (!found) throw notFound();
+  if (!found || (!writes && found.published === null)) throw notFound();
   return found;
 }
 
@@ -798,6 +884,35 @@ export async function saveDataModelDraft(
   });
 }
 
+/**
+ * A document nobody saved yet, checked as if it were going to be published, to ask it (ADR 0360). It
+ * saves nothing, and it opens nothing: which tables whoever cannot see a row may count is decided by
+ * whoever administers the access when publishing, so what is published today rules here.
+ */
+export async function draftedDataModel(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & { document: unknown },
+): Promise<DataModel> {
+  const checked = validateDataModel(target.document);
+  if (!checked.ok) throw invalidModel(checked.problems);
+  const { model } = checked;
+  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  assertOverDatasets(current, target.workspaceId, model);
+  const published = await publishedDataModel(deps.db, target);
+  const datasets = await datasetsOf(deps.db, target.workspaceId, dataModelDatasetIds(model));
+  const problems = await datasetProblems(deps.db, target.workspaceId, model, datasets);
+  if (problems.length > 0) throw invalidModel(problems);
+  const opened = published?.model.openTables ?? [];
+  return {
+    ...model,
+    openTables: opened.filter(({ table }) => {
+      const before = published?.model.tables[table]?.datasetId;
+      return before !== undefined && model.tables[table]?.datasetId === before;
+    }),
+  };
+}
+
 // ── Versions ──────────────────────────────────────────────────────────────────────────
 
 type VersionRow = Awaited<ReturnType<typeof versionRow>>;
@@ -842,11 +957,13 @@ export async function getDataModelVersion(
   actor: Actor,
   target: DataModelTarget & { versionId: string },
 ): Promise<DataModelVersionDetail> {
-  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  const { current, writes } = await assertReader(deps.db, actor, target.workspaceId);
   const row = await findRow(deps.db, target);
+  // For whoever only uses the data, the only one there is is the published one.
+  if (!writes && row.publishedVersionId !== target.versionId) throw notFound();
   const version = await versionRow(deps.db, row.id, target.versionId);
   const document = read(version.document);
-  assertOverDatasets(current, row.workspaceId, document);
+  assertOverDatasets(current, row.workspaceId, document, "query.use");
   const names = await namesOf(deps.db, [version.authorId]);
   return { ...versionSummary(version, names, row.publishedVersionId), document };
 }
@@ -909,6 +1026,51 @@ async function publishRow(
   });
 }
 
+/** Writes a version after the last one, once it is known that its datasets hold it. */
+async function insertVersion(
+  tx: DatabaseExecutor,
+  deps: Pick<DataModelDeps, "dialectOf">,
+  actor: Actor,
+  row: ModelRow,
+  { model, note }: { model: DataModel; note: string | null },
+): Promise<VersionRow> {
+  const datasets = await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model));
+  const problems = await datasetProblems(tx, row.workspaceId, model, datasets);
+  if (problems.length > 0) throw invalidModel(problems);
+  assertNoPersonTables(deps, model, datasets);
+  const [latest] = await tx
+    .select({ number: dataModelVersion.number })
+    .from(dataModelVersion)
+    .where(eq(dataModelVersion.modelId, row.id))
+    .orderBy(desc(dataModelVersion.number))
+    .limit(1);
+  const number = (latest?.number ?? 0) + 1;
+  const document = serializeDataModel(model);
+  const [version] = await tx
+    .insert(dataModelVersion)
+    .values({
+      workspaceId: row.workspaceId,
+      modelId: row.id,
+      number,
+      schemaVersion: document.schemaVersion,
+      document,
+      datasetIds: dataModelDatasetIds(model),
+      authorId: actor.userId,
+      note,
+    })
+    .returning();
+  if (!version) throw new AppError("internal", "The version was not saved");
+  await recordAudit(tx, {
+    workspaceId: row.workspaceId,
+    actorId: actor.userId,
+    action: "data_model.version_saved",
+    entityType: "data_model",
+    entityId: row.id,
+    after: { versionId: version.id, number, note },
+  });
+  return version;
+}
+
 /** Saves the draft of whoever asks as a new version, and publishes it if asked. */
 export async function saveDataModelVersion(
   deps: DataModelDeps,
@@ -940,45 +1102,11 @@ export async function saveDataModelVersion(
       created = false;
       version = base;
     } else {
-      const datasets = await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model));
-      const problems = await datasetProblems(tx, row.workspaceId, model, datasets);
-      if (problems.length > 0) throw invalidModel(problems);
-      assertNoPersonTables(deps, model, datasets);
-      const [latest] = await tx
-        .select({ number: dataModelVersion.number })
-        .from(dataModelVersion)
-        .where(eq(dataModelVersion.modelId, row.id))
-        .orderBy(desc(dataModelVersion.number))
-        .limit(1);
-      const number = (latest?.number ?? 0) + 1;
-      const document = serializeDataModel(model);
-      const [inserted] = await tx
-        .insert(dataModelVersion)
-        .values({
-          workspaceId: row.workspaceId,
-          modelId: row.id,
-          number,
-          schemaVersion: document.schemaVersion,
-          document,
-          datasetIds: dataModelDatasetIds(model),
-          authorId: actor.userId,
-          note,
-        })
-        .returning();
-      if (!inserted) throw new AppError("internal", "The version was not saved");
-      version = inserted;
+      version = await insertVersion(tx, deps, current, row, { model, note });
       await tx
         .update(dataModelDraft)
         .set({ baseVersionId: version.id })
         .where(and(eq(dataModelDraft.modelId, row.id), eq(dataModelDraft.userId, actor.userId)));
-      await recordAudit(tx, {
-        workspaceId: row.workspaceId,
-        actorId: actor.userId,
-        action: "data_model.version_saved",
-        entityType: "data_model",
-        entityId: row.id,
-        after: { versionId: version.id, number, note },
-      });
     }
     let published = row.publishedVersionId === version.id;
     if (input.publish === true && !published) {
@@ -992,6 +1120,205 @@ export async function saveDataModelVersion(
       published,
     };
   });
+}
+
+/** A change that is published right away, over each document; `null` if it does not go in that one. */
+type Extension = (to: DataModel) => ReturnType<typeof validateDataModel> | null;
+
+/**
+ * A version of what is published with something more and nothing else, published (ADR 0390 and 0391).
+ * It does not go through the draft of whoever asks, which may have changes that are not ready; the
+ * draft receives it so that publishing it later does not take it away.
+ */
+async function extendPublished<T>(
+  deps: DataModelDeps,
+  actor: Actor,
+  input: DataModelTarget & {
+    note?: string | null | undefined;
+    /** What has to be true with it, or not at all: it is written in the same transaction. */
+    settle?: ((tx: DatabaseExecutor) => Promise<void>) | undefined;
+  },
+  prepare: (
+    tx: DatabaseExecutor,
+    row: ModelRow,
+    published: DataModel,
+    drafted: DataModel | null,
+  ) => Promise<{ readonly extend: Extension; readonly said: T }>,
+): Promise<{ version: DataModelVersionSummary; said: T }> {
+  const note = cleanText("note", input.note, DATA_MODEL_NOTE_MAX_LENGTH);
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, input.workspaceId);
+    // The model lock orders the version numbers, and with it two people cannot take the same name.
+    const row = await findRow(tx, input, true);
+    const published = await publishedModel(tx, row);
+    if (published === null || row.publishedVersionId === null) throw versionNotFound();
+    assertOverDatasets(current, row.workspaceId, published);
+    const before = await versionRow(tx, row.id, row.publishedVersionId);
+    const draft = await draftRow(tx, row.id, actor.userId, true);
+    const drafted = draft === undefined ? null : read(draft.document);
+
+    const { extend, said } = await prepare(tx, row, published, drafted);
+    const checked = extend(published);
+    if (checked === null) throw new AppError("internal", "The model was not extended");
+    if (!checked.ok) throw invalidModel(checked.problems);
+    const version = await insertVersion(tx, deps, current, row, { model: checked.model, note });
+    await publishRow(tx, deps, current, row, version);
+
+    if (draft !== undefined && drafted !== null) {
+      const base =
+        draft.baseVersionId === null ? null : await versionRow(tx, row.id, draft.baseVersionId);
+      // Without changes of its own and not ahead of what was published, it follows it.
+      const follows =
+        base !== null && base.number <= before.number && same(drafted, read(base.document));
+      const next = follows ? checked : extend(drafted);
+      // One that took away what this needs keeps what it was doing: on publishing it, the person is
+      // told which pages stop working.
+      if (next?.ok === true) {
+        const moves = follows || base?.id === before.id;
+        await writeDraft(tx, draft, {
+          model: next.model,
+          ...(moves ? { baseVersionId: version.id } : {}),
+        });
+      }
+    }
+    await input.settle?.(tx);
+    const authors = await namesOf(tx, [version.authorId]);
+    return { version: versionSummary(version, authors, version.id), said };
+  });
+}
+
+/** Leaves measures of a page in its model, for all the pages (ADR 0390). */
+export async function addDataModelMeasures(
+  deps: DataModelDeps,
+  actor: Actor,
+  input: DataModelTarget & {
+    measures: QuestionFormulas;
+    note?: string | null | undefined;
+    settle?: ((tx: DatabaseExecutor) => Promise<void>) | undefined;
+  },
+): Promise<{ version: DataModelVersionSummary; names: Record<string, string> }> {
+  const brought = Object.entries(input.measures);
+  if (brought.length === 0) throw invalid("measures", "required", "A measure is required");
+  const { version, said } = await extendPublished(
+    deps,
+    actor,
+    input,
+    async (_tx, _row, published, drafted) => {
+      const taken = new Set([
+        ...askedNames(published),
+        ...(drafted === null ? [] : askedNames(drafted)),
+      ]);
+      const names = new Map<string, string>();
+      for (const [own, { label }] of brought) {
+        const name = nameFor(label, taken);
+        names.set(own, name);
+        taken.add(name);
+      }
+      const measures = Object.fromEntries(
+        brought.map(([own, { kind, formula, ...said }]) => [
+          names.get(own) ?? own,
+          {
+            ...said,
+            value: { kind, formula: withMeasureNames(formula, (n) => names.get(n) ?? n) },
+          },
+        ]),
+      );
+      return {
+        extend: (to) =>
+          validateDataModel(
+            serializeDataModel({ ...to, measures: { ...to.measures, ...measures } }),
+          ),
+        said: Object.fromEntries(names),
+      };
+    },
+  );
+  return { version, names: said };
+}
+
+/** Everything in a model that has a name, so that what goes in does not take one. */
+const takenNames = (model: DataModel): string[] => [
+  ...askedNames(model),
+  ...relationNames(model),
+  ...Object.keys(model.tables),
+];
+
+/**
+ * Joins two tables in a model that is published, for all its pages (ADR 0391): the one that is not
+ * there goes in, and a relation that looks up one from the other.
+ */
+export async function joinInDataModel(
+  deps: DataModelDeps,
+  actor: Actor,
+  input: DataModelTarget & { tables: TwoTables; start: ModelStart },
+): Promise<DataModelVersionSummary> {
+  const { version } = await extendPublished(
+    deps,
+    actor,
+    input,
+    async (tx, row, published, drafted) => {
+      const reserved = new Set([
+        ...takenNames(published),
+        ...(drafted === null ? [] : takenNames(drafted)),
+      ]);
+      const next = withTwoTables(published, input.tables, input.start, reserved);
+      if (next === null) throw alreadyJoined();
+      await assertKnownDatasets(tx, row.workspaceId, published, next);
+      const more = <T>(after: Readonly<Record<string, T>>, before: Readonly<Record<string, T>>) =>
+        Object.fromEntries(Object.entries(after).filter(([name]) => !Object.hasOwn(before, name)));
+      const tables = more(next.tables, published.tables);
+      const dimensions = more(next.dimensions, published.dimensions);
+      const relations = more(next.relations, published.relations);
+      return {
+        // With the same names in both: what a page asks of one is the same in the other.
+        extend: (to) => {
+          // Somebody was already putting that table in their draft: it is left as they have it.
+          const has = new Set(dataModelDatasetIds(to));
+          if (Object.values(tables).some((one) => has.has(one.datasetId.toLowerCase())))
+            return null;
+          const time = to.time ?? next.time;
+          return validateDataModel(
+            serializeDataModel({
+              ...to,
+              tables: { ...to.tables, ...tables },
+              dimensions: { ...to.dimensions, ...dimensions },
+              relations: { ...to.relations, ...relations },
+              ...(time === undefined ? {} : { time }),
+            }),
+          );
+        },
+        said: null,
+      };
+    },
+  );
+  return version;
+}
+
+/** A model that is born with two tables joined, published (ADR 0391). */
+export async function createJoinedDataModel(
+  deps: DataModelDeps,
+  actor: Actor,
+  input: { workspaceId: string; name: string; tables: TwoTables; start: ModelStart },
+): Promise<DataModelSummary> {
+  const { workspaceId, name } = input;
+  const document = withTwoTables(emptyDataModel(), input.tables, input.start);
+  if (document === null) throw alreadyJoined();
+  const created = await createDataModel(deps, actor, { workspaceId, name });
+  const target = { workspaceId, modelId: created.id };
+  try {
+    const draft = await openDataModelDraft(deps, actor, target);
+    await saveDataModelDraft(deps, actor, {
+      ...target,
+      document: serializeDataModel(document),
+      expectedRevision: draft.revision,
+    });
+    await saveDataModelVersion(deps, actor, { ...target, publish: true });
+  } catch (error) {
+    // Half a model is of no use to anyone. If it cannot be taken away either, the first failure is
+    // the one that matters.
+    await deleteDataModel(deps, actor, target).catch(() => undefined);
+    throw error;
+  }
+  return getDataModel(deps, actor, target);
 }
 
 export async function publishDataModelVersion(
@@ -1104,11 +1431,11 @@ export async function listDataModelMeasures(
   actor: Actor,
   target: DataModelTarget,
 ): Promise<{ versionId: string | null; measures: MeasureSummary[] }> {
-  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  const { current } = await assertReader(deps.db, actor, target.workspaceId);
   const row = await findRow(deps.db, target);
   const model = await publishedModel(deps.db, row);
   if (model === null) return { versionId: null, measures: [] };
-  assertOverDatasets(current, row.workspaceId, model);
+  assertOverDatasets(current, row.workspaceId, model, "query.use");
   const datasets = await datasetsOf(deps.db, row.workspaceId, dataModelDatasetIds(model));
   const settingsOf = await settingsReader(deps.db, row.workspaceId);
   const marks = await deps.db
@@ -1311,6 +1638,28 @@ export async function dataModelMeasureHistory(
   }
   if (out.length === 0) throw measureNotFound();
   return out.reverse();
+}
+
+// ── What a publication breaks ─────────────────────────────────────────────────────────
+
+/** The published models that read a dataset, with their document. It looks at no permissions. */
+export async function modelsReading(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  datasetId: string,
+): Promise<{ id: string; name: string; model: DataModel }[]> {
+  const rows = await db
+    .select({ id: dataModel.id, name: dataModel.name, document: dataModelVersion.document })
+    .from(dataModel)
+    .innerJoin(dataModelVersion, eq(dataModelVersion.id, dataModel.publishedVersionId))
+    .where(
+      and(
+        eq(dataModel.workspaceId, workspaceId),
+        sql`${dataModelVersion.datasetIds} @> array[${datasetId.toLowerCase()}]::uuid[]`,
+      ),
+    )
+    .orderBy(asc(dataModel.name), asc(dataModel.id));
+  return rows.map(({ document, ...row }) => ({ ...row, model: read(document) }));
 }
 
 // ── Where a dataset is used ────────────────────────────────────────────────────────────

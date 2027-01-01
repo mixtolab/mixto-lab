@@ -11,7 +11,7 @@ import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { borrarFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO, elegirOpcion } from "./helpers";
-import { armarModelo, publicarVentas } from "./modelos";
+import { armarModelo, mapa, panel, publicarModelo, publicarVentas } from "./modelos";
 
 const FUENTE = { nombre: "recorrido_editor_formulas", clave: "clave-inventada-editor-formulas-4" };
 const RAIZ = `/w/${ESPACIO.direccion}`;
@@ -81,10 +81,9 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await armarModelo(page);
   const modelo = page.url();
 
-  await page.getByRole("tab", { name: es.models.editor.tabMeasures, exact: true }).click();
-  await page.getByRole("button", { name: es.models.measures.add }).click();
-  const dialogo = page.getByRole("dialog");
-  await dialogo.getByLabel(es.models.measures.label).fill(METRICA);
+  await mapa(page).getByRole("button", { name: es.models.map.newMeasure }).click();
+  const dialogo = panel(page, es.models.map.newMeasure);
+  await dialogo.getByLabel(es.models.measures.label, { exact: true }).fill(METRICA);
   await elegirOpcion(dialogo.getByLabel(es.models.measures.how), es.models.measures.formula);
   const sugerencias = page.locator(".cm-tooltip-autocomplete");
   await dialogo
@@ -98,11 +97,11 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await sugerencias.getByText("Venta", { exact: true }).click();
   await page.keyboard.type(" * SU");
   await expect(sugerencias).toBeVisible();
-  // Escape closes the suggestions and nothing else: the window goes on with what was written.
+  // Escape closes the suggestions and nothing else: the panel goes on with what was written.
   await page.keyboard.press("Escape");
   await expect(sugerencias).toHaveCount(0);
   await expect(dialogo).toBeVisible();
-  await expect(dialogo.getByLabel(es.models.measures.label)).toHaveValue(METRICA);
+  await expect(dialogo.getByLabel(es.models.measures.label, { exact: true })).toHaveValue(METRICA);
 
   // Inside a function, its help says which part is being written.
   await page.keyboard.type("M(");
@@ -110,7 +109,7 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await expect(dialogo.getByText(es.formulaEditor.now.replace("{part}", "número"))).toBeVisible();
 
   // What is not understood disables the save button.
-  const guardar = dialogo.getByRole("button", { name: es.models.measures.save });
+  const guardar = dialogo.getByRole("button", { name: es.models.measures.addThis, exact: true });
   await page.keyboard.press("End");
   await page.keyboard.type(" +");
   await expect(guardar).toBeDisabled();
@@ -120,14 +119,11 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await page.keyboard.type("[ventas].[monto]");
   await expect(dialogo.getByText(es.formulaEditor.fine)).toBeAttached();
   await guardar.click();
-  await page.getByRole("button", { name: es.models.editor.publish, exact: true }).click();
-  const publicada = es.models.editor.publishedNow.replace("{number}", "2");
-  await expect(page.getByText(publicada)).toBeVisible();
+  await publicarModelo(page, 2);
 
   // Another view: on opening the model again, the metric is there with its formula.
   await page.goto(modelo);
-  await page.getByRole("tab", { name: es.models.editor.tabMeasures, exact: true }).click();
-  await expect(page.getByText(METRICA, { exact: true })).toBeVisible();
+  await mapa(page).getByRole("button", { name: METRICA }).click();
   await expect(page.getByText("[venta] * SUM([ventas].[monto])", { exact: true })).toBeVisible();
 
   // A calculated field of a widget, in the «Fórmulas» tab of the page editor.
@@ -150,7 +146,7 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   // Another view: on reloading, the widget has the field with its formula.
   await page.goto(editor);
   await formulas.click();
-  const herramientas = page.getByRole("region", { name: es.pages.side.label });
+  const herramientas = page.getByRole("region", { name: es.pages.side.formulas });
   await expect(herramientas.getByText("[monto] / TOTAL([monto])", { exact: true })).toBeVisible();
   // A name that does not exist is marked where it is.
   await page
@@ -186,7 +182,7 @@ test("en la pestaña «Fórmulas», aplicar cambia solo su campo, aunque el cód
   await page.goto(await crearPagina(page));
   await page.getByRole("button", { name: es.pages.side.formulas, exact: true }).click();
   // The list of the widget's fields, without the editor that is open.
-  const campos = page.getByRole("region", { name: es.pages.side.label }).getByRole("list");
+  const campos = page.getByRole("region", { name: es.pages.side.formulas }).getByRole("list");
   const formula = page.getByRole("textbox", { name: es.pages.formulas.formula, exact: true });
   const aplicar = page.getByRole("button", { name: es.pages.formulas.apply });
   const cerrar = page.getByRole("button", { name: es.pages.formulas.close });

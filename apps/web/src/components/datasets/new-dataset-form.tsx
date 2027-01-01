@@ -22,9 +22,15 @@ const SAVED_SOURCES = "saved-datasets";
 export function NewDatasetForm({
   slug,
   connections,
+  canConnect,
+  from,
 }: {
   slug: string;
   connections: ConnectionChoiceDto[];
+  /** Whoever creates it can also add a connection, if there is none. */
+  canConnect: boolean;
+  /** The connection it starts from. */
+  from?: string | undefined;
 }) {
   const t = useTranslations("datasets.new");
   const errors = useTranslations("datasets.errors");
@@ -33,12 +39,21 @@ export function NewDatasetForm({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [folder, setFolder] = useState("");
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
+  const [connectionId, setConnectionId] = useState(from ?? connections[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ReturnType<typeof errorKey> | null>(null);
 
   if (connections.length === 0) {
-    return <p className="text-body text-muted-foreground">{t("noConnections")}</p>;
+    return (
+      <div className="flex flex-col items-start gap-3 text-body text-muted-foreground">
+        <p>{t("noConnections")}</p>
+        {canConnect ? (
+          <Link href={workspaceHref(slug, "/connections/new")} className={buttonPrimary}>
+            {t("connect")}
+          </Link>
+        ) : null}
+      </div>
+    );
   }
 
   return (
@@ -133,7 +148,7 @@ export function NewDatasetForm({
         <button type="submit" disabled={busy || name.trim() === ""} className={buttonPrimary}>
           {busy ? t("creating") : t("create")}
         </button>
-        <Link href={workspaceHref(slug, "/datasets")} className={buttonSecondary}>
+        <Link href={workspaceHref(slug, "/data")} className={buttonSecondary}>
           {t("cancel")}
         </Link>
       </div>

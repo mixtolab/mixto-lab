@@ -7,6 +7,7 @@ import {
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { rowsOf } from "./table";
 
 /**
  * Loading a sheet of an online spreadsheet, querying it with SQL and refreshing it by hand, end to
@@ -126,7 +127,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
       "select region, count(*) as pedidos, sum(monto) as total, min(cliente) as primero from pedidos group by region order by region",
     );
     await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
+    const resultados = rowsOf(page);
     await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
     await expect(resultados).toContainText("centro");
     await expect(resultados).toContainText("Dani Soto");
@@ -148,10 +149,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     );
     await expect(page.getByTestId("table-pedidos")).toContainText("6 filas");
     await page.goto(urlDataset);
-    await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Resultados de la consulta" })).toContainText(
-      "1000",
-    );
+    await expect(rowsOf(page)).toContainText("1000");
 
     // The provider fails (cuts the response): it says so, and what was queried is still there,
     // whole.
@@ -165,11 +163,8 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     );
     await expect(page.getByTestId("table-pedidos")).toContainText("6 filas");
     await page.goto(urlDataset);
-    await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Resultados de la consulta" })).toContainText(
-      "1000",
-    );
+    await expect(rowsOf(page)).toContainText("1000");
 
     // When the provider comes back, the next refresh works.
     proveedor.intercept = null;

@@ -111,6 +111,24 @@ export interface SlotDeclaration {
    * before calculating. It is not part of the frozen copy: the document it admits is the same.
    */
   readonly goalOf?: GoalOf | undefined;
+  /**
+   * What goes by place with the fields of this slot (ADR 0388): whoever takes a field out takes out
+   * what is only its own, and the rest keeps going with the one it was of. It does not go in the
+   * frozen copy: the document it admits is the same.
+   */
+  readonly alongside?: Alongside | undefined;
+}
+
+export interface Alongside {
+  /** The slots that bring one field for each of these, in the same order. */
+  readonly slots?: readonly string[] | undefined;
+  /** The options that are a list with one value for each. */
+  readonly options?: readonly string[] | undefined;
+  /**
+   * The options that name one of these fields by its place, from 0 (`views.*.column`). One that
+   * several slots say counts their fields one after the other, in the order of the slots.
+   */
+  readonly places?: readonly string[] | undefined;
 }
 
 /**
@@ -214,6 +232,12 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    */
   readonly askOnAdd?: AskOnAdd | undefined;
   /**
+   * Which question it answers for whoever has chosen nothing yet (ADR 0369): the app proposes it, with
+   * the data at hand, on a page that is still empty. Without it, it is only drawn when it is asked
+   * for. It does not go in the frozen copy: it does not change what the document may say.
+   */
+  readonly starts?: StartDeclaration | undefined;
+  /**
    * With which value of a closed list the cell goes without a card (ADR 0311): a sentence over the
    * page, for example. It is about how it looks, so it does not go in the frozen copy.
    */
@@ -256,6 +280,43 @@ export interface WidgetRuleProblem {
   /** Inside the widget: `["options", "layers"]`. */
   readonly path: readonly (string | number)[];
   readonly params: Readonly<Record<string, string | number>>;
+}
+
+/**
+ * What is asked first of any data, whatever they are about: how it goes over time, which one is more,
+ * what two things have to do with each other, how much each part weighs, several figures of each
+ * name, and a figure on its own.
+ */
+export const STARTING_QUESTIONS = [
+  "over_time",
+  "by_name",
+  "crossed",
+  "share",
+  "detail",
+  "figure",
+] as const;
+export type StartingQuestion = (typeof STARTING_QUESTIONS)[number];
+
+/** What each question puts in the slots a type cannot be without. */
+export const STARTING_FIELDS = {
+  over_time: { dates: 1, names: 0, measures: 1 },
+  by_name: { dates: 0, names: 1, measures: 1 },
+  crossed: { dates: 0, names: 2, measures: 1 },
+  share: { dates: 0, names: 1, measures: 1 },
+  detail: { dates: 0, names: 1, measures: 3 },
+  figure: { dates: 0, names: 0, measures: 1 },
+} as const satisfies Record<
+  StartingQuestion,
+  { readonly dates: number; readonly names: number; readonly measures: number }
+>;
+
+export interface StartDeclaration {
+  readonly question: StartingQuestion;
+  /**
+   * The options that answer it, when they are not the ones it has by default: each one is a yes or
+   * no, or a closed list. Whoever keeps the chart changes them in its panel.
+   */
+  readonly options?: Readonly<Record<string, string | boolean>> | undefined;
 }
 
 export interface AskOnAdd {
@@ -348,6 +409,14 @@ export const widgetManifestSchema = z.strictObject({
   exports: z.array(z.enum(WIDGET_EXPORTS)).max(WIDGET_EXPORTS.length),
 });
 
+/** The path of an option in its labels: `tabs`, `tabs.*.label`. */
+const optionPathSchema = z
+  .string()
+  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
+
+/** A slot has few options that go field by field. */
+const MAX_ALONGSIDE = 16;
+
 const slotSchema = z.strictObject({
   label: localizedSchema,
   min: z.number().int().min(0).max(PAGE_SLOT_MAX_FIELDS),
@@ -366,6 +435,13 @@ const slotSchema = z.strictObject({
         .optional(),
     })
     .optional(),
+  alongside: z
+    .strictObject({
+      slots: z.array(nameSchema).max(PAGE_MAX_SLOTS).optional(),
+      options: z.array(optionPathSchema).max(MAX_ALONGSIDE).optional(),
+      places: z.array(optionPathSchema).max(MAX_ALONGSIDE).optional(),
+    })
+    .optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 
@@ -374,11 +450,6 @@ const boxSize = z.strictObject({
   h: z.number().int().min(1).max(100),
 });
 const breakpointSize = z.strictObject({ min: boxSize, recommended: boxSize });
-
-/** The path of an option in its labels: `tabs`, `tabs.*.label`. */
-const optionPathSchema = z
-  .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
 
 const conditionValueSchema = z.union([z.string().max(1000), z.boolean(), z.null()]);
 const oneConditionSchema = z.strictObject({
@@ -489,6 +560,17 @@ const versionSchema = z.strictObject({
       trend: z.array(optionPathSchema).max(WIDGET_MAX_ASKED).optional(),
     })
     .optional(),
+  starts: z
+    .strictObject({
+      question: z.enum(STARTING_QUESTIONS),
+      options: z
+        .record(
+          z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/),
+          z.union([z.string().max(1000), z.boolean()]),
+        )
+        .optional(),
+    })
+    .optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
   panel: panelSchema.optional(),
   check: z
@@ -563,6 +645,13 @@ export const WIDGET_DEFINITION_REASONS = [
    * yes or no nor a closed list with a default value (ADR 0264).
    */
   "unaskable_option",
+  /**
+   * `starts` names an option that is neither a yes or no nor a closed list, or a value it does not
+   * have (ADR 0369).
+   */
+  "unknown_start_option",
+  /** What the question of `starts` brings does not fill the slots the type cannot be without. */
+  "unanswerable_start",
   /** `plainWhen` names an option that is not a closed list, or a value it does not have (ADR 0311). */
   "unknown_frame_option",
   /**
@@ -572,6 +661,11 @@ export const WIDGET_DEFINITION_REASONS = [
   "bad_panel",
   /** An option that is in no place of the panel: on screen nobody would know it exists (ADR 0329). */
   "option_out_of_panel",
+  /**
+   * What goes with the fields of a slot (`alongside`) names a slot that is not another one of the
+   * type, an option that is not a list or a place that does not exist (ADR 0388).
+   */
+  "bad_alongside",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];
 export type DefinitionProblem = DocumentProblem<string>;
@@ -1678,6 +1772,7 @@ function optionSchemaProblems(
       }
     });
   }
+  out.push(...startProblems(version, frozen, [...at, "starts"]));
   const valueLabels = isRecord(version.valueLabels) ? version.valueLabels : {};
   const values = optionValues(frozen);
   if (isRecord(version.plainWhen)) {
@@ -1709,6 +1804,7 @@ function optionSchemaProblems(
       out.push(problem([...at, "panel", ...path], reason));
     }
   }
+  out.push(...alongsideProblems(version.data, frozen, tree.paths, [...at, "data", "slots"]));
   for (const [path, list] of Object.entries(values)) {
     const declared = Object.hasOwn(valueLabels, path) ? valueLabels[path] : undefined;
     for (const value of list) {
@@ -1733,6 +1829,75 @@ function optionSchemaProblems(
     }
   }
   return { problems: out, rules };
+}
+
+/** What goes with the fields of each slot and does not fit the type. */
+function alongsideProblems(
+  data: unknown,
+  frozen: unknown,
+  paths: ReadonlySet<string>,
+  at: readonly PropertyKey[],
+): DefinitionProblem[] {
+  const declared = isRecord(data) ? z.object({ slots: slotsSchema }).safeParse(data) : null;
+  if (!declared?.success) return [];
+  const { slots } = declared.data;
+  const options = isRecord(frozen) && isRecord(frozen.properties) ? frozen.properties : {};
+  const isList = (option: string) => {
+    const node = Object.hasOwn(options, option) ? options[option] : undefined;
+    return isRecord(node) && node.type === "array";
+  };
+  return Object.entries(slots).flatMap(([name, { alongside }]) => {
+    const wrong = (key: keyof Alongside, fits: (one: string) => boolean) =>
+      (alongside?.[key] ?? []).flatMap((one, i, all) =>
+        fits(one) && all.indexOf(one) === i
+          ? []
+          : [problem([...at, name, "alongside", key, i], "bad_alongside")],
+      );
+    return [
+      ...wrong("slots", (slot) => slot !== name && Object.hasOwn(slots, slot)),
+      ...wrong("options", isList),
+      ...wrong("places", (path) => paths.has(path)),
+    ];
+  });
+}
+
+/** A type that proposes itself has to be able to answer with what its question brings (ADR 0369). */
+function startProblems(
+  version: Readonly<Record<string, unknown>>,
+  frozen: unknown,
+  at: readonly PropertyKey[],
+): DefinitionProblem[] {
+  const declared = versionSchema.shape.starts.safeParse(version.starts);
+  if (!declared.success || declared.data === undefined) return [];
+  const { question, options = {} } = declared.data;
+  const out = Object.entries(options).flatMap(([option, value]) => {
+    const asked = askedOption(frozen, option);
+    const fits =
+      asked?.kind === "boolean"
+        ? typeof value === "boolean"
+        : asked?.values.some((one) => one === value) === true;
+    return fits ? [] : [problem([...at, "options", option], "unknown_start_option")];
+  });
+  const data = isRecord(version.data)
+    ? z.object({ slots: slotsSchema }).safeParse(version.data)
+    : null;
+  if (data !== null && !data.success) return out;
+  const { dates, names, measures } = STARTING_FIELDS[question];
+  const needed = Object.values(data?.data.slots ?? {}).filter((slot) => slot.min > 0);
+  const least = (role: PageFieldRole) =>
+    needed
+      .filter((slot) => slot.roles.every((one) => one === role))
+      .reduce((sum, slot) => sum + slot.min, 0);
+  const takes = (role: PageFieldRole, types: readonly DatasetColumnType[]) =>
+    needed.some((slot) => slot.roles.includes(role) && types.some((t) => slot.types.includes(t)));
+  const answers =
+    needed.every((slot) => slot.goalOf === undefined) &&
+    least("dimension") <= dates + names &&
+    least("measure") <= measures &&
+    takes("measure", ["integer", "decimal", "float"]) &&
+    (dates === 0 || takes("dimension", ["date"])) &&
+    (names === 0 || takes("dimension", ["text"]));
+  return answers ? out : [...out, problem([...at, "question"], "unanswerable_start")];
 }
 
 /**

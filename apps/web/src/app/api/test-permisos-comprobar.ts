@@ -2,7 +2,7 @@
  * What the per-route permission test checks (ADR 0136), apart from the test so it can also be
  * tested with made-up routes that break each rule (`permisos.test.ts`).
  */
-import { PERMISSION_KEYS, type Permission } from "@mixto/core";
+import { brings, PERMISSION_KEYS, type Permission } from "@mixto/core";
 import type { Database } from "@mixto/db";
 import { localRunsIdle } from "@/server/query-jobs";
 import type { HttpMethod, KnownGap, RouteNeed } from "./permisos";
@@ -96,6 +96,13 @@ export function declarationProblems(routes: readonly FoundRoute[], d: Declaratio
       if (recipes.length === 0) {
         problems.push(`${method} /${route}: falta su receta en test-permisos-recetas.ts`);
       }
+      for (const form of Object.keys(need?.forms ?? {})) {
+        if (!recipes.some((recipe) => recipe.form === form)) {
+          problems.push(
+            `${method} /${route}: dice qué pide «${form}», y ninguna receta se llama así`,
+          );
+        }
+      }
       for (const recipe of recipes) {
         const missing = showsProblem(method, recipe);
         if (missing) {
@@ -147,8 +154,9 @@ export function closingSets(need: RouteNeed): Permission[][] {
   return sets;
 }
 
+/** All of them but those, nor the ones that bring one of those (ADR 0393). */
 const allBut = (removed: readonly Permission[]): Permission[] =>
-  PERMISSION_KEYS.filter((p) => !removed.includes(p));
+  PERMISSION_KEYS.filter((p) => !removed.some((one) => brings(p, one)));
 
 const is2xx = (status: number) => status >= 200 && status < 300;
 

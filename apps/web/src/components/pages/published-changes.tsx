@@ -6,7 +6,12 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
 import { Panel } from "@/components/panel";
-import { noChanges, type PageChanges, pageChanges } from "@/lib/page-editor/changes";
+import {
+  type NamedChangeLine,
+  noChanges,
+  type PageChanges,
+  pageChanges,
+} from "@/lib/page-editor/changes";
 import type { PageClient } from "@/lib/page-editor/client";
 import { pageOf, type Written } from "@/lib/page-editor/history";
 import type { EditorDataset, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
@@ -130,8 +135,8 @@ export function ChangeLines({
   const named = changes.widgets.map((widget) => nameOf(widget));
   /** Two widgets may be called the same: then each one says which it is. */
   const repeated = new Set(named.filter((name, at) => named.indexOf(name) !== at));
-  const refName = (kind: "dataset" | "model" | "variable", name: string, ref: string | null) => {
-    if (kind === "variable") return ref ?? name;
+  const refName = (kind: NamedChangeLine["kind"], name: string, ref: string | null) => {
+    if (kind === "variable" || kind === "measure") return ref ?? name;
     const found = (kind === "dataset" ? datasets : models).find((one) => one.id === ref);
     return found?.name ?? name;
   };

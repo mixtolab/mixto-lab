@@ -138,7 +138,7 @@ export function ParametersPanel({
               key={index}
               className="flex flex-col gap-3 rounded-theme border bg-surface p-4 text-surface-foreground"
             >
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
                 <Labeled id={`${id}-name`} label={t("parameters.name")}>
                   <input
                     id={`${id}-name`}
@@ -264,7 +264,7 @@ function TypeFields({
   readOnly: boolean;
 }) {
   const t = useTranslations("datasets.parameters");
-  const grid = "grid gap-3 sm:grid-cols-2 lg:grid-cols-4";
+  const grid = "grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4";
 
   switch (p.type) {
     case "text":
@@ -566,7 +566,7 @@ function TypeFields({
               onValue={(v) => onChange({ ...p, validation: { maxDays: v } })}
             />
           </Labeled>
-          <div className="flex flex-col gap-1 sm:col-span-2">
+          <div className="flex flex-col gap-1 @sm:col-span-2">
             <Labeled id={`${id}-column`} label={t("rangeColumn")}>
               <select
                 id={`${id}-column`}
@@ -638,7 +638,7 @@ function TypeFields({
     case "choice":
       return (
         <div className={grid}>
-          <div className="sm:col-span-2">
+          <div className="@sm:col-span-2">
             <Labeled id={`${id}-options`} label={t("options")}>
               <BufferedInput
                 id={`${id}-options`}

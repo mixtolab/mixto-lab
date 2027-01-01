@@ -1,14 +1,17 @@
 "use client";
 
-import type { DatasetDefinition, DatasetParameter } from "@mixto/core";
-import { Play, Save, Square } from "lucide-react";
+import type { DatasetColumn, DatasetDefinition, DatasetParameter } from "@mixto/core";
+import { iconButtonClass, Popover } from "@mixto/ui";
+import { History, Play, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePolicySummary } from "@/components/cache/policy-fields";
 import { inputClass } from "@/components/forms/field";
-import { PageHeader } from "@/components/page-header";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
-import { StatusChip } from "@/components/status-chip";
-import { tabItemClass } from "@/components/tabs";
+import { Segmented } from "@/components/workbench/segmented";
+import { SidePanel } from "@/components/workbench/side-panel";
+import { Strip } from "@/components/workbench/strip";
+import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/workbench";
 import type { Messages } from "@/i18n/messages";
 import type { PolicyFormState, StaleFormState } from "@/lib/cache-policy-form";
 import { createCatalogLookup } from "@/lib/catalog-client";
@@ -20,6 +23,7 @@ import {
   type DatasetSummaryDto,
   type EditorDto,
   measuredColumns,
+  type RunRequest,
   type RunResponseDto,
   type VersionSummaryDto,
 } from "@/lib/dataset-api";
@@ -32,8 +36,11 @@ import {
   type ReadConfirmationAsk,
   type RunFailureDetails,
 } from "@/lib/dataset-client";
+import { changedColumns, shownColumns, withOpenTable } from "@/lib/dataset-table/table-data";
+import { exampleOf } from "@/lib/dataset-table/write-value";
 import { leavesPage } from "@/lib/leave-guard";
 import { workspaceHref } from "@/lib/nav";
+import type { EditorDataset, EditorModel, EditorSource } from "@/lib/page-editor/model";
 import {
   buildRunParams,
   definitionProblems,
@@ -43,9 +50,10 @@ import {
 import type { SavedFormState } from "@/lib/saved-form";
 import { helpText } from "@/lib/source-help";
 import { noDraft, type TabDraft } from "@/lib/tab-draft";
+import { useAppFormat } from "@/lib/use-format";
+import { PublishImpactDialog, usePublishImpact } from "../publish-impact-dialog";
 import { AccessPanel } from "./access-panel";
 import { CachePolicyForm } from "./cache-policy-form";
-import { ColumnsPanel } from "./columns-panel";
 import { DateReview, withDateUnit } from "./date-unit";
 import { type DetailsFields, DetailsForm } from "./details-form";
 import {
@@ -54,9 +62,11 @@ import {
   estimateStateOf,
   ReadConfirmNotice,
 } from "./estimate-notice";
+import { HistoryPanel } from "./history-panel";
+import { LooksLine, LooksProblem } from "./looks-line";
 import { ParametersPanel } from "./parameters-panel";
-import { ResultsGrid } from "./results-grid";
-import { RunHistory } from "./run-history";
+import { ResultsGrid, type TableEnvironment } from "./results-grid";
+import { NoRows, ReadingRows } from "./rows-states";
 import { CacheInfo, RunFailureList, StaleNotice } from "./run-info";
 import { RunParameters } from "./run-parameters";
 import { SaveVersionForm } from "./save-version-form";
@@ -65,21 +75,19 @@ import { SchemaChangeNotice } from "./schema-change-notice";
 import { SourcesPanel } from "./sources-panel";
 import { SqlEditor } from "./sql-editor";
 import { type CutDefaults, SummaryPanel } from "./summary-panel";
-import { VersionsPanel } from "./versions-panel";
+import { TableData } from "./table-data";
+import {
+  type ColumnAccess,
+  ColumnSentence,
+  type TablePanel,
+  TableSentence,
+  type TableUsage,
+} from "./table-strip";
+import { type Looks, useLooks } from "./use-looks";
+import { useMinute, useTableReading } from "./use-table-state";
 
-const TABS = [
-  "results",
-  "sources",
-  "parameters",
-  "columns",
-  "summary",
-  "cache",
-  "saved",
-  "runs",
-  "versions",
-  "details",
-] as const;
-type Tab = (typeof TABS)[number];
+const buttonGhost =
+  "inline-flex h-control items-center rounded-theme px-2.5 text-support font-emphasis motion-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50";
 
 type NoticeKey = keyof Messages["datasets"]["notices"];
 
@@ -87,30 +95,48 @@ type NoticeKey = keyof Messages["datasets"]["notices"];
  * What the notice strip says: a text of `datasets.notices`, or an error of the server, with what
  * the query engine told about it.
  */
-type Notice =
+type Notice = (
   | { kind: "ok" | "error"; key: NoticeKey; values?: Record<string, string | number> }
-  | { kind: "error"; error: ErrorKey; run?: RunFailureDetails };
+  | { kind: "error"; error: ErrorKey; run?: RunFailureDetails }
+) & {
+  /** What the app wrote in the query, and what there was: it can be left as it was. */
+  rewritten?: Rewritten;
+};
+
+interface Rewritten {
+  readonly before: string;
+  readonly after: string;
+}
 
 /** The notice of a failure, with the engine details if it brings them. */
 const failureNotice = (key: ErrorKey, failure: Pick<ApiFailure, "run">): Notice =>
   failure.run ? { kind: "error", error: key, run: failure.run } : { kind: "error", error: key };
 
-/**
- * The data access tab (ADR 0273). It is not in `TABS` because not everyone who edits sees it: only
- * whoever administers access. It goes after the columns one, which is what it is about.
- */
-const ACCESS_TAB = "access";
-type EditorTab = Tab | typeof ACCESS_TAB;
-const TABS_WITH_ACCESS: readonly EditorTab[] = TABS.flatMap((id): EditorTab[] =>
-  id === "columns" ? [id, ACCESS_TAB] : [id],
-);
+/** How the table is looked at: only its rows, or also the query they come from. */
+type View = "rows" | "sql";
 
+/** Why there are no rows to see yet, when nothing failed. */
+type Unread = "empty" | "costs" | "values" | "stopped" | "failed" | "blocked";
+
+/** Whoever says who sees each column can put right a table its own rules keep closed. */
+const unreadBy = (key: ErrorKey, managesAccess: boolean): Unread =>
+  managesAccess && key === "access_policy_not_applicable" ? "blocked" : "failed";
+
+/**
+ * A table (ADR 0359): its rows in the middle, already read; its columns and the rest of the data at
+ * the left; where it comes from, how often it is read and what each column is, in one line over
+ * them. The query is one more way of looking at it, and what is asked for less often opens beside.
+ */
 export function DatasetEditor({
   slug,
   initial,
   currentUserId,
   cutDefaults,
   canManageAccess,
+  datasets,
+  models,
+  environment,
+  startColumn,
 }: {
   slug: string;
   initial: EditorDto;
@@ -118,11 +144,21 @@ export function DatasetEditor({
   currentUserId: string;
   /** What a new date cutoff in «Resumen de» starts with: what the workspace says. */
   cutDefaults: CutDefaults;
-  /** Whoever edits also administers data access: they see the column classes tab. */
+  /** Whoever edits also administers data access: they see who sees each column. */
   canManageAccess: boolean;
+  /** The published tables and models the person can use, to go from one to another. */
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  /** How the workspace writes numbers, amounts and dates. */
+  environment: TableEnvironment;
+  /** The column whoever arrives came for. */
+  startColumn: string | null;
 }) {
   const t = useTranslations("datasets");
+  const table = useTranslations("datasets.table");
+  const data = useTranslations("pages.data");
   const locale = useLocale();
+  const format = useAppFormat();
   const client = useMemo(() => createDatasetClient(slug), [slug]);
   const accessClient = useMemo(() => createDataAccessClient(slug), [slug]);
   const datasetId = initial.dataset.id;
@@ -148,20 +184,21 @@ export function DatasetEditor({
   });
   // It reads from other saved datasets and not from a connection (ADR 0275).
   const derived = initial.dataset.connectionId === null;
-  const [tab, setTab] = useState<EditorTab>(
-    derived && initial.draft.definition.references.length === 0 ? "sources" : "results",
+  const unwritten = initial.draft.query.trim() === "";
+  const [view, setView] = useState<View>(unwritten ? "sql" : "rows");
+  /** What is open beside the rows. */
+  const [panel, setPanel] = useState<TablePanel | null>(
+    derived && initial.draft.definition.references.length === 0 ? "about" : null,
   );
-  /** How many times the person chose a tab (see `resultsUnlessMoved`). */
-  const tabChoices = useRef(0);
-  const tabs: readonly EditorTab[] = (canManageAccess ? TABS_WITH_ACCESS : TABS).filter((id) =>
-    derived ? id !== "cache" : id !== "sources",
-  );
+  const [selected, setSelected] = useState<string | null>(startColumn);
+  /** On a phone, the list of data is up. */
+  const [listed, setListed] = useState(false);
   /** The workspace datasets and what each one reads. `null`: not arrived yet. */
   const [chain, setChain] = useState<ChainDatasetDto[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [staleDraft, setStaleDraft] = useState(false);
-  const [savingVersion, setSavingVersion] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<VersionSummaryDto | null>(null);
   const [runSource, setRunSource] = useState<"draft" | "published">("draft");
   const offerReview = !versions.length && !definition.columns.length && runSource === "draft";
@@ -178,6 +215,19 @@ export function DatasetEditor({
   /** Cuts the request waiting for the answer: the query is cancelled in the source. */
   const abortRun = useRef<AbortController | null>(null);
   const [last, setLast] = useState<RunResponseDto | null>(null);
+  /** When the rows that are seen left the source. */
+  const [readAt, setReadAt] = useState<Date | null>(null);
+  const [unread, setUnread] = useState<Unread | null>(null);
+  /** The query those rows come from: with another one written, they are from before. */
+  const [readQuery, setReadQuery] = useState<string | null>(null);
+  /** What was asked for to bring them. */
+  const [readWith, setReadWith] = useState<RowsAsked | null>(null);
+  /** What the app just wrote in the query, until its rows are read. */
+  const rewriting = useRef<Rewritten | null>(null);
+  const [turn, setTurn] = useState(0);
+  /** The rows the table opens with are on their way. */
+  const [opening, setOpening] = useState(false);
+  const abortOpening = useRef<AbortController | null>(null);
   /** It goes up when a run ends: the history is requested again from the start. */
   const [historyRefresh, setHistoryRefresh] = useState(0);
   /** What the source estimates of the query, before running it (ADR 0090). */
@@ -190,9 +240,11 @@ export function DatasetEditor({
   const [pending, setPending] = useState<{
     mode: "direct" | "background";
     ask: ReadConfirmationAsk;
+    /** The rows were asked for, not running the query. */
+    again: boolean;
   } | null>(null);
-  /** What consumes the dataset, to say what a schema change of the source affects. */
-  const [affected, setAffected] = useState<{ kind: string; id: string; name: string }[]>([]);
+  /** What uses the table. `null`: not known yet. */
+  const [usages, setUsages] = useState<readonly TableUsage[] | null>(null);
   /** Columns of the last measurement whose name was changed (empty or too long). */
   const [renamedColumns, setRenamedColumns] = useState(0);
   /**
@@ -203,33 +255,32 @@ export function DatasetEditor({
   /** The draft save that is on its way, if there is one. */
   const savingDraft = useRef<Promise<number | null> | null>(null);
   const cancelRestore = useRef<HTMLButtonElement | null>(null);
-  /** The box that scrolls the tab bar when it does not fit across. */
-  const tabScroller = useRef<HTMLDivElement | null>(null);
 
   const localDirty = query !== saved.query || JSON.stringify(definition) !== saved.definition;
   /**
-   * What was chosen in «Acceso» and not yet saved. It lives here and not in the tab: changing tab,
-   * or running leading to Results, does not lose it.
+   * What was chosen about who sees each column and not yet saved. It lives here and not in its
+   * panel: opening another does not lose it.
    */
   const [accessDraft, setAccessDraft] = useState<AccessDraft>(EMPTY_ACCESS_DRAFT);
   const accessUnsaved = useMemo(
     () => unsavedClasses(accessDraft, definition.columns),
     [accessDraft, definition.columns],
   );
-  // What is typed and not saved in the tabs that save on their own (ADR 0341). Like the access
+  // What is typed and not saved in the panels that save on their own (ADR 0341). Like the access
   // draft, it lives here.
   const detailsDraft = useState<TabDraft<DetailsFields>>(noDraft);
   const policyDraft = useState<TabDraft<PolicyFormState>>(noDraft);
   const staleCacheDraft = useState<TabDraft<StaleFormState>>(noDraft);
   const savedCopyDraft = useState<TabDraft<SavedFormState>>(noDraft);
-  const unsavedTabs: Partial<Record<EditorTab, boolean>> = {
-    [ACCESS_TAB]: accessUnsaved > 0,
-    cache: policyDraft[0].unsaved || staleCacheDraft[0].unsaved,
-    saved: savedCopyDraft[0].unsaved,
-    details: detailsDraft[0].unsaved,
+  const unsavedPanels: Readonly<Record<TablePanel, boolean>> = {
+    access: accessUnsaved > 0,
+    reading: policyDraft[0].unsaved || staleCacheDraft[0].unsaved || savedCopyDraft[0].unsaved,
+    about: detailsDraft[0].unsaved,
+    values: false,
+    history: false,
   };
-  /** Something would be lost on leaving the page: of the query draft or of a tab. */
-  const unsaved = localDirty || Object.values(unsavedTabs).some(Boolean);
+  /** Something would be lost on leaving: of the draft or of a panel. */
+  const unsaved = localDirty || Object.values(unsavedPanels).some(Boolean);
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;
   const undeclared = useMemo(
@@ -248,11 +299,11 @@ export function DatasetEditor({
   );
   // What is known of the chain changes on publishing, and is requested again on opening what uses
   // it.
-  const chainTab = tab === "sources" || tab === "summary" || tab === "saved" ? tab : null;
+  const chainPanel = panel === "about" || panel === "reading" ? panel : null;
   const chainVersion = dataset.published?.id ?? null;
   /** How many times how this dataset is saved was changed from here. */
   const [savedChanges, setSavedChanges] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: publishing, saving the mode or changing tab renews it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: publishing, saving the mode or opening a panel renews it.
   useEffect(() => {
     let live = true;
     void client.chain(datasetId).then((response) => {
@@ -261,7 +312,7 @@ export function DatasetEditor({
     return () => {
       live = false;
     };
-  }, [client, datasetId, chainVersion, chainTab, savedChanges]);
+  }, [client, datasetId, chainVersion, chainPanel, savedChanges]);
   const sources = useMemo(
     () => ({
       parameters: definition.parameters.map((p) => ({ name: p.name, type: p.type })),
@@ -301,21 +352,6 @@ export function DatasetEditor({
   useEffect(() => {
     if (pendingRestore) cancelRestore.current?.focus();
   }, [pendingRestore]);
-
-  // The chosen tab stays in view inside the bar, whether a click, the keyboard or the code chooses
-  // it (running moves to Results). Only the bar moves, sideways: the page does not jump.
-  useEffect(() => {
-    const box = tabScroller.current;
-    const selected = document.getElementById(`tab-${tab}`);
-    if (!box || !selected) return;
-    const style = getComputedStyle(box);
-    const frame = box.getBoundingClientRect();
-    const start = frame.left + Number.parseFloat(style.paddingLeft);
-    const end = frame.right - Number.parseFloat(style.paddingRight);
-    const item = selected.getBoundingClientRect();
-    if (item.left < start) box.scrollLeft += item.left - start;
-    else if (item.right > end) box.scrollLeft += item.right - end;
-  }, [tab]);
 
   // Leaving the editor cuts what is waiting for an answer (the query is cancelled in the source)
   // and stops asking about a long query, which goes on in the queue (review).
@@ -381,51 +417,81 @@ export function DatasetEditor({
     return response.value;
   }, [client, datasetId, fail]);
 
+  const { columns: drafted } = definition;
+  const shown = useMemo(() => shownColumns(last?.columns ?? null, drafted), [last, drafted]);
+  /**
+   * The columns the draft is saved with. Opening the table reads its rows without writing anything:
+   * those that are seen are kept with the first thing that is saved, if they are of this query.
+   * Only saving on purpose is enough to write them: comparing with nothing changed writes nothing.
+   */
+  const measured = last !== null && readQuery === query ? shown : drafted;
   /**
    * Saves the draft if it changed and returns its revision. Returns `null` if it could not, and the
-   * screen says why.
+   * screen says why. `onPurpose`: the person asked to save, so the columns that are seen are kept
+   * too.
    */
-  const writeDraft = useCallback(async (): Promise<number | null> => {
-    if (!localDirty) return revision;
-    if (!definitionValid) {
-      setNotice({ kind: "error", key: "definitionInvalid" });
-      return null;
-    }
-    const response = await client.saveDraft(datasetId, {
-      query,
+  const writeDraft = useCallback(
+    async (onPurpose: boolean): Promise<number | null> => {
+      const next = measured === drafted ? definition : { ...definition, columns: [...measured] };
+      if (!localDirty && !(onPurpose && JSON.stringify(next) !== saved.definition)) return revision;
+      if (!definitionValid) {
+        setNotice({ kind: "error", key: "definitionInvalid" });
+        return null;
+      }
+      const response = await client.saveDraft(datasetId, {
+        query,
+        definition: next,
+        expectedRevision: revision,
+      });
+      if (!response.ok) {
+        fail(response);
+        return null;
+      }
+      // What was changed while it was being saved stays.
+      setDefinition((now) => (now === definition ? next : now));
+      setRevision(response.value.revision);
+      setSaved({
+        query: response.value.query,
+        definition: JSON.stringify(response.value.definition),
+      });
+      setDraftMeta({
+        dirty: response.value.dirty,
+        publishedChanged: response.value.publishedChanged,
+      });
+      setStaleDraft(false);
+      return response.value.revision;
+    },
+    [
+      client,
+      datasetId,
       definition,
-      expectedRevision: revision,
-    });
-    if (!response.ok) {
-      fail(response);
-      return null;
-    }
-    setRevision(response.value.revision);
-    setSaved({
-      query: response.value.query,
-      definition: JSON.stringify(response.value.definition),
-    });
-    setDraftMeta({
-      dirty: response.value.dirty,
-      publishedChanged: response.value.publishedChanged,
-    });
-    setStaleDraft(false);
-    return response.value.revision;
-  }, [client, datasetId, definition, definitionValid, fail, localDirty, query, revision]);
+      definitionValid,
+      drafted,
+      fail,
+      localDirty,
+      measured,
+      query,
+      revision,
+      saved.definition,
+    ],
+  );
 
   /**
    * Saves the draft, one at a time. If there is already a save on its way (the shortcut twice, or
    * running while saving), another with the same revision is not sent, which the server would
    * reject as if the draft had changed in another tab: the one on its way is waited for.
    */
-  const saveDraft = useCallback((): Promise<number | null> => {
-    if (savingDraft.current) return savingDraft.current;
-    const task = writeDraft().finally(() => {
-      savingDraft.current = null;
-    });
-    savingDraft.current = task;
-    return task;
-  }, [writeDraft]);
+  const saveDraft = useCallback(
+    (onPurpose = false): Promise<number | null> => {
+      if (savingDraft.current) return savingDraft.current;
+      const task = writeDraft(onPurpose).finally(() => {
+        savingDraft.current = null;
+      });
+      savingDraft.current = task;
+      return task;
+    },
+    [writeDraft],
+  );
 
   /** Runs an action that changes something. While it runs, another action does not start. */
   const guarded = useCallback(async (work: () => Promise<void>) => {
@@ -441,39 +507,29 @@ export function DatasetEditor({
     }
   }, []);
 
-  /** The tab the person chooses. */
-  const chooseTab = (next: EditorTab) => {
-    tabChoices.current += 1;
-    setTab(next);
-  };
-
-  /**
-   * It is called on asking for something that ends in Results. What it returns moves to that tab
-   * only if the person did not choose another while the server was responding.
-   */
-  const resultsUnlessMoved = () => {
-    const chosenBefore = tabChoices.current;
-    return () => {
-      if (tabChoices.current === chosenBefore) setTab("results");
-    };
-  };
-
   const onSaveDraft = () =>
     guarded(async () => {
-      if ((await saveDraft()) !== null) setNotice({ kind: "ok", key: "draftSaved" });
+      if ((await saveDraft(true)) !== null) setNotice({ kind: "ok", key: "draftSaved" });
     });
 
-  const onSaveVersion = (input: { note: string | null; publish: boolean }) =>
+  const { pending: impact, check: checkImpact, close: closeImpact } = usePublishImpact();
+
+  /** `warned`: the person already saw what stops working. */
+  const onSaveVersion = (input: { note: string | null; publish: boolean }, warned = false) =>
     guarded(async () => {
-      const current = await saveDraft();
+      const current = await saveDraft(true);
       if (current === null) return;
+      if (input.publish && !warned) {
+        const again = () => void onSaveVersion(input, true);
+        if (!(await checkImpact(client.impact(datasetId), again))) return;
+      }
       const response = await client.saveVersion(datasetId, {
         note: input.note,
         publish: input.publish,
         expectedRevision: current,
       });
       if (!response.ok) return fail(response);
-      setSavingVersion(false);
+      setPublishing(false);
       await refresh();
       setNotice(
         response.value.created
@@ -490,8 +546,12 @@ export function DatasetEditor({
       );
     });
 
-  const onPublish = (version: VersionSummaryDto) =>
+  const onPublish = (version: VersionSummaryDto, warned = false) =>
     guarded(async () => {
+      if (!warned) {
+        const again = () => void onPublish(version, true);
+        if (!(await checkImpact(client.impact(datasetId, version.id), again))) return;
+      }
       const response = await client.publish(datasetId, version.id);
       if (!response.ok) return fail(response);
       await refresh();
@@ -500,7 +560,6 @@ export function DatasetEditor({
 
   const restore = (version: VersionSummaryDto, force: boolean) =>
     guarded(async () => {
-      const showResults = resultsUnlessMoved();
       setPendingRestore(null);
       const response = await client.restore(datasetId, version.id, force);
       if (!response.ok) return fail(response);
@@ -516,7 +575,6 @@ export function DatasetEditor({
         publishedChanged: response.value.publishedChanged,
       });
       setStaleDraft(false);
-      showResults();
       setNotice({ kind: "ok", key: "restored", values: { number: version.number } });
     });
 
@@ -553,20 +611,80 @@ export function DatasetEditor({
   const schemaChangeKey = dataset.schemaChange
     ? `${dataset.schemaChange.versionNumber}:${dataset.schemaChange.detectedAt}`
     : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the notice changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: publishing or a change of the source renews it
   useEffect(() => {
-    if (schemaChangeKey === null) {
-      setAffected([]);
-      return;
-    }
     let live = true;
     void client.usages(datasetId).then((response) => {
-      if (live && response.ok) setAffected(response.value);
+      if (live && response.ok) setUsages(response.value);
     });
     return () => {
       live = false;
     };
-  }, [schemaChangeKey]);
+  }, [client, datasetId, chainVersion, schemaChangeKey]);
+
+  // Who sees each column is only asked for when a column is looked at.
+  const wantsAccess = canManageAccess && selected !== null && accessDraft.sheet === null;
+  useEffect(() => {
+    if (!wantsAccess) return;
+    let live = true;
+    void accessClient.sheet(datasetId).then((response) => {
+      if (!live || !response.ok) return;
+      setAccessDraft((before) =>
+        before.sheet === null ? { ...before, sheet: response.value } : before,
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [wantsAccess, accessClient, datasetId]);
+
+  /** The rows that arrived, and when they left the source. */
+  const showRows = (result: RunResponseDto, from: string | null, asked: RowsAsked) => {
+    setLast(result);
+    setReadWith(asked);
+    setReadQuery(from);
+    setUnread(null);
+    setReadAt(
+      result.saved
+        ? new Date(result.saved.readAt)
+        : new Date(Date.now() - (result.ageSeconds ?? 0) * 1000),
+    );
+  };
+
+  /**
+   * The rows the table opens with (ADR 0359). Nobody asked to read them, so they come from what is
+   * kept or from a source where looking does not cost, and nothing of the draft is written. What
+   * readers see is enough while the draft says the same.
+   */
+  const openRows = async (signal: AbortSignal) => {
+    const { draft, versions: known, dataset: own } = initial;
+    const same = !draft.dirty && own.published !== null && known[0]?.id === own.published.id;
+    if (unwritten || (derived && draft.definition.references.length === 0)) {
+      return setUnread("empty");
+    }
+    const { params, missing } = buildRunParams(draft.definition.parameters, {});
+    if (missing.length > 0) return setUnread("values");
+    setOpening(true);
+    const asked: RowsAsked = { datasetId, source: same ? "published" : "draft", params };
+    const response = await client.run({ ...asked, unasked: true, skipDateReview: true }, signal);
+    if (signal.aborted) return;
+    setOpening(false);
+    if (response.ok) return showRows(response.value, draft.query, asked);
+    if (response.confirm) return setPending({ mode: "direct", ask: response.confirm, again: true });
+    if (response.reason === "nothing_kept") return setUnread("costs");
+    setUnread(unreadBy(errorKey(response), canManageAccess));
+    if (response.status === 404 || response.status === 501) {
+      return setNotice({ kind: "error", key: "runUnavailable" });
+    }
+    setNotice(failureNotice(errorKey(response), response));
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on opening the table
+  useEffect(() => {
+    const controller = new AbortController();
+    abortOpening.current = controller;
+    void openRows(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   // An estimate is of what is seen when it was asked: if the text, the values, what is run or the
   // connection change, it stops holding and is removed.
@@ -587,9 +705,12 @@ export function DatasetEditor({
   const run = async (
     mode: "direct" | "background" = "direct",
     accepted?: { bytesRead: number | null },
+    again = false,
   ) => {
     if (working.current) return;
-    const showResults = resultsUnlessMoved();
+    // What was asked for goes before what came on its own.
+    abortOpening.current?.abort();
+    setOpening(false);
     setNotice(null);
     setPending(null);
     const parameters =
@@ -615,12 +736,14 @@ export function DatasetEditor({
     setBackground(mode === "background" ? { jobId: null } : null);
     const controller = new AbortController();
     abortRun.current = controller;
+    // Reading again what is already saved changes nothing of the draft, the same as opening it.
+    // Running the query, on the other hand, is how its columns are measured.
+    const measures = !again || localDirty;
     try {
       if (runSource === "draft" && (await saveDraft()) === null) return;
+      const asked: RowsAsked = { datasetId, source: runSource, params: built.params };
       const request = {
-        datasetId,
-        source: runSource,
-        params: built.params,
+        ...asked,
         ...(accepted === undefined ? {} : { confirmRead: accepted }),
       };
       const response =
@@ -635,37 +758,52 @@ export function DatasetEditor({
             );
       if (!response.ok) {
         // The engine asks to confirm the read: nothing ran. What it said is shown and it waits.
-        if (response.confirm) return setPending({ mode, ask: response.confirm });
+        if (response.confirm) return setPending({ mode, ask: response.confirm, again });
+        const rewritten = takeRewritten();
         // Without the query engine (yet) the route does not exist: it is said apart, not as an
         // error.
+        setUnread(unreadBy(errorKey(response), canManageAccess));
         const unavailable = response.status === 404 || response.status === 501;
         const key: ErrorKey = unavailable ? "unavailable" : errorKey(response);
-        setNotice(
-          unavailable ? { kind: "error", key: "runUnavailable" } : failureNotice(key, response),
-        );
+        setNotice({
+          ...(unavailable
+            ? { kind: "error", key: "runUnavailable" }
+            : failureNotice(key, response)),
+          ...rewritten,
+        });
         return;
       }
       const result = response.value;
-      setLast(result);
-      // Before waiting for anything else: whoever chooses another tab meanwhile stays on it.
-      showResults();
+      // Those of the published version say nothing of the query that is being written.
+      showRows(result, runSource === "draft" ? query : null, asked);
+      const rewritten = takeRewritten();
+      if (rewritten !== null) {
+        const rows = result.rows.length;
+        setNotice({
+          kind: "ok",
+          ...(result.truncated
+            ? { key: "onlyThoseKept" }
+            : { key: "rowsKept", values: { rows, written: format.number(rows) } }),
+          ...rewritten,
+        });
+      }
       // The result columns become those of the dataset (they are saved with the draft) and keep
       // their settings. If they do not fit (more columns than the cap), the definition stays the
       // same.
-      const measured =
+      const read =
         runSource === "draft" ? measuredColumns(result.columns, definition.columns) : null;
-      if (measured) {
-        setRenamedColumns(measured.adjusted);
+      if (read) {
+        setRenamedColumns(read.adjusted);
         if (offerReview && reviewDates) {
           const suggestions =
             result.dateSuggestions ??
-            measured.columns
+            read.columns
               .filter((c) => c.type === "date" || c.type === "datetime")
               .map((c) => ({ column: c.name, result: "unavailable" as const }));
           setReview({ query, suggestions });
         }
-        if (JSON.stringify(measured.columns) !== JSON.stringify(definition.columns)) {
-          setDefinition((d) => ({ ...d, columns: measured.columns }));
+        if (measures && JSON.stringify(read.columns) !== JSON.stringify(definition.columns)) {
+          setDefinition((d) => ({ ...d, columns: read.columns }));
         }
       }
       // Running the published one may mark (or unmark) the schema change on the server.
@@ -678,6 +816,69 @@ export function DatasetEditor({
       setBackground(null);
       setCancelling(false);
     }
+  };
+
+  /** What the app wrote, if it is what was just read: it is said once, with its way back. */
+  const takeRewritten = (): { readonly rewritten: Rewritten } | null => {
+    const own = rewriting.current;
+    rewriting.current = null;
+    return own === null || own.after !== query ? null : { rewritten: own };
+  };
+  // The query is written first, and read with it already in place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each turn is a query to read
+  useEffect(() => {
+    if (turn > 0) void run();
+  }, [turn]);
+
+  // ── Only some of the rows ────────────────────────────────────────────────────────────
+  // They are of the query that was read: with another one written, the whole table is another one.
+  const isRead = readWith !== null && (readWith.source === "published" || readQuery === query);
+  const looking = useLooks(
+    last,
+    last?.findable === true && isRead
+      ? (looks, confirmRead, signal) =>
+          client.run(
+            {
+              ...readWith,
+              looks,
+              skipDateReview: true,
+              ...(confirmRead === undefined ? {} : { confirmRead }),
+            },
+            signal,
+          )
+      : null,
+  );
+  const looks: Looks = {
+    ...looking,
+    choose: (at, next) => {
+      setSelected(null);
+      looking.choose(at, next);
+    },
+  };
+  /** Writes in the query that only those rows are brought, and reads it. */
+  const keepLooked = async () => {
+    let written: Rewritten | null = null;
+    await guarded(async () => {
+      const answer = await client.keepLooked(datasetId, {
+        query,
+        looks: looking.chosen.map((one) => one.of),
+      });
+      if (!answer.ok) return fail(answer);
+      if (answer.value.query === null) return setNotice({ kind: "error", key: "cannotKeep" });
+      written = { before: query, after: answer.value.query };
+    });
+    if (written !== null) write(written);
+  };
+  const write = (next: Rewritten) => {
+    rewriting.current = next;
+    setRunSource("draft");
+    setQuery(next.after);
+    setTurn((before) => before + 1);
+  };
+  const leaveAsItWas = ({ before }: Rewritten) => {
+    setRunSource("draft");
+    setQuery(before);
+    setTurn((now) => now + 1);
   };
 
   /**
@@ -738,80 +939,122 @@ export function DatasetEditor({
     return n.run?.help ? helpText(n.run.help, locale) : t(`errors.${n.error}`);
   };
 
-  const status = dataset.published
-    ? t("header.published", { number: dataset.published.number })
-    : t("header.unpublished");
+  const readsText = usePolicySummary();
+  const now = useMinute();
+  const reading = useTableReading(client, datasetId, derived, savedChanges);
+  const reads =
+    reading === null
+      ? null
+      : reading.saved
+        ? table("fromCopy")
+        : reading.policy === null
+          ? table("live")
+          : readsText(reading.policy);
+  const { connectionName, connectorId } = dataset;
+  const source = useMemo<EditorSource | null>(
+    () =>
+      connectionName === null || connectorId === null
+        ? null
+        : (datasets.find((one) => one.id === datasetId)?.source ?? {
+            name: connectionName,
+            connector: connectorId,
+            family: null,
+          }),
+    [datasets, datasetId, connectionName, connectorId],
+  );
+  const tables = useMemo(
+    () => withOpenTable(datasets, { id: datasetId, name: dataset.name, columns: shown, source }),
+    [datasets, datasetId, dataset.name, shown, source],
+  );
+  const column = shown.find((one) => one.name === selected) ?? null;
+  // A chosen column is what the line talks about; what is looked at goes on being so.
+  const isLooking = column === null && looks.chosen.length > 0;
+  const choose = (name: string) => setSelected((before) => (before === name ? null : name));
+  const changeColumn = (next: DatasetColumn) =>
+    setDefinition((before) => ({
+      ...before,
+      columns: changedColumns(before.columns, shown, next),
+    }));
+  const accessOf = (name: string): ColumnAccess | null => {
+    if (accessDraft.sheet === null) return null;
+    const stored = accessDraft.sheet.columns.find((one) => one.column === name)?.class;
+    return accessDraft.choices.get(name) ?? stored ?? "normal";
+  };
+  const stopping = cancelling || (background !== null && background.jobId === null);
+  const stopReading = () => {
+    if (!opening) return cancelRun();
+    abortOpening.current?.abort();
+    setOpening(false);
+    setUnread("stopped");
+  };
+  const openPanel = (next: TablePanel | null) => {
+    setListed(false);
+    setPanel(next);
+  };
+  // What is seen may bring columns the version does not know: that is worth publishing, although
+  // nobody changed anything here.
+  const unknownColumns =
+    measured !== drafted && JSON.stringify(measured) !== JSON.stringify(drafted);
+  const publishable =
+    localDirty ||
+    draftMeta.dirty ||
+    unknownColumns ||
+    dataset.published === null ||
+    versions[0]?.id !== publishedId;
+  const unsavedPanel = PANELS.find((one) => unsavedPanels[one]) ?? null;
+  const usesValues = runParameters.length > 0;
 
-  return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        back={{ href: workspaceHref(slug, "/datasets"), label: t("header.back") }}
-        title={dataset.name}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-0.5 min-w-0 break-words">
-              {dataset.connectionName ?? t("header.savedSources")}
-            </span>
-            <StatusChip tone={dataset.published ? "success" : "neutral"}>{status}</StatusChip>
-            <span data-testid="draft-state">
-              <StatusChip
-                tone={localDirty ? "warning" : "neutral"}
-                reserve={[t("header.unsaved"), t("header.draftAhead"), t("header.saved")]}
-              >
-                {localDirty
-                  ? t("header.unsaved")
-                  : draftMeta.dirty
-                    ? t("header.draftAhead")
-                    : t("header.saved")}
-              </StatusChip>
-            </span>
-            {/* Apart from the draft: the column classes are saved in their tab. */}
-            {accessUnsaved > 0 ? (
-              <StatusChip tone="warning">{t("header.accessUnsaved")}</StatusChip>
-            ) : null}
-          </span>
-        }
-        actions={
-          <>
-            <button
-              type="button"
-              disabled={busy || running || !localDirty}
-              onClick={() => void onSaveDraft()}
-              className={`${buttonSecondary} gap-2`}
-            >
-              <Save aria-hidden className="size-4" />
-              {t("actions.saveDraft")}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setSavingVersion((v) => !v)}
-              aria-expanded={savingVersion}
-              className={buttonPrimary}
-            >
-              {t("actions.saveVersion")}
-            </button>
-          </>
-        }
-      />
+  /** The dates nobody said yet what each row of them stands for. */
+  const suggested =
+    review?.query === query && runSource === "draft" && !versions.length
+      ? review.suggestions.filter((suggestion, index) => {
+          const own = drafted.find((one) => one.name === suggestion.column);
+          if (own?.dateUnit || (own && own.type !== "date" && own.type !== "datetime"))
+            return false;
+          return (
+            suggestion.result !== "ambiguous" ||
+            review.suggestions.findIndex((one) => one.column === suggestion.column) === index
+          );
+        })
+      : [];
 
+  const notices = (
+    <>
       {notice ? (
         <div
           role={notice.kind === "error" ? "alert" : "status"}
-          className={`flex flex-wrap items-center gap-3 rounded-theme border px-3 py-2 text-body ${notice.kind === "error" ? "border-danger text-danger" : ""}`}
+          className={`flex items-start gap-3 rounded-theme border px-3 py-2 text-body ${notice.kind === "error" ? "border-danger text-danger" : ""}`}
         >
-          <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-h-8 min-w-0 flex-1 flex-col justify-center gap-1">
             <span>{noticeText(notice)}</span>
             {"run" in notice && notice.run ? <RunFailureList run={notice.run} /> : null}
           </div>
+          {notice.rewritten !== undefined && notice.rewritten.after === query ? (
+            <button
+              type="button"
+              disabled={running || busy}
+              onClick={() => notice.rewritten && leaveAsItWas(notice.rewritten)}
+              className={`${buttonSecondary} h-8 px-3`}
+            >
+              {table("looking.undo")}
+            </button>
+          ) : null}
           {staleDraft ? (
             <button type="button" onClick={reload} className={`${buttonSecondary} h-8 px-3`}>
               {t("actions.reload")}
             </button>
           ) : null}
+          <button
+            type="button"
+            aria-label={table("dismiss")}
+            title={table("dismiss")}
+            className={iconButtonClass("ghost", "small")}
+            onClick={() => setNotice(null)}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
         </div>
       ) : null}
-
       {pendingRestore ? (
         <div
           role="alertdialog"
@@ -838,338 +1081,502 @@ export function DatasetEditor({
           </div>
         </div>
       ) : null}
-
-      {savingVersion ? (
-        <SaveVersionForm
-          busy={busy}
-          publishedChanged={draftMeta.publishedChanged}
-          onSave={(input) => void onSaveVersion(input)}
-          onCancel={() => setSavingVersion(false)}
-        />
-      ) : null}
-
-      <div data-enter="panel">
-        <SqlEditor
-          value={query}
-          onChange={setQuery}
-          onSave={() => void onSaveDraft()}
-          sources={sources}
-          catalog={catalog}
-          label={t("editor.label")}
-          placeholder={t("editor.placeholder")}
-          keyboardHint={t("editor.keyboardHint")}
-        />
-      </div>
-
+      <LooksProblem looks={looks} />
       {dataset.schemaChange ? (
-        <SchemaChangeNotice change={dataset.schemaChange} affected={affected} />
+        <SchemaChangeNotice change={dataset.schemaChange} affected={usages ?? []} />
       ) : null}
+      {pending ? (
+        <ReadConfirmNotice
+          ask={pending.ask}
+          onCancel={() => {
+            setPending(null);
+            if (last === null) setUnread("costs");
+            // Without reading it, the table goes on being the one that is seen.
+            const own = rewriting.current;
+            rewriting.current = null;
+            if (own !== null && own.after === query) setQuery(own.before);
+          }}
+          onConfirm={() =>
+            void run(pending.mode, { bytesRead: pending.ask.estimatedBytesRead }, pending.again)
+          }
+        />
+      ) : null}
+      {estimate ? <EstimateNotice state={estimate} onClose={() => setEstimate(null)} /> : null}
+      {suggested.map((suggestion) => (
+        <DateReview
+          key={suggestion.column}
+          suggestion={suggestion}
+          onChoose={(value) => {
+            if (value) {
+              setNotice({ kind: "ok", key: "dateConfirmed" });
+              setDefinition((d) => ({
+                ...d,
+                columns: d.columns.map((c) =>
+                  c.name === suggestion.column ? withDateUnit(c, value) : c,
+                ),
+              }));
+            }
+            setReview((before) =>
+              before === null
+                ? null
+                : {
+                    ...before,
+                    suggestions: before.suggestions.filter((one) => one !== suggestion),
+                  },
+            );
+          }}
+        />
+      ))}
+      <StaleNotice last={last} />
+      {renamedColumns > 0 ? (
+        <p role="status" className="text-support text-muted-foreground">
+          {t("columns.renamed", { count: renamedColumns })}
+        </p>
+      ) : null}
+    </>
+  );
 
-      <section
-        data-enter="panel"
-        aria-label={t("run.title")}
-        className="flex flex-col gap-3 rounded-theme-large border bg-card p-4 text-card-foreground"
-      >
-        {offerReview ? (
-          <label className="flex items-center gap-2 text-body">
-            <input
-              type="checkbox"
-              checked={reviewDates}
-              disabled={running}
-              onChange={(e) => setReviewDates(e.target.checked)}
-            />
-            {t("dateUnit.check")}
-          </label>
-        ) : null}
-        <RunParameters parameters={runParameters} inputs={inputs} onChange={setInputs} />
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="run-source"
-              className="text-caption font-emphasis text-muted-foreground"
-            >
-              {t("run.source")}
-            </label>
-            <select
-              id="run-source"
-              value={runSource}
-              onChange={(e) => setRunSource(e.target.value === "published" ? "published" : "draft")}
-              className={`${inputClass} w-56`}
-            >
-              <option value="draft">{t("run.sources.draft")}</option>
-              <option value="published" disabled={dataset.published === null}>
-                {t("run.sources.published")}
-              </option>
-            </select>
-          </div>
-          <button
-            type="button"
-            disabled={running || busy}
-            onClick={() => void run()}
-            className={`${buttonPrimary} gap-2`}
+  return (
+    <>
+      <PublishImpactDialog slug={slug} pending={impact} onClose={closeImpact} />
+      <Workbench
+        flush
+        bar={
+          <WorkbenchBar
+            back={workspaceHref(slug, "/data")}
+            backLabel={t("header.back")}
+            title={
+              <h1 className="flex min-w-0 text-body-large font-strong">
+                <button
+                  type="button"
+                  title={table("rename")}
+                  className="min-w-0 truncate rounded-theme px-1 hover:bg-accent hover:text-accent-foreground"
+                  onClick={() => setPanel("about")}
+                >
+                  {dataset.name}
+                </button>
+              </h1>
+            }
+            state={
+              <>
+                {last === null ? null : (
+                  <>
+                    <span className="numeric">
+                      {table(last.truncated ? "firstRows" : "rowCount", {
+                        rows: last.rows.length,
+                        written: format.number(last.rows.length),
+                      })}
+                    </span>
+                    <span aria-hidden>·</span>
+                  </>
+                )}
+                <span data-testid="draft-state">
+                  {localDirty ? (
+                    <UnsavedMark>{t("header.unsaved")}</UnsavedMark>
+                  ) : unsavedPanel !== null ? (
+                    <button type="button" onClick={() => setPanel(unsavedPanel)}>
+                      <UnsavedMark>
+                        {table("unsavedPanel", { name: table(`panels.${unsavedPanel}`) })}
+                      </UnsavedMark>
+                    </button>
+                  ) : draftMeta.dirty ? (
+                    t("header.draftAhead")
+                  ) : (
+                    t("header.saved")
+                  )}
+                </span>
+                <span aria-hidden className="max-sm:hidden">
+                  ·
+                </span>
+                <span className="max-sm:sr-only">
+                  {dataset.published
+                    ? t("header.published", { number: dataset.published.number })
+                    : t("header.unpublished")}
+                </span>
+              </>
+            }
+            tools={
+              <button
+                type="button"
+                aria-label={table("history")}
+                title={table("history")}
+                aria-pressed={panel === "history"}
+                className={iconButtonClass("ghost")}
+                onClick={() => setPanel(panel === "history" ? null : "history")}
+              >
+                <History aria-hidden className="size-4" />
+              </button>
+            }
+            views={
+              <Segmented
+                label={table("view")}
+                options={[
+                  { value: "rows", label: table("rows") },
+                  { value: "sql", label: table("sql") },
+                ]}
+                value={view}
+                onChange={setView}
+              />
+            }
           >
-            <Play aria-hidden className="size-4" />
-            {running && !background ? t("run.running") : t("run.button")}
-          </button>
-          {derived ? null : (
-            <>
+            <button
+              type="button"
+              disabled={busy || running || !localDirty}
+              onClick={() => void onSaveDraft()}
+              className={buttonSecondary}
+            >
+              {t("actions.saveDraft")}
+            </button>
+            <Popover
+              label={t("saveVersion.title")}
+              align="end"
+              open={publishing}
+              onOpenChange={setPublishing}
+              trigger={
+                <button type="button" disabled={busy || !publishable} className={buttonPrimary}>
+                  {t("actions.publish")}
+                </button>
+              }
+            >
+              <SaveVersionForm
+                busy={busy}
+                publishedChanged={draftMeta.publishedChanged}
+                onSave={(input) => void onSaveVersion(input)}
+              />
+            </Popover>
+          </WorkbenchBar>
+        }
+        list={
+          <TableData
+            slug={slug}
+            datasetId={datasetId}
+            datasets={tables}
+            models={models}
+            selected={selected}
+            onSelect={choose}
+            onClose={() => setListed(false)}
+          />
+        }
+        listed={listed}
+        onList={() => {
+          setPanel(null);
+          setListed(true);
+        }}
+        listName={data("label")}
+        covered={panel !== null}
+        strip={
+          <Strip
+            whole={isLooking}
+            label={
+              isLooking
+                ? table("looking.looking")
+                : column === null
+                  ? table("aboutTable")
+                  : table("aboutColumn", { name: column.label ?? column.name })
+            }
+          >
+            {isLooking ? (
+              <LooksLine
+                looks={looks}
+                shown={shown}
+                environment={environment}
+                keeping={busy || running}
+                onKeep={
+                  isRead && readQuery === query && looks.named ? () => void keepLooked() : null
+                }
+              />
+            ) : column === null ? (
+              <TableSentence
+                slug={slug}
+                source={source}
+                reads={reads}
+                values={definition.parameters.length}
+                undeclared={undeclared.length}
+                usages={usages}
+                readAt={
+                  readAt === null
+                    ? null
+                    : format.relative(readAt, new Date(Math.max(now.getTime(), readAt.getTime())))
+                }
+                running={running || opening}
+                cancelling={stopping}
+                open={panel}
+                onOpen={openPanel}
+                onRead={() => void run("direct", undefined, true)}
+                onCancel={stopReading}
+              />
+            ) : (
+              <ColumnSentence
+                column={column}
+                repeated={shown.filter((one) => one.name === column.name).length > 1}
+                example={exampleOf(last, shown, column, environment)}
+                access={canManageAccess ? accessOf(column.name) : null}
+                running={running || opening}
+                cancelling={stopping}
+                onCancel={stopReading}
+                onAccess={() => openPanel("access")}
+                onChange={changeColumn}
+                onDone={() => setSelected(null)}
+              />
+            )}
+          </Strip>
+        }
+        side={
+          panel === null ? null : (
+            <SidePanel wide title={table(`panels.${panel}`)} onClose={() => setPanel(null)}>
+              {panel === "history" ? (
+                <HistoryPanel
+                  client={client}
+                  datasetId={datasetId}
+                  versions={versions}
+                  publishedId={publishedId}
+                  saveDraftFirst={async () => (await saveDraft()) !== null}
+                  onPublish={(version) => void onPublish(version)}
+                  onRestore={onRestore}
+                  busy={busy}
+                  readOnly={false}
+                  currentUserId={currentUserId}
+                  refresh={historyRefresh}
+                />
+              ) : (
+                <div className="flex flex-col gap-6 p-4 [&>*+*]:border-t [&>*+*]:pt-6">
+                  {panel === "about" ? (
+                    <>
+                      {derived ? (
+                        chain === null ? (
+                          <p role="status" className="text-muted-foreground">
+                            {t("chain.loading")}
+                          </p>
+                        ) : (
+                          <SourcesPanel
+                            chain={chain}
+                            datasetId={datasetId}
+                            references={definition.references}
+                            problems={problems}
+                            onChange={(references) => setDefinition((d) => ({ ...d, references }))}
+                          />
+                        )
+                      ) : null}
+                      <DetailsForm
+                        key={dataset.updatedAt}
+                        dataset={dataset}
+                        connections={connections}
+                        busy={busy}
+                        onSave={onSaveDetails}
+                        draft={detailsDraft}
+                      />
+                    </>
+                  ) : null}
+                  {panel === "values" ? (
+                    <ParametersPanel
+                      parameters={definition.parameters}
+                      columns={definition.columns}
+                      onChange={(parameters) => setDefinition((d) => ({ ...d, parameters }))}
+                      undeclared={undeclared}
+                      problems={problems}
+                    />
+                  ) : null}
+                  {panel === "access" ? (
+                    <AccessPanel
+                      slug={slug}
+                      client={accessClient}
+                      datasetId={datasetId}
+                      publishedId={publishedId}
+                      draftColumns={definition.columns}
+                      draft={accessDraft}
+                      onDraft={setAccessDraft}
+                      chosen={selected}
+                    />
+                  ) : null}
+                  {panel === "reading" ? (
+                    <>
+                      <SavedDatasetPanel
+                        client={client}
+                        datasetId={datasetId}
+                        chain={chain}
+                        derived={derived}
+                        onSettingsSaved={() => setSavedChanges((count) => count + 1)}
+                        draft={savedCopyDraft}
+                      />
+                      {derived ? null : (
+                        <CachePolicyForm
+                          client={client}
+                          datasetId={datasetId}
+                          policyDraft={policyDraft}
+                          staleDraft={staleCacheDraft}
+                          onSaved={() => setSavedChanges((count) => count + 1)}
+                        />
+                      )}
+                      {chain === null ? (
+                        <p role="status" className="text-muted-foreground">
+                          {t("chain.loading")}
+                        </p>
+                      ) : (
+                        <SummaryPanel
+                          chain={chain}
+                          datasetId={datasetId}
+                          columns={definition.columns}
+                          summary={definition.summaryOf}
+                          problems={problems.filter((p) => p.path.startsWith("summaryOf"))}
+                          defaults={cutDefaults}
+                          onChange={(summaryOf) => setDefinition((d) => ({ ...d, summaryOf }))}
+                        />
+                      )}
+                      <section aria-label={table("lastReading")} className="flex flex-col gap-2">
+                        <h3 className="text-body font-strong">{table("lastReading")}</h3>
+                        <CacheInfo last={last} />
+                      </section>
+                    </>
+                  ) : null}
+                </div>
+              )}
+            </SidePanel>
+          )
+        }
+      >
+        <div className="flex min-w-0 flex-col lg:h-full">
+          <div className="flex shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 empty:hidden lg:max-h-2/5">
+            {notices}
+          </div>
+          {/* It stays mounted: the cursor and what can be undone in it are kept. */}
+          <div hidden={view !== "sql"} className="shrink-0 border-b">
+            <SqlEditor
+              value={query}
+              onChange={setQuery}
+              onSave={() => void onSaveDraft()}
+              onRun={() => void run()}
+              sources={sources}
+              catalog={catalog}
+              label={t("editor.label")}
+              placeholder={t("editor.placeholder")}
+              keyboardHint={t("editor.keyboardHint")}
+            />
+            <section
+              aria-label={t("run.title")}
+              className="flex flex-wrap items-center gap-2 border-t px-3 py-2"
+            >
               <button
                 type="button"
                 disabled={running || busy}
-                onClick={() => void run("background")}
-                className={buttonSecondary}
+                onClick={() => void run()}
+                className={`${buttonPrimary} gap-2`}
               >
-                {background ? t("run.backgroundRunning") : t("run.background")}
+                <Play aria-hidden className="size-4" />
+                {running && !background ? t("run.running") : t("run.button")}
               </button>
-              <button
-                type="button"
-                disabled={running || busy || estimate?.kind === "loading"}
-                onClick={() => void estimateCost()}
-                className={buttonSecondary}
-              >
-                {estimate?.kind === "loading" ? t("estimate.estimating") : t("estimate.button")}
-              </button>
-            </>
-          )}
-          {running ? (
-            <button
-              type="button"
-              disabled={cancelling || (background !== null && background.jobId === null)}
-              onClick={cancelRun}
-              className={`${buttonSecondary} gap-2`}
-            >
-              <Square aria-hidden className="size-4" />
-              {cancelling ? t("run.cancelling") : t("run.cancel")}
-            </button>
-          ) : null}
-        </div>
-        {pending ? (
-          <ReadConfirmNotice
-            ask={pending.ask}
-            onCancel={() => setPending(null)}
-            onConfirm={() => void run(pending.mode, { bytesRead: pending.ask.estimatedBytesRead })}
-          />
-        ) : null}
-        {estimate ? <EstimateNotice state={estimate} onClose={() => setEstimate(null)} /> : null}
-      </section>
-
-      <div className="flex flex-col gap-4">
-        <div ref={tabScroller} className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-          <div
-            role="tablist"
-            aria-label={t("tabs.label")}
-            className="flex min-w-max gap-1 border-b"
-          >
-            {tabs.map((id) => {
-              const selected = tab === id;
-              return (
-                <button
-                  key={id}
-                  id={`tab-${id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-controls={selected ? `panel-${id}` : undefined}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => chooseTab(id)}
-                  onKeyDown={(event) => {
-                    const step =
-                      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                    if (step === 0) return;
-                    // Without this the arrow, besides changing tab, scrolls the bar and leaves cut
-                    // off the tab that receives focus.
-                    event.preventDefault();
-                    const next = tabs[(tabs.indexOf(id) + step + tabs.length) % tabs.length];
-                    if (next) {
-                      chooseTab(next);
-                      document.getElementById(`tab-${next}`)?.focus();
-                    }
-                  }}
-                  className={tabItemClass(selected)}
+              <div className="w-44">
+                <select
+                  aria-label={t("run.source")}
+                  value={runSource}
+                  onChange={(e) =>
+                    setRunSource(e.target.value === "published" ? "published" : "draft")
+                  }
+                  className={inputClass}
                 >
-                  {id === ACCESS_TAB ? t("access.tab") : t(`tabs.${id}`)}
-                  {unsavedTabs[id] ? (
-                    // It is seen from any tab: what was chosen is still there and still has to be
-                    // saved.
-                    <span className="ml-2">
-                      <StatusChip tone="warning">{t("access.flags.unsaved")}</StatusChip>
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-          {tab === "results" ? (
-            last ? (
-              <>
-                {review?.query === query && runSource === "draft" && !versions.length ? (
-                  <div className="mb-3 flex flex-col gap-2">
-                    {review.suggestions.map((suggestion, index) => {
-                      const column = definition.columns.find((c) => c.name === suggestion.column);
-                      if (
-                        column?.dateUnit ||
-                        (column && column.type !== "date" && column.type !== "datetime")
-                      )
-                        return null;
-                      if (
-                        suggestion.result === "ambiguous" &&
-                        review.suggestions.findIndex((s) => s.column === suggestion.column) !==
-                          index
-                      )
-                        return null;
-                      return (
-                        <DateReview
-                          key={suggestion.column}
-                          suggestion={suggestion}
-                          onChoose={(value) => {
-                            if (value) {
-                              setNotice({ kind: "ok", key: "dateConfirmed" });
-                              setDefinition((d) => ({
-                                ...d,
-                                columns: d.columns.map((c) =>
-                                  c.name === suggestion.column ? withDateUnit(c, value) : c,
-                                ),
-                              }));
-                            }
-                            setReview({
-                              ...review,
-                              suggestions: review.suggestions.filter((s) => s !== suggestion),
-                            });
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : null}
-                <StaleNotice last={last} />
-                <ResultsGrid columns={last.columns} rows={last.rows} truncated={last.truncated} />
-              </>
-            ) : (
-              <p className="text-body text-muted-foreground">{t("grid.none")}</p>
-            )
-          ) : null}
-          {tab === "sources" ? (
-            chain === null ? (
-              <p role="status" className="text-body text-muted-foreground">
-                {t("chain.loading")}
-              </p>
-            ) : (
-              <SourcesPanel
-                chain={chain}
-                datasetId={datasetId}
-                references={definition.references}
-                problems={problems}
-                onChange={(references) => setDefinition((d) => ({ ...d, references }))}
-              />
-            )
-          ) : null}
-          {tab === "summary" ? (
-            chain === null ? (
-              <p role="status" className="text-body text-muted-foreground">
-                {t("chain.loading")}
-              </p>
-            ) : (
-              <SummaryPanel
-                chain={chain}
-                datasetId={datasetId}
-                columns={definition.columns}
-                summary={definition.summaryOf}
-                problems={problems.filter((p) => p.path.startsWith("summaryOf"))}
-                defaults={cutDefaults}
-                onChange={(summaryOf) => setDefinition((d) => ({ ...d, summaryOf }))}
-              />
-            )
-          ) : null}
-          {tab === "parameters" ? (
-            <ParametersPanel
-              parameters={definition.parameters}
-              columns={definition.columns}
-              onChange={(parameters) => setDefinition((d) => ({ ...d, parameters }))}
-              undeclared={undeclared}
-              problems={problems}
-            />
-          ) : null}
-          {tab === "columns" ? (
-            <div className="flex flex-col gap-3">
-              {renamedColumns > 0 ? (
-                <p role="status" className="text-body text-muted-foreground">
-                  {t("columns.renamed", { count: renamedColumns })}
+                  <option value="draft">{t("run.sources.draft")}</option>
+                  <option value="published" disabled={dataset.published === null}>
+                    {t("run.sources.published")}
+                  </option>
+                </select>
+              </div>
+              {derived ? null : (
+                <>
+                  <button
+                    type="button"
+                    disabled={running || busy}
+                    onClick={() => void run("background")}
+                    className={buttonGhost}
+                  >
+                    {background ? t("run.backgroundRunning") : t("run.background")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={running || busy || estimate?.kind === "loading"}
+                    onClick={() => void estimateCost()}
+                    className={buttonGhost}
+                  >
+                    {estimate?.kind === "loading" ? t("estimate.estimating") : t("estimate.button")}
+                  </button>
+                </>
+              )}
+              {offerReview ? (
+                <label className="flex items-center gap-2 text-support">
+                  <input
+                    type="checkbox"
+                    checked={reviewDates}
+                    disabled={running}
+                    onChange={(e) => setReviewDates(e.target.checked)}
+                  />
+                  {t("dateUnit.check")}
+                </label>
+              ) : null}
+              {last !== null && readQuery !== null && readQuery !== query && !running ? (
+                <p role="status" className="ml-auto text-caption text-muted-foreground">
+                  {table("rowsFromBefore")}
                 </p>
               ) : null}
-              <ColumnsPanel
-                columns={definition.columns}
-                onChange={(columns) => setDefinition((d) => ({ ...d, columns }))}
+            </section>
+          </div>
+          {usesValues ? (
+            <form
+              className="flex shrink-0 flex-wrap items-end gap-3 border-b px-3 py-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run();
+              }}
+            >
+              <RunParameters parameters={runParameters} inputs={inputs} onChange={setInputs} />
+              <button type="submit" disabled={running || busy} className={buttonSecondary}>
+                {table("readWith")}
+              </button>
+            </form>
+          ) : null}
+          <div className="relative min-h-0 max-lg:h-[70dvh] lg:flex-1">
+            {last !== null && looks.base !== null ? (
+              <div className={`h-full ${running || looks.seeking ? "opacity-50" : ""}`}>
+                <ResultsGrid
+                  columns={looks.base.columns}
+                  shown={shown}
+                  rows={looks.base.rows}
+                  sample={last.rows}
+                  looks={looks}
+                  environment={environment}
+                  selected={selected}
+                  onSelect={choose}
+                />
+              </div>
+            ) : running || opening ? (
+              <ReadingRows label={table("reading")} />
+            ) : unread === null ? null : (
+              <NoRows
+                text={table(`unread.${unread}`)}
+                {...(unread === "blocked" && panel !== "access"
+                  ? { action: { name: table("whoSees"), act: () => setPanel("access") } }
+                  : unread === "costs" ||
+                      unread === "stopped" ||
+                      unread === "failed" ||
+                      unread === "blocked"
+                    ? {
+                        action: {
+                          name: table("readRows"),
+                          act: () => void run("direct", undefined, true),
+                        },
+                      }
+                    : unread === "empty" && view === "rows"
+                      ? derived
+                        ? { action: { name: table("chooseTables"), act: () => setPanel("about") } }
+                        : { action: { name: table("writeQuery"), act: () => setView("sql") } }
+                      : {})}
               />
-            </div>
-          ) : null}
-          {tab === ACCESS_TAB ? (
-            <AccessPanel
-              slug={slug}
-              client={accessClient}
-              datasetId={datasetId}
-              publishedId={dataset.published?.id ?? null}
-              draftColumns={definition.columns}
-              draft={accessDraft}
-              onDraft={setAccessDraft}
-            />
-          ) : null}
-          {tab === "cache" ? (
-            <div className="flex flex-col gap-8">
-              <CachePolicyForm
-                client={client}
-                datasetId={datasetId}
-                policyDraft={policyDraft}
-                staleDraft={staleCacheDraft}
-              />
-              <CacheInfo last={last} />
-            </div>
-          ) : null}
-          {tab === "saved" ? (
-            <SavedDatasetPanel
-              client={client}
-              datasetId={datasetId}
-              chain={chain}
-              derived={derived}
-              onSettingsSaved={() => setSavedChanges((count) => count + 1)}
-              draft={savedCopyDraft}
-            />
-          ) : null}
-          {tab === "runs" ? (
-            <RunHistory
-              client={client}
-              datasetId={datasetId}
-              currentUserId={currentUserId}
-              refresh={historyRefresh}
-            />
-          ) : null}
-          {tab === "versions" ? (
-            <VersionsPanel
-              client={client}
-              datasetId={datasetId}
-              versions={versions}
-              publishedId={dataset.published?.id ?? null}
-              saveDraftFirst={async () => (await saveDraft()) !== null}
-              onPublish={(v) => void onPublish(v)}
-              onRestore={onRestore}
-              busy={busy}
-              readOnly={false}
-            />
-          ) : null}
-          {tab === "details" ? (
-            <DetailsForm
-              key={`${dataset.updatedAt}`}
-              dataset={dataset}
-              connections={connections}
-              busy={busy}
-              onSave={onSaveDetails}
-              draft={detailsDraft}
-            />
-          ) : null}
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      </Workbench>
+    </>
   );
 }
+
+/** With what some rows were asked for. */
+type RowsAsked = Pick<RunRequest, "datasetId" | "source" | "params">;
+
+const PANELS: readonly TablePanel[] = ["about", "reading", "values", "access", "history"];

@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import { type DataModel, dataModelCurrencySchema, dataModelTimeLevels } from "./data-model";
+import { ownColumnProblems, withOwnColumns } from "./data-model-columns";
 import { usesRunning } from "./data-model-formulas";
 import type { DatasetColumnFormat, DatasetColumnType } from "./datasets";
 import {
@@ -25,7 +26,9 @@ import {
   FILTER_RANGE_OPS,
   FILTER_SCALAR_OPS,
   isStorableText,
+  modelNameSchema,
   nameSchema,
+  questionColumnsSchema,
 } from "./page-document";
 
 export const DATA_MODEL_QUESTION_MAX_MEASURES = 50;
@@ -39,31 +42,38 @@ const MAX_LIMIT = 100_000;
 
 // ── The question ───────────────────────────────────────────────────────────────────────
 
+/** A name of the model or, starting with `_`, that of a column of `columns`. */
+const asked = modelNameSchema;
 const scalar = z.union([z.string().max(1000), z.number(), z.boolean()]);
 const filterSchema = z.discriminatedUnion("op", [
-  z.strictObject({ field: nameSchema, op: z.literal([...FILTER_SCALAR_OPS]), value: scalar }),
+  z.strictObject({ field: asked, op: z.literal([...FILTER_SCALAR_OPS]), value: scalar }),
   z.strictObject({
-    field: nameSchema,
+    field: asked,
     op: z.literal([...FILTER_LIST_OPS]),
     value: z.array(scalar).min(1).max(DATA_MODEL_QUESTION_LIST_MAX),
   }),
   z.strictObject({
-    field: nameSchema,
+    field: asked,
     op: z.literal([...FILTER_RANGE_OPS]),
     value: z.array(scalar).min(2).max(2),
   }),
-  z.strictObject({ field: nameSchema, op: z.literal([...FILTER_NULL_OPS]) }),
+  z.strictObject({ field: asked, op: z.literal([...FILTER_NULL_OPS]) }),
 ]);
 
 export const dataModelQuestionSchema = z.strictObject({
   /** The model's id. Its published version answers. */
   model: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
-  measures: z.array(nameSchema).min(1).max(DATA_MODEL_QUESTION_MAX_MEASURES),
+  /**
+   * What the model does not declare: a column with how it is used (ADR 0368), or a measure of the
+   * page (ADR 0390). They are measures and cuts of this question only.
+   */
+  columns: questionColumnsSchema.default({}),
+  measures: z.array(asked).min(1).max(DATA_MODEL_QUESTION_MAX_MEASURES),
   /**
    * What it is cut by. `level` goes on a date: mandatory on the common one, optional on another.
    */
   by: z
-    .array(z.strictObject({ dimension: nameSchema, level: nameSchema.optional() }))
+    .array(z.strictObject({ dimension: asked, level: nameSchema.optional() }))
     .max(DATA_MODEL_QUESTION_MAX_BY)
     .default([]),
   /** All of them have to hold. They filter the rows of each table before computing. */
@@ -75,7 +85,7 @@ export const dataModelQuestionSchema = z.strictObject({
   /** Against which period it is compared: the same as in a widget, including a workspace rule. */
   compare: comparisonSchema.nullable().default(null),
   sort: z
-    .array(z.strictObject({ field: nameSchema, direction: z.enum(["asc", "desc"]) }))
+    .array(z.strictObject({ field: asked, direction: z.enum(["asc", "desc"]) }))
     .max(MAX_SORT)
     .default([]),
   /** The first N; with `rest`, the others are computed together in one row. */
@@ -107,6 +117,14 @@ export const DATA_MODEL_QUESTION_REASONS = [
   "conflicting_relations",
   /** A comparison in a model without `time`: there is no date to move. */
   "time_required",
+  /**
+   * A column of a snapshot table that does not say how it is put together over time, or one of
+   * movements that does.
+   */
+  "over_time_required",
+  "over_time_not_allowed",
+  /** The formula of a measure of the page names something that is not there, or cannot be computed. */
+  "broken_formula",
   /** A text with U+0000 or a lone surrogate: no database stores or compares it. */
   "unstorable_text",
 ] as const;
@@ -125,7 +143,7 @@ export type DataModelQuestionValidation =
  */
 export function validateDataModelQuestion(
   raw: unknown,
-  model: DataModel,
+  published: DataModel,
 ): DataModelQuestionValidation {
   const parsed = dataModelQuestionSchema.safeParse(raw);
   if (!parsed.success) {
@@ -147,6 +165,11 @@ export function validateDataModelQuestion(
       seen.add(name);
     });
   };
+  const model = withOwnColumns(published, question.columns);
+  for (const { path, reason, name } of ownColumnProblems(published, question.columns)) {
+    bad(path, reason, { name });
+  }
+
   // `Map` and not the object: `constructor` is a valid name.
   const measures = new Map(Object.entries(model.measures));
   const dimensions = new Map(Object.entries(model.dimensions));
@@ -217,14 +240,14 @@ export function validateDataModelQuestion(
     taken.set(span, name);
   });
 
-  const asked = new Set([...question.measures, ...question.by.map((one) => one.dimension)]);
+  const wanted = new Set([...question.measures, ...question.by.map((one) => one.dimension)]);
   noRepeats(
     question.sort.map((one) => one.field),
     "sort",
     ["field"],
   );
   question.sort.forEach(({ field: name }, i) => {
-    if (!asked.has(name)) bad(["sort", i, "field"], "not_in_question", { name });
+    if (!wanted.has(name)) bad(["sort", i, "field"], "not_in_question", { name });
     else if (usesRunning(model, name)) bad(["sort", i, "field"], "sort_by_running", { name });
   });
   if (out.length > 0) return { ok: false, problems: finishProblems(out) };
@@ -373,6 +396,11 @@ export interface DataModelAnswerColumn {
    */
   readonly part?: "comparison" | "difference" | "change";
   readonly type: DatasetColumnType;
+  /**
+   * What its dataset calls it, if it says so, only of a column the question brings (ADR 0368): what
+   * the model declares is named by the model.
+   */
+  readonly label?: string;
   /** The level a date was cut with. */
   readonly level?: string;
   /**

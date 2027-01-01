@@ -8,6 +8,8 @@ import type {
   DataModelVersionSummary,
 } from "./data-models";
 import { getDb } from "./db";
+import type { ModelQuestionResult } from "./model-query";
+import { modelColumn } from "./page-data";
 import { getMaterializationStore } from "./platform";
 
 /**
@@ -43,4 +45,30 @@ export const dataModelDraftDtoOf = (draft: DataModelDraftState) => ({
 export const dataModelVersionDtoOf = <T extends DataModelVersionSummary>(version: T) => ({
   ...version,
   createdAt: iso(version.createdAt),
+});
+
+const savedDtoOf = (saved: ModelQuestionResult["saved"]) =>
+  saved === null ? null : { readAt: iso(saved.readAt), late: saved.late };
+
+/** The answer of the engine as its route gives it. */
+export const dataModelAnswerDtoOf = ({ answer, saved, summaries }: ModelQuestionResult) => ({
+  columns: answer.columns.map((column) => ({ ...column })),
+  rows: answer.rows.map((row) => [...row]),
+  restRow: answer.restRow,
+  notices: answer.notices.map((notice) => ({ ...notice })),
+  saved: savedDtoOf(saved),
+  summaries: summaries.map((one) => ({ ...one, tables: [...one.tables] })),
+});
+
+/**
+ * That of a document being edited, with its columns as a widget receives them: what is seen while
+ * building the model is what the page will show.
+ */
+export const dataModelPreviewDtoOf = ({ answer, saved, model }: ModelQuestionResult) => ({
+  columns: answer.columns.map((column) => modelColumn(model, column)),
+  rows: answer.rows.map((row) => [...row]),
+  restRow: answer.restRow,
+  rowsBeforeLimit: answer.rowsBeforeLimit,
+  notices: answer.notices.map((notice) => ({ ...notice })),
+  saved: savedDtoOf(saved),
 });

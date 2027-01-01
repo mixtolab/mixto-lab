@@ -94,6 +94,9 @@ let warned: string;
 let plain: string;
 /** A source that does not know how to estimate, with a threshold. */
 let blind: string;
+/** Two that answer in the same call, without and with a threshold; the others launch jobs. */
+let direct: string;
+let directWarned: string;
 /** What the source estimates of each query: it is set in each test. */
 let estimateOf: (sql: string) => Estimate;
 
@@ -109,11 +112,18 @@ afterAll(async () => {
 });
 
 /** The in-memory connector, with another name and estimating what the test says. */
-function sizedConnector(base: ReturnType<typeof createMemorySqlConnector>): AnyConnector {
+function sizedConnector(
+  base: ReturnType<typeof createMemorySqlConnector>,
+  { id = "memory-sql-sized", jobs = true }: { id?: string; jobs?: boolean } = {},
+): AnyConnector {
   return defineConnector({
     upgrades: base.upgrades,
     test: base.test,
-    manifest: { ...base.manifest, id: "memory-sql-sized" },
+    manifest: {
+      ...base.manifest,
+      id,
+      capabilities: base.manifest.capabilities.filter((one) => jobs || one !== "async_jobs"),
+    },
     async open(config, context) {
       const session = await base.open(config, context);
       return {
@@ -131,6 +141,9 @@ beforeEach(async () => {
   estimateOf = () => ({ bytesRead: 300 * MB });
   const registry = createConnectorRegistry();
   registry.register(sizedConnector(createMemorySqlConnector([sample])));
+  registry.register(
+    sizedConnector(createMemorySqlConnector([sample]), { id: "memory-direct", jobs: false }),
+  );
   registry.register(createMemoryInlineConnector([sample]));
   deps = {
     db,
@@ -166,6 +179,8 @@ beforeEach(async () => {
   warned = await connect("memory-sql-sized", "Bodega con umbral", 100);
   plain = await connect("memory-sql-sized", "Bodega sin umbral", null);
   blind = await connect("memory-inline", "Fuente que no estima", 100);
+  direct = await connect("memory-direct", "Direct", null);
+  directWarned = await connect("memory-direct", "Direct with a threshold", 100);
 });
 
 function adHoc(
@@ -287,6 +302,62 @@ describe("una llamada directa sobre el umbral", () => {
       reason: "read_confirmation_required",
       confirmReadBytes: 100 * MB,
     });
+    expect(sample.activity.queries).toBe(1);
+  });
+});
+
+describe("a reading nobody asked for: a screen that opens with its rows (ADR 0359)", () => {
+  const publishedOf = async (connectionId: string): Promise<QueryRunRequest> => {
+    const { id } = await createDataset({ db }, owner, {
+      workspaceId,
+      connectionId,
+      name: "Rows on opening",
+      query: CUSTOMERS,
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
+    });
+    await saveVersion({ db }, owner, { workspaceId, datasetId: id, publish: true });
+    return {
+      target: { kind: "dataset", datasetId: id, source: "published" },
+      params: {},
+      origin: "editor",
+    };
+  };
+
+  it("reads a source where looking does not cost", async () => {
+    const ran = await runQuery(deps, editor, workspaceId, {
+      ...(await publishedOf(direct)),
+      unasked: true,
+    });
+    expect(ran.rows.length).toBeGreaterThan(0);
+    expect(sample.activity.queries).toBe(1);
+  });
+
+  it("asks to confirm a large read, like any other", async () => {
+    const request = { ...(await publishedOf(directWarned)), unasked: true };
+    const error = await failure(runQuery(deps, editor, workspaceId, request));
+    expect(isReadConfirmationRequired(error)).toBe(true);
+    expect(sample.activity.queries).toBe(0);
+  });
+
+  it("does not launch a job in a warehouse: it delivers what is kept, or says there is nothing", async () => {
+    const cached = withCache({ kind: "duration", seconds: 600 });
+    const request = await publishedOf(plain);
+    const error = await failure(
+      runQuery(cached, editor, workspaceId, { ...request, unasked: true }),
+    );
+    expect(toPublicError(error)).toMatchObject({
+      code: "conflict",
+      details: { reason: "nothing_kept" },
+    });
+    expect(sample.activity.queries).toBe(0);
+    expect(await history()).toHaveLength(0);
+
+    // Someone reads it: from there on, whoever opens the screen sees it without reading again.
+    await runQuery(cached, editor, workspaceId, request);
+    expect(sample.activity.queries).toBe(1);
+    const kept = await runQuery(cached, editor, workspaceId, { ...request, unasked: true });
+    expect(kept.origin).toBe("cache");
+    expect(kept.rows.length).toBeGreaterThan(0);
     expect(sample.activity.queries).toBe(1);
   });
 });

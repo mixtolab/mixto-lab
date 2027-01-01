@@ -109,6 +109,7 @@ import {
   type DatetimeKind,
   executeQuery,
   type LowerLimits,
+  lookedRows,
   narrowLimits,
   openAccessGate,
   type PreparedQuery,
@@ -121,6 +122,7 @@ import {
   type ReadConfirmation,
   type ReadConfirmationPassed,
   type ResultStream,
+  type RowLook,
   rowPrefilter,
   rowsHeldBack,
   type StreamStats,
@@ -154,7 +156,7 @@ import { runWithDateReview } from "./dataset-dates";
 import { observeResultSchema } from "./dataset-schema";
 import { resolveDataset } from "./datasets";
 import { versionDeclaresModel } from "./page-models";
-import { type QueryCacheDeps, storeStamp } from "./query-cache";
+import { type QueryCacheDeps, readEpochs, storeStamp } from "./query-cache";
 import { currentConnectionStamp, queryContextOf } from "./query-context";
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 import {
@@ -350,6 +352,15 @@ export class QueryPrewarmSkipped extends Error {
   }
 }
 
+/** A reading nobody asked for would have cost, and there was nothing kept to deliver (ADR 0359). */
+const NOTHING_KEPT = "nothing_kept";
+const nothingKept = () =>
+  new AppError("conflict", "There is nothing kept to show without reading the source", {
+    details: { reason: NOTHING_KEPT },
+  });
+const isNothingKept = (error: unknown): boolean =>
+  isAppError(error) && error.details?.reason === NOTHING_KEPT;
+
 /**
  * The run did not finish in this call and goes on in another: the engine releases the session,
  * notes nothing in the history and does not release the connection slot. Only a `QueryDriver`
@@ -437,6 +448,13 @@ export interface QueryRunRequest {
    */
   cache?: "off" | "fill" | "refresh" | undefined;
   /**
+   * Nobody asked for this reading: a screen opens with it (ADR 0359). It delivers what is already
+   * kept and, if there is nothing, it reads the source as any other run, large reads included: they
+   * ask to be confirmed. Not from a source that launches a job per query, which is what warehouses
+   * that charge for reading do: there it throws `nothing_kept`, and leaves no row in the history.
+   */
+  unasked?: boolean | undefined;
+  /**
    * Only with `cache: "refresh"` (ADR 0111): the limits whoever received the expired ran with,
    * which are those of the key to refresh. What is saved falls under that key only if the content
    * limits of this run (rows, bytes of the result and bytes read) are the same; if the installation
@@ -464,6 +482,12 @@ export interface QueryRunRequest {
    * version.
    */
   pushdownColumns?: QueryRunResponse["columns"] | undefined;
+  /**
+   * Only the rows that say this, in the source and over all of them (ADR 0392): the same query, with
+   * its same columns, and the same access gate over what it brings. It does not hold with `pushdown`,
+   * `background` or `driver`.
+   */
+  looks?: readonly RowLook[] | undefined;
   /** Check the exact dataset and source of a one-off date review before opening it (ADR 0335). */
   onReviewSource?: (target: StoredTarget, canReview: boolean) => void;
   /** The dialect of whoever answers: the source or, with a saved copy, the store. */
@@ -626,6 +650,13 @@ async function releaseOwnSlot(
  */
 export function isBackgroundRun(origin: string, cache?: string): boolean {
   return origin === "prewarm" || cache === "refresh";
+}
+
+/** The fingerprint of a run that only brings some of its rows: what it chooses them by goes in it. */
+function looksFingerprint(key: Uint8Array, hash: string, looks: readonly RowLook[]): string {
+  return createHmac("sha256", key)
+    .update(`looks/v1:${hash}:${JSON.stringify(looks)}`, "utf8")
+    .digest("hex");
 }
 
 /** What the cache key knows of the copy being read. */
@@ -1777,8 +1808,8 @@ function publishedDatasetOf(target: QueryRunTarget): string | undefined {
 
 /**
  * Who is asking today and whether they can run. It goes before everything else (step 3). With
- * `query.edit` on the query, or (ADR 0183) with `page.view` on the published page that declares the
- * dataset, and only for its published version.
+ * `query.edit` on the query, with `query.use` for what is published (ADR 0393), or (ADR 0183) with
+ * `page.view` on the published page that declares the dataset, and only for its published version.
  *
  * `viaPage` says that the published version of the named page declares that dataset and that
  * whoever asks can see it. It also holds for whoever has `query.edit`: what runs is what the page
@@ -1814,8 +1845,11 @@ async function authorize(
       : published !== undefined &&
         (await pagePublishesDataset(deps.db, workspaceId, via.pageId, published)));
   if (viaPage && current !== null) return { current, resource, viaPage };
-  assertCan(current, "query.edit", resource);
-  if (current === null) throw new AppError("forbidden", "Not allowed: query.edit");
+  // A statement of a model is written by the engine, and `askDataModel` already asked for
+  // `query.edit` if it comes from a draft. A query of one's own and a draft are of whoever writes.
+  const needed = published !== undefined || target.kind === "model" ? "query.use" : "query.edit";
+  assertCan(current, needed, resource);
+  if (current === null) throw new AppError("forbidden", `Not allowed: ${needed}`);
   return { current, resource, viaPage: false };
 }
 
@@ -2115,6 +2149,71 @@ async function cachePlanOf(
   });
 }
 
+/** What the rows of a published dataset come out of right now, for whoever asks. */
+export interface ReadingIdentity {
+  /** Two readings with the same one bring the same: what was worked out of one holds for the other. */
+  readonly digest: string;
+  /** With the same one, nothing can have changed. A source that is queried live changes on its own. */
+  readonly settled: boolean;
+}
+
+/**
+ * What identifies a reading of the published version of a dataset, for whoever keeps something worked
+ * out of its rows (ADR 0371): the same things as the key of its result (ADR 0041), the access
+ * decision of whoever asks included, whether the dataset keeps its results or not. The permission is
+ * checked here. It reads nothing from the source and leaves no trace. `null`: there is nowhere to
+ * keep it, or its data are being loaded right now.
+ */
+export async function readingIdentity(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  { datasetId, params }: { readonly datasetId: string; readonly params: unknown },
+): Promise<ReadingIdentity | null> {
+  const target = { kind: "dataset", datasetId, source: "published" } as const;
+  const { current } = await authorize(deps, actor, workspaceId, target);
+  const ready = await prepareRun(deps, current, workspaceId, { target, params, origin: "page" });
+  const { resolved, querySource, row, access, hash, copy, sources, sourcesStamp } = ready;
+  const { connectionId, dataset: published } = resolved;
+  if (deps.queryCache === undefined || published === null || published.version === null)
+    return null;
+  const from =
+    copy !== null
+      ? [copy.id]
+      : connectionId === null
+        ? [sourcesStamp, ...sources.map((source) => source.copy.id)]
+        : querySource.kind === "store"
+          ? [await storeStamp(deps.db, { workspaceId, connectionId })]
+          : [await currentConnectionStamp(deps.db, { workspaceId, connectionId })];
+  if (from.includes(null)) return null;
+  let epochs: Awaited<ReturnType<typeof readEpochs>>;
+  try {
+    epochs = await readEpochs(deps.queryCache.cache, { workspaceId, connectionId, datasetId });
+  } catch (error) {
+    deps.logger.warn("query.cache.unavailable", { error });
+    return null;
+  }
+  const { maxRows, maxResultBytes } = runLimits(deps, row, false, undefined, access);
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "reading/v1",
+        workspaceId,
+        connectionId,
+        published.id,
+        published.version,
+        hash,
+        from,
+        epochs,
+        // How many rows fit says whether they are all of them.
+        [maxRows, maxResultBytes],
+      ]),
+      "utf8",
+    )
+    .digest("hex");
+  return { digest, settled: copy !== null || querySource.kind === "store" };
+}
+
 async function runOnce(
   deps: QueryRunDeps,
   actor: Actor,
@@ -2158,10 +2257,18 @@ async function runOnce(
           querySource.dialect.formulas !== undefined,
       );
     }
-    const { pushdown } = request;
-    if (pushdown !== undefined && (background || request.driver !== undefined)) {
+    const { pushdown, looks } = request;
+    if (
+      (pushdown !== undefined || looks !== undefined) &&
+      (background || request.driver !== undefined)
+    ) {
       throw new AppError("internal", "A grouped query only runs within the request");
     }
+    // It is still the author's query, with its columns: what follows treats it as such.
+    const query: PreparedQuery =
+      looks === undefined
+        ? prepared
+        : { ...prepared, ...lookedRows(prepared, querySource.dialect, access, looks) };
     // With the decision of this same call: a column that became hidden or empty is not read, even
     // if whoever builds the query saw it before.
     const { target } = request;
@@ -2226,7 +2333,7 @@ async function runOnce(
             : await driver({
                 session,
                 capabilities,
-                query: prepared,
+                query,
                 limits,
                 signal,
                 elapsedMs,
@@ -2237,14 +2344,14 @@ async function runOnce(
         return await execute(
           source,
           pushed === null
-            ? { query: prepared, access, policy: "engine" }
+            ? { query, access, policy: "engine" }
             : { query: pushed, access: appliedAccess, policy: "statement" },
           {
             // The rows that do not belong to them stay in the source, if it knows how to do it the
             // same. A source that launches jobs delivers what whoever drives it ran.
             prefilter:
               pushed === null && access !== null && driver === undefined
-                ? rowPrefilter(prepared, querySource.dialect, access)
+                ? rowPrefilter(query, querySource.dialect, access)
                 : null,
             readConfirmation: confirmation,
             signal,
@@ -2308,16 +2415,27 @@ async function runOnce(
         : await cachePlanOf(deps, workspaceId, ready, {
             // Another query over the same values is another key.
             fingerprint:
-              pushdown === undefined
-                ? hash
-                : pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns),
+              pushdown !== undefined
+                ? pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns)
+                : looks !== undefined
+                  ? looksFingerprint(deps.fingerprintKey, hash, looks)
+                  : hash,
             // The refresh of what expired saves under the key of whoever received it: their limits.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
             // The grouped is not delivered expired: the background refresh runs the dataset query
             // again, not this one.
-            staleAllowed: pushdown === undefined,
+            staleAllowed: pushdown === undefined && looks === undefined,
           });
-    if (plan === null) {
+    if (
+      request.unasked === true &&
+      querySource.kind === "connector" &&
+      querySource.connector.manifest.capabilities.includes("async_jobs")
+    ) {
+      const hit = plan === null ? null : await peekCache(plan);
+      if (hit === null) throw nothingKept();
+      outcome.result = hit.result;
+      outcome.cached = hit.cached;
+    } else if (plan === null) {
       if (request.cache === "fill") throw new QueryPrewarmSkipped("no_cache");
       if (request.cache === "refresh") throw new QueryRefreshSkipped("no_cache");
       outcome.result = await fromSource(performance.now());
@@ -2396,6 +2514,7 @@ async function runOnce(
     ) {
       throw error;
     }
+    if (isNothingKept(error)) throw error;
     if (copy !== null && isStoreMissingTable(error)) throw new SavedCopyGone([copy.id]);
     const goneSources = await goneCopies(deps.db, sources, error);
     if (goneSources.length > 0) throw new SavedCopyGone(goneSources);

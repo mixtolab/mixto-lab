@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { Logo } from "@/components/logo";
 import { sidebarCookie } from "@/lib/cookie-names";
-import type { NavItem } from "@/lib/nav";
+import { isWorkbench, type NavItem } from "@/lib/nav";
 import { BottomNavLinks, type ShellPage, SideNav } from "./nav-links";
 import type { CreateAction } from "./shell-menus";
 import { Topbar } from "./topbar";
@@ -57,9 +57,13 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const t = useTranslations("shell");
-  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
-  const labels = collapsed ? "never" : "wide";
   const pathname = usePathname();
+  const [chosen, setChosen] = useState(initiallyCollapsed);
+  /** Where one builds, the room is for that: the sidebar starts as icons, and it can be opened. */
+  const [openedIn, setOpenedIn] = useState<string | null>(null);
+  const builds = isWorkbench(pathname);
+  const collapsed = builds ? openedIn !== pathname : chosen;
+  const labels = collapsed ? "never" : "wide";
   const search = useCommandPalette({
     workspaceSlug: workspace.slug,
     items: nav,
@@ -69,13 +73,20 @@ export function AppShell({
 
   function toggle() {
     const next = !collapsed;
-    setCollapsed(next);
+    if (builds) {
+      setOpenedIn(next ? null : pathname);
+      return;
+    }
+    setChosen(next);
     // biome-ignore lint/suspicious/noDocumentCookie: interface preference, without sensitive data
     document.cookie = sidebarCookie(next ? "collapsed" : "expanded", secureCookies);
   }
 
   return (
-    <div className="min-h-dvh">
+    // A screen where one builds takes the whole room (`data-workbench`): without the header of the
+    // app nor, on a phone, the bar at the bottom. It brings its own way back. One that is a place of
+    // the menu (`data-full`) takes the whole width, with its own bar instead of the header.
+    <div className="group/app min-h-dvh">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:layer-popover focus:rounded-theme focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
@@ -157,11 +168,11 @@ export function AppShell({
         <main
           id="content"
           tabIndex={-1}
-          className="scroll-mt-14 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*14)] md:scroll-mt-11.5 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11.5)]"
+          className="scroll-mt-14 group-has-[[data-workbench]]/app:pb-0 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*14)] md:scroll-mt-11.5 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11.5)] md:group-has-[[data-full]]/app:[--mx-sticky-top:0px]"
         >
           <ScreenEntrance
             screen={pathname}
-            className="mx-auto w-full max-w-290 px-4 py-6 md:px-7 md:py-7"
+            className="mx-auto w-full max-w-290 px-4 py-6 has-[>[data-full]]:max-w-none has-[>[data-full]]:p-0 has-[>[data-workbench]]:max-w-none has-[>[data-workbench]]:p-0 md:px-7 md:py-7"
           >
             {children}
           </ScreenEntrance>
@@ -172,7 +183,7 @@ export function AppShell({
 
       <nav
         aria-label={t("mainNav")}
-        className="fixed inset-x-0 bottom-0 layer-nav h-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] border-t bg-surface pb-[env(safe-area-inset-bottom)] text-surface-foreground md:hidden"
+        className="group-has-[[data-workbench]]/app:hidden fixed inset-x-0 bottom-0 layer-nav h-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] border-t bg-surface pb-[env(safe-area-inset-bottom)] text-surface-foreground md:hidden"
       >
         <BottomNavLinks items={nav} />
       </nav>

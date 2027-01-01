@@ -1,364 +1,891 @@
 "use client";
 
-import type { DataModel } from "@mixto/core/data-model";
-import { Button, Notice, Tabs } from "@mixto/ui";
+/**
+ * A model seen as a map (ADR 0360): its tables with what they bring, how they join, what is measured
+ * in them and which pages ask for it. Whatever is chosen is said in one line over the map, where it is
+ * also changed, and is tried with its data under it. Whoever does not change it sees what is published
+ * and, in that line, asks for what should change (ADR 0393).
+ */
+import type { DataModelRelation } from "@mixto/core/data-model";
+import { printFormula } from "@mixto/core/formula";
+import { iconButtonClass, Notice } from "@mixto/ui";
+import type { WidgetFormatEnvironment } from "@mixto/widgets";
+import { CalendarDays, History, Lock, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PageHeader } from "@/components/page-header";
-import { Panel } from "@/components/panel";
-import { StatusChip } from "@/components/status-chip";
-import { leavesPage } from "@/lib/leave-guard";
-import {
-  createModelClient,
-  type ModelDraftDto,
-  type ModelDto,
-  type ModelProblem,
-  type ModelVersionDto,
-} from "@/lib/model-client";
-import { problemPlace } from "@/lib/model-editor/document";
+import { useCallback, useMemo, useState } from "react";
+import { AskData, type Wanted } from "@/components/data-requests/ask-data";
+import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
+import { SidePanel } from "@/components/workbench/side-panel";
+import { Strip } from "@/components/workbench/strip";
+import { UndoTools, useUndoKeys } from "@/components/workbench/undo-tools";
+import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/workbench";
+import { createDatasetClient } from "@/lib/dataset-client";
+import { createModelClient } from "@/lib/model-client";
+import { removeMeasure, removeRelation } from "@/lib/model-editor/document";
+import { emptyMeasureForm, type MeasureForm, measureForm } from "@/lib/model-editor/measure-form";
 import type { ModelDataset } from "@/lib/model-editor/types";
+import type { ModelPlace } from "@/lib/model-map/address";
+import {
+  type ModelStart,
+  offers as offersOf,
+  withMeasure,
+  withoutTable,
+  withRelation,
+  withSummary,
+  withTable,
+} from "@/lib/model-map/changes";
+import { type MapChoice, type MapTable, modelMap, stillThere } from "@/lib/model-map/graph";
+import { joinableWith, joinedTables, joinOf } from "@/lib/model-map/joinable";
+import type { ModelPage } from "@/lib/model-map/pages";
+import type { AskedCut } from "@/lib/model-map/questions";
 import { workspaceHref } from "@/lib/nav";
+import type {
+  EditorDataset,
+  EditorModel,
+  EditorModelField,
+  EditorModelTable,
+} from "@/lib/page-editor/model";
+import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
+import { useWidgetFormat } from "@/lib/use-widget-format";
+import { PublishImpactDialog } from "../publish-impact-dialog";
+import { BringPanel } from "./bring-panel";
 import { CalendarPanel } from "./calendar-panel";
-import { CutsPanel } from "./cuts-panel";
-import { MeasuresPanel } from "./measures-panel";
+import { JoinPanel } from "./join-panel";
+import { MeasurePanel } from "./measure-panel";
+import { ModelData } from "./model-data";
+import { joinTitles, ModelMapView } from "./model-map";
+import { brokenOf, ModelProblems } from "./model-problems";
+import {
+  ColumnStrip,
+  JoinStrip,
+  MeasureStrip,
+  ModelStrip,
+  PageStrip,
+  SeenColumnStrip,
+  TableStrip,
+} from "./model-strip";
+import { ColumnTest, JoinTest, MeasureTest, OfferTest, TableTest } from "./model-test";
 import { ModelVersions } from "./model-versions";
-import { RelationsPanel } from "./relations-panel";
-import { TablesPanel } from "./tables-panel";
+import { ReadConfirm, useFailureText } from "./reading-state";
+import { datasetOf, figureOr, titleOf } from "./shared";
+import { TablePanel } from "./table-panel";
+import { useCountedOffers } from "./use-counted-offers";
+import { type MeasureTrial, type SavedModel, useModelDraft } from "./use-model-draft";
+import { useModelFigures, useReadings } from "./use-model-figures";
+import { useVerification } from "./use-verification";
 
-export interface ModelEditorData {
-  model: ModelDto;
-  draft: ModelDraftDto;
-  versions: ModelVersionDto[];
-  datasets: ModelDataset[];
-}
+/** What is open beside the map. */
+type Tool =
+  | { readonly kind: "measure"; readonly name: string | null; readonly initial: MeasureForm }
+  | { readonly kind: "table" | "join"; readonly name: string }
+  | { readonly kind: "calendar" | "history" | "bring" };
 
-type Message =
-  | { tone: "success"; key: "draftSaved" }
-  | { tone: "success"; key: "publishedNow" | "unchanged" | "restored"; number: number }
-  | { tone: "danger"; code: string; reason: string | null };
+export type ModelEnvironment = WidgetFormatEnvironment & {
+  readonly timeZone: string;
+  readonly currency: string;
+};
+
+const placed = (place: ModelPlace | null): MapChoice | null => {
+  if (place?.kind === "measure") return { kind: "measure", name: place.name };
+  if (place?.kind !== "table") return null;
+  return place.column === null
+    ? { kind: "table", name: place.table }
+    : { kind: "column", table: place.table, column: place.column };
+};
 
 export function ModelEditor({
   slug,
   initial,
-  workspace,
+  datasets,
+  modelDatasets,
+  pages,
+  place,
+  environment,
+  fallbackLocale,
+  canEdit,
+  canVerify,
+  now,
 }: {
   slug: string;
-  initial: ModelEditorData;
-  workspace: { timezone: string; weekStart: number; currency?: string | undefined };
+  /** For whoever does not change it, with what is published as if it were their draft. */
+  initial: SavedModel;
+  /** What a page can use of each table, and what a model can: with its whole columns. */
+  datasets: readonly EditorDataset[];
+  modelDatasets: readonly ModelDataset[];
+  pages: readonly ModelPage[];
+  /** What the address asked to see. */
+  place: ModelPlace | null;
+  environment: ModelEnvironment;
+  fallbackLocale: string;
+  canEdit: boolean;
+  canVerify: boolean;
+  /** When the screen was put together: what was read is told from here. */
+  now: string;
 }) {
-  const t = useTranslations("models.editor");
-  const errors = useTranslations("models.errors");
+  const t = useTranslations("models.map");
+  const words = useTranslations("models.editor");
+  const asks = useTranslations("dataRequests");
+  const calendar = useTranslations("models.calendar");
+  const failureText = useFailureText();
+  const format = useWidgetFormat(environment, fallbackLocale);
   const client = useMemo(() => createModelClient(slug), [slug]);
-  const modelId = initial.model.id;
+  const datasetClient = useMemo(() => createDatasetClient(slug), [slug]);
+  const draft = useModelDraft(client, initial, words("leave"));
+  const { model, seen, edit, info, tryOut } = draft;
+  const desk = useReadings(client, info.id, canEdit ? null : initial.draft.document);
+  const figures = useModelFigures(desk, seen, format.environment);
+  const verification = useVerification(client, info.id, seen, info.published?.versionId ?? null);
 
-  // They go together: what is seen and the last snapshot the server has.
-  const [{ model, saved }, setDocument] = useState(() => ({
-    model: initial.draft.document,
-    saved: JSON.stringify(initial.draft.document),
-  }));
-  const setModel = useCallback(
-    (next: DataModel) => setDocument((current) => ({ ...current, model: next })),
-    [],
+  const byId = useMemo(() => new Map(datasets.map((one) => [one.id, one])), [datasets]);
+  const order = useMemo(
+    () => new Intl.Collator(fallbackLocale, { numeric: true }),
+    [fallbackLocale],
   );
-  /** Why the server did not accept the last thing sent to it. */
-  const [rejected, setRejected] = useState<ModelProblem[] | null>(null);
-  const [draft, setDraft] = useState(initial.draft);
-  const [info, setInfo] = useState(initial.model);
-  const [versions, setVersions] = useState(initial.versions);
-  const [tab, setTab] = useState("data");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message | null>(null);
-  /** There is an action in progress: another does not start until it finishes. */
-  const working = useRef(false);
+  const counted = useCountedOffers(slug, info.id, seen, canEdit);
+  const map = useMemo(
+    () => modelMap(seen, byId, pages, order, { offers: counted }),
+    [seen, byId, pages, order, counted],
+  );
+  const editorModel = useMemo((): EditorModel => {
+    const columns = new Map(
+      Object.values(seen.tables).map(({ datasetId }) => [
+        datasetId,
+        byId.get(datasetId.toLowerCase())?.columns ?? [],
+      ]),
+    );
+    const titleIn = ({ name, label, datasetId }: EditorModelTable) =>
+      label ?? byId.get(datasetId)?.name ?? name;
+    return {
+      id: info.id,
+      name: info.name,
+      fields: modelFields(seen, columns, order, { comparisons: true }),
+      currencies: [],
+      // In the same order as on the map.
+      tables: modelTables(seen).sort((a, b) => order.compare(titleIn(a), titleIn(b))),
+      joins: modelJoins(seen),
+    };
+  }, [seen, byId, order, info.id, info.name]);
 
-  const dirty = JSON.stringify(model) !== saved;
-  useLeaveGuard(dirty, t("leave"));
+  const [picked, setPicked] = useState<MapChoice | null>(() => placed(place));
+  const [cut, setCut] = useState<AskedCut | null>(null);
+  const [listed, setListed] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  /** Two columns being tried before joining their tables. */
+  const [joining, setJoining] = useState<DataModelRelation | null>(null);
+  const [vouching, setVouching] = useState(false);
+  const [tool, setTool] = useState<Tool | null>(() => {
+    if (!canEdit) return null;
+    if (Object.keys(model.tables).length === 0) return { kind: "bring" };
+    if (place?.kind === "calendar" || place?.kind === "history") return { kind: place.kind };
+    return place?.kind === "new-measure"
+      ? { kind: "measure", name: null, initial: emptyMeasureForm(model, environment.currency) }
+      : null;
+  });
+  // There is always something chosen while there is something measured: what most pages ask for.
+  const askedBy = (name: string) => map.pages.filter((one) => one.measures.includes(name)).length;
+  const [first] = [...map.measures].sort((a, b) => askedBy(b.name) - askedBy(a.name));
+  const choice: MapChoice | null =
+    picked !== null && stillThere(map, picked)
+      ? picked
+      : // For whoever only looks, the line starts by saying what can be done here.
+        first === undefined || !canEdit
+        ? null
+        : { kind: "measure", name: first.name };
 
-  const guarded = async (work: () => Promise<void>) => {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await work();
-    } finally {
-      working.current = false;
-      setBusy(false);
+  useUndoKeys(draft.undo, draft.redo);
+
+  const editMeasure = (name: string) => {
+    const measure = model.measures[name];
+    if (measure === undefined) return;
+    const form = measureForm(model, name, measure, environment.currency);
+    setListed(false);
+    setTool({ kind: "measure", name, initial: form });
+  };
+  const addMeasure = () => {
+    setListed(false);
+    setTool({
+      kind: "measure",
+      name: null,
+      initial: emptyMeasureForm(model, environment.currency),
+    });
+  };
+  const choose = (next: MapChoice) => {
+    setPicked(next);
+    setNote(null);
+    // What is open beside goes with what is chosen; what is being written stays.
+    if (tool?.kind === "table")
+      setTool(next.kind === "table" ? { ...tool, name: next.name } : null);
+    if (tool?.kind === "measure" && tool.name !== null && !draft.trying) {
+      if (next.kind === "measure") editMeasure(next.name);
+      else setTool(null);
     }
   };
-
-  const fail = (failure: {
-    code: string;
-    reason: string | null;
-    problems?: ModelProblem[] | undefined;
-  }) => {
-    setRejected(failure.problems ?? null);
-    setMessage({ tone: "danger", code: failure.code, reason: failure.reason });
+  /** A new one is seen as soon as it can be calculated. */
+  const tryNew = useCallback(
+    (trial: MeasureTrial | null) => {
+      tryOut(trial);
+      if (trial !== null) setPicked({ kind: "measure", name: trial.name });
+    },
+    [tryOut],
+  );
+  /** What is seen is what is saved: a measure half written goes with it. */
+  const closeWritten = () => {
+    if (tool?.kind === "measure" && draft.trying) setTool(null);
   };
-
-  /**
-   * Takes what the server returned. If the person kept changing meanwhile (it is no longer what was
-   * sent), theirs stays and appears as an unsaved change.
-   */
-  const adopt = useCallback((next: ModelDraftDto, sent: DataModel) => {
-    setDraft(next);
-    setRejected(null);
-    setDocument((current) => ({
-      model: current.model === sent ? next.document : current.model,
-      saved: JSON.stringify(next.document),
-    }));
-  }, []);
-
-  /**
-   * Saves if it changed and returns the revision; `null` if it could not (and the screen says why).
-   */
-  const writeDraft = async (): Promise<number | null> => {
-    if (!dirty) return draft.revision;
-    const response = await client.saveDraft(modelId, {
-      document: model,
-      expectedRevision: draft.revision,
-    });
-    if (!response.ok) {
-      fail(response);
-      return null;
+  const start: ModelStart = {
+    timezone: environment.timeZone,
+    weekStart: environment.weekStart,
+    dateLabel: calendar("defaultLabel"),
+  };
+  const bring = (dataset: EditorDataset) => {
+    const { model: next, table } = withTable(model, dataset, new Set(), start);
+    edit(next);
+    // Without measures, what comes next is choosing the first one.
+    setPicked(Object.keys(next.measures).length === 0 ? null : { kind: "table", name: table });
+  };
+  const join = (relation: DataModelRelation) => {
+    const joined = withRelation(model, relation);
+    edit(joined.model);
+    setPicked({ kind: "join", key: joined.key });
+  };
+  const verify = async (name: string, verified: boolean) => {
+    // What was said before does not cover what this says.
+    draft.dismiss();
+    if (verified && seen.measures[name]?.description === undefined) {
+      setNote(t("verifyDescription"));
+      editMeasure(name);
+      return;
     }
-    adopt(response.value, model);
-    return response.value.revision;
+    setVouching(true);
+    const failure = await verification.put(name, verified);
+    setVouching(false);
+    setNote(failure === null ? null : failureText(failure));
   };
 
-  const refresh = async () => {
-    const [nextInfo, nextVersions] = await Promise.all([
-      client.load(modelId),
-      client.versions(modelId),
-    ]);
-    if (nextInfo.ok) setInfo(nextInfo.value);
-    if (nextVersions.ok) setVersions(nextVersions.value);
+  const offers = useMemo(
+    () =>
+      Object.keys(seen.measures).length > 0 || !canEdit
+        ? null
+        : offersOf(seen, map, (agg, name) => t(`summaries.${agg}`, { name })),
+    [seen, map, t, canEdit],
+  );
+  const problems = figures.problems ?? draft.problems;
+  const broken = useMemo(() => brokenOf(seen, problems), [seen, problems]);
+  const verified = new Set(
+    map.measures.flatMap(({ name }) => (verification.of(name)?.state === "verified" ? [name] : [])),
+  );
+  const tables = [...map.lookups, ...map.facts];
+  const tableOf = (name: string): MapTable | undefined => tables.find((one) => one.name === name);
+  const columnOf = (table: string, column: string) => {
+    const own = tableOf(table);
+    return [...(own?.used ?? []), ...(own?.unused ?? [])].find((one) => one.name === column);
   };
+  const relationOf = (key: string) =>
+    seen.relations[key] ?? map.joins.find((one) => one.key === key)?.offered ?? null;
+  const fieldOf = (name: string): EditorModelField | undefined =>
+    editorModel.fields.find((one) => one.role === "measure" && one.name === name);
+  /** How a measure is calculated, as it would be said. */
+  const formulaOf = (name: string): { text: string; written: boolean } => {
+    const how = fieldOf(name)?.calculation;
+    if (how === undefined) return { text: "", written: false };
+    if (how.kind === "formula") return { text: printFormula(how.formula), written: true };
+    const table = tableOf(how.table)?.title ?? how.table;
+    if (how.column === null) {
+      return { text: t("summaries.count_rows", { name: table }), written: false };
+    }
+    const label = columnOf(how.table, how.column)?.label ?? how.column;
+    const summary = t(`summaries.${how.agg}`, { name: label });
+    return { text: t("summaryIn", { summary, table }), written: false };
+  };
+  const figureOf = (name: string) => figureOr(figures.measures.get(name), figures.reading);
+  const measureTitle = (name: string) => titleOf(name, seen.measures[name]);
 
-  const onSaveDraft = () =>
-    guarded(async () => {
-      if ((await writeDraft()) !== null) setMessage({ tone: "success", key: "draftSaved" });
-    });
+  // ── What is said of what is chosen, and how it is tried ─────────────────────────────
 
-  const onPublishDraft = () =>
-    guarded(async () => {
-      const revision = await writeDraft();
-      if (revision === null) return;
-      const response = await client.saveVersion(modelId, {
-        note: null,
-        publish: true,
-        expectedRevision: revision,
-      });
-      if (!response.ok) return fail(response);
-      await refresh();
-      setDraft((current) => ({
-        ...current,
-        baseVersionId: response.value.version.id,
-        dirty: false,
-      }));
-      setMessage({
-        tone: "success",
-        key: response.value.created ? "publishedNow" : "unchanged",
-        number: response.value.version.number,
-      });
-    });
-
-  const onPublishVersion = (version: ModelVersionDto) =>
-    guarded(async () => {
-      const response = await client.publish(modelId, version.id);
-      if (!response.ok) return fail(response);
-      await refresh();
-      setMessage({ tone: "success", key: "publishedNow", number: version.number });
-    });
-
-  const onRestore = (version: ModelVersionDto, force: boolean) =>
-    guarded(async () => {
-      const response = await client.restore(modelId, version.id, force);
-      if (!response.ok) return fail(response);
-      adopt(response.value, model);
-      setMessage({ tone: "success", key: "restored", number: version.number });
-    });
-
-  const part = { model, datasets: initial.datasets, onChange: setModel };
-  const published = info.published;
-
-  return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        back={{ href: workspaceHref(slug, "/models"), label: t("back") }}
-        title={info.name}
-        subtitle={info.description}
-        actions={
-          <>
-            {dirty ? <StatusChip tone="warning">{t("unsaved")}</StatusChip> : null}
-            <StatusChip tone={published ? "success" : "neutral"}>
-              {published ? t("published", { number: published.number }) : t("unpublished")}
-            </StatusChip>
-            <Button variant="secondary" disabled={busy || !dirty} onClick={onSaveDraft}>
-              {t("saveDraft")}
-            </Button>
-            <Button
-              loading={busy}
-              disabled={Object.keys(model.measures).length === 0}
-              onClick={onPublishDraft}
-            >
-              {t("publish")}
-            </Button>
-          </>
-        }
-      />
-
-      {message ? (
-        <Notice
-          tone={message.tone}
-          toneLabel={message.tone === "success" ? t("ok") : t("error")}
-          title={
-            message.tone === "danger"
-              ? errorText(errors, message)
-              : message.key === "draftSaved"
-                ? t(message.key)
-                : t(message.key, { number: message.number })
-          }
-          dismissLabel={t("dismiss")}
-          onDismiss={() => setMessage(null)}
-          action={
-            message.tone === "danger" && message.reason === "stale_draft" ? (
-              <Button variant="secondary" onClick={() => window.location.reload()}>
-                {t("reload")}
-              </Button>
-            ) : undefined
-          }
+  const tools = { desk, model: seen, format };
+  const strip = () => {
+    if (choice === null) {
+      const hint = canEdit ? (tables.length === 0 ? null : t("touch")) : asks("canUse.model");
+      return <ModelStrip name={info.name} hint={hint} />;
+    }
+    switch (choice.kind) {
+      case "measure":
+        return (
+          <MeasureStrip
+            title={measureTitle(choice.name)}
+            formula={formulaOf(choice.name)}
+            figure={figureOf(choice.name)}
+            verification={verification.of(choice.name)}
+            busy={vouching}
+            onVerify={canVerify ? (next) => void verify(choice.name, next) : null}
+            onEdit={
+              !canEdit ||
+              model.measures[choice.name] === undefined ||
+              (tool?.kind === "measure" && tool.name === choice.name)
+                ? null
+                : () => editMeasure(choice.name)
+            }
+          />
+        );
+      case "table": {
+        const table = tableOf(choice.name);
+        return table === undefined ? null : (
+          <TableStrip
+            slug={slug}
+            table={table}
+            model={seen}
+            onSettings={canEdit ? () => setTool({ kind: "table", name: choice.name }) : null}
+            onJoin={
+              canEdit &&
+              model.tables[choice.name] !== undefined &&
+              tables.length - 1 > joinedTables(model, choice.name).size
+                ? () => setTool({ kind: "join", name: choice.name })
+                : null
+            }
+          />
+        );
+      }
+      case "column": {
+        const { table, column } = choice;
+        const own = columnOf(table, column);
+        if (own === undefined) return null;
+        const at = { name: table, title: tableOf(table)?.title ?? table };
+        if (!canEdit) return <SeenColumnStrip table={at} column={own} model={seen} />;
+        return (
+          <ColumnStrip
+            table={at}
+            column={own}
+            model={model}
+            joinable={joinableWith(model, map, { table, column: own })}
+            onEdit={edit}
+            onMeasure={(agg) => {
+              const label = t(`summaries.${agg}`, { name: own.label });
+              const added = withSummary(model, { table, column: own, agg, label });
+              edit(added.model);
+              setPicked({ kind: "measure", name: added.name });
+            }}
+            onJoin={(other, by) =>
+              join(joinOf(map, { table, column }, { table: other, column: by }))
+            }
+          />
+        );
+      }
+      case "join": {
+        const shown = map.joins.find((one) => one.key === choice.key);
+        const relation = relationOf(choice.key);
+        if (shown === undefined || relation === null) return null;
+        return (
+          <JoinStrip
+            map={map}
+            join={shown}
+            relation={relation}
+            onChange={
+              canEdit
+                ? {
+                    cardinality: (cardinality) =>
+                      edit({
+                        ...model,
+                        relations: {
+                          ...model.relations,
+                          [choice.key]: { ...relation, cardinality },
+                        },
+                      }),
+                    join: () => join(relation),
+                    separate: () => edit(removeRelation(model, choice.key)),
+                  }
+                : null
+            }
+          />
+        );
+      }
+      case "page": {
+        const page = map.pages[choice.at];
+        return page === undefined ? null : <PageStrip slug={slug} page={page} model={seen} />;
+      }
+    }
+  };
+  /** What is asked to change is what is chosen: a measure of the model, a table, or its column. */
+  const wanted = (): Wanted => {
+    const whole = {
+      kind: "change",
+      about: { kind: "model", id: info.id },
+      name: info.name,
+    } as const;
+    if (choice?.kind === "measure") {
+      const { name } = choice;
+      return { ...whole, about: { ...whole.about, part: name }, part: measureTitle(name) };
+    }
+    if (choice?.kind !== "table" && choice?.kind !== "column") return whole;
+    const table = tableOf(choice.kind === "table" ? choice.name : choice.table);
+    if (!table?.dataset) return whole;
+    const about = { kind: "dataset", id: table.dataset.id } as const;
+    if (choice.kind === "table") return { kind: "change", about, name: table.title };
+    const { column } = choice;
+    const part = columnOf(table.name, column)?.label ?? column;
+    return { kind: "change", about: { ...about, part: column }, name: table.title, part };
+  };
+  const measureTest = (name: string) => (
+    <MeasureTest
+      tools={tools}
+      measure={name}
+      title={measureTitle(name)}
+      cuts={editorModel.fields.filter(
+        (one) =>
+          one.role === "dimension" &&
+          one.hidden !== true &&
+          Object.hasOwn(fieldOf(name)?.cuts ?? {}, one.name),
+      )}
+      figure={figureOf(name)}
+      cut={cut}
+      onCut={setCut}
+    />
+  );
+  const test = () => {
+    if (joining !== null) {
+      return (
+        <JoinTest
+          tools={tools}
+          name={null}
+          relation={joining}
+          from={tableOf(joining.from)}
+          to={tableOf(joining.to)}
         />
-      ) : null}
-
-      <Problems model={model} problems={rejected ?? draft.problems} />
-
-      <Tabs
-        label={t("tabs")}
-        value={tab}
-        onValueChange={setTab}
-        items={[
-          { id: "data", label: t("tabData"), content: <TablesPanel slug={slug} {...part} /> },
-          { id: "relations", label: t("tabRelations"), content: <RelationsPanel {...part} /> },
-          { id: "cuts", label: t("tabCuts"), content: <CutsPanel {...part} /> },
-          {
-            id: "measures",
-            label: t("tabMeasures"),
-            content: <MeasuresPanel {...part} currency={workspace.currency} />,
-          },
-          {
-            id: "calendar",
-            label: t("tabCalendar"),
-            content: <CalendarPanel {...part} workspace={workspace} />,
-          },
-          {
-            id: "versions",
-            label: t("tabVersions"),
-            content: (
-              <ModelVersions
-                versions={versions}
-                hasChanges={dirty || draft.dirty}
-                busy={busy}
-                onPublish={onPublishVersion}
-                onRestore={onRestore}
-              />
-            ),
-          },
-        ]}
-      />
-    </div>
-  );
-}
-
-function errorText(
-  errors: ReturnType<typeof useTranslations<"models.errors">>,
-  failure: { code: string; reason: string | null },
-): string {
-  for (const key of [failure.reason, failure.code]) {
-    if (key && errors.has(key as "unexpected")) return errors(key as "unexpected");
-  }
-  return errors("unexpected");
-}
-
-/** What still has to be fixed to publish, said with the names the person gave. */
-function Problems({ model, problems }: { model: DataModel; problems: ModelDraftDto["problems"] }) {
-  const t = useTranslations("models.problemsBox");
-  const reasons = useTranslations("models.problem");
-  if (problems.length === 0) return null;
-
-  const titled = (section: string, name: string): string => {
-    const maps: Record<string, Record<string, { label?: string | undefined }>> = {
-      tables: model.tables,
-      relations: model.relations,
-      dimensions: model.dimensions,
-      hierarchies: model.hierarchies,
-      measures: model.measures,
-    };
-    return maps[section]?.[name]?.label ?? name;
+      );
+    }
+    if (choice === null) {
+      return offers === null || offers.offers.length === 0 ? null : (
+        <OfferTest
+          desk={desk}
+          model={offers.model}
+          offers={offers.offers}
+          format={format}
+          onTake={({ table, column, agg, label }) => {
+            const added = withSummary(model, { table, column, agg, label });
+            edit(added.model);
+            setPicked({ kind: "measure", name: added.name });
+          }}
+        />
+      );
+    }
+    switch (choice.kind) {
+      case "measure":
+        return measureTest(choice.name);
+      case "table": {
+        const dataset = datasetOf(modelDatasets, seen, choice.name);
+        const title = tableOf(choice.name)?.title ?? choice.name;
+        return dataset === undefined ? (
+          <p className="py-4 text-muted-foreground">{t("gone")}</p>
+        ) : (
+          <TableTest
+            key={choice.name}
+            client={datasetClient}
+            title={title}
+            datasetId={dataset.id}
+            params={seen.tables[choice.name]?.params}
+            columns={dataset.columns}
+            environment={{
+              locale: format.environment.locale,
+              timeZone: environment.timeZone,
+              currency: environment.currency,
+            }}
+            onColumn={(column) => choose({ kind: "column", table: choice.name, column })}
+          />
+        );
+      }
+      case "column": {
+        const own = columnOf(choice.table, choice.column);
+        return own === undefined || own.hidden || own.missing ? null : (
+          <ColumnTest tools={tools} table={choice.table} column={own} />
+        );
+      }
+      case "join": {
+        const relation = relationOf(choice.key);
+        return relation === null ? null : (
+          <JoinTest
+            tools={tools}
+            name={seen.relations[choice.key] === undefined ? null : choice.key}
+            relation={relation}
+            from={tableOf(relation.from)}
+            to={tableOf(relation.to)}
+          />
+        );
+      }
+      case "page": {
+        const asked = map.pages[choice.at]?.measures.find(
+          (name) => seen.measures[name] !== undefined,
+        );
+        return asked === undefined ? null : measureTest(asked);
+      }
+    }
   };
-  const places = {
-    tables: "table",
-    relations: "relation",
-    dimensions: "dimension",
-    measures: "measure",
-    hierarchies: "hierarchy",
-    time: "calendar",
-    rates: "rates",
-    openTables: "openTables",
-    document: "document",
-  } as const;
+  const tested = test();
 
-  const line = (problem: ModelDraftDto["problems"][number]): string => {
-    const reason = problem.reason as "invalid";
-    const text = reasons.has(reason) ? reasons(reason) : reasons("invalid");
-    const detail = problem.params.column ?? problem.params.name;
-    const message = typeof detail === "string" ? t("detail", { message: text, detail }) : text;
-    const { section, name } = problemPlace(problem.path);
-    if (name !== null) return t(places[section], { name: titled(section, name), message });
-    if (section === "time") return t("calendar", { message });
-    if (section === "rates") return t("rates", { message });
-    return message;
+  const panel = () => {
+    switch (tool?.kind) {
+      case undefined:
+        return null;
+      case "measure":
+        return (
+          <SidePanel
+            title={tool.name === null ? t("newMeasure") : t("editMeasure")}
+            onClose={() => setTool(null)}
+          >
+            <MeasurePanel
+              key={tool.name ?? ""}
+              name={tool.name}
+              initial={tool.initial}
+              model={model}
+              datasets={modelDatasets}
+              currency={environment.currency}
+              onTry={tool.name === null ? tryNew : tryOut}
+              onClose={() => setTool(null)}
+              onSave={(name, measure) => {
+                edit(withMeasure(model, name, measure));
+                setPicked({ kind: "measure", name });
+                setNote(null);
+                setTool(null);
+              }}
+              onRemove={(name) => {
+                edit(removeMeasure(model, name));
+                setTool(null);
+              }}
+            />
+          </SidePanel>
+        );
+      case "table": {
+        const table = model.tables[tool.name];
+        return table === undefined ? null : (
+          <SidePanel title={tableOf(tool.name)?.title ?? tool.name} onClose={() => setTool(null)}>
+            <TablePanel
+              key={tool.name}
+              name={tool.name}
+              table={table}
+              model={model}
+              datasets={modelDatasets}
+              onChange={edit}
+              onRemove={() => {
+                edit(withoutTable(model, tool.name));
+                setTool(null);
+              }}
+            />
+          </SidePanel>
+        );
+      }
+      case "join":
+        return (
+          <SidePanel title={t("joinTables")} onClose={() => setTool(null)}>
+            <JoinPanel
+              key={tool.name}
+              model={model}
+              map={map}
+              table={tool.name}
+              onTry={setJoining}
+              onJoin={(relation) => {
+                join(relation);
+                setTool(null);
+              }}
+              onClose={() => setTool(null)}
+            />
+          </SidePanel>
+        );
+      case "calendar":
+        return (
+          <SidePanel title={t("calendar")} onClose={() => setTool(null)}>
+            <CalendarPanel model={model} start={start} onChange={edit} />
+          </SidePanel>
+        );
+      case "history":
+        return (
+          <SidePanel title={t("history")} onClose={() => setTool(null)}>
+            <ModelVersions
+              versions={draft.versions}
+              hasChanges={draft.unpublished}
+              busy={draft.busy !== null}
+              onPublish={(version) => void draft.publishVersion(version)}
+              onRestore={(version, force) => void draft.restore(version, force)}
+            />
+          </SidePanel>
+        );
+      case "bring":
+        return (
+          <SidePanel title={t("bring")} onClose={() => setTool(null)}>
+            <BringPanel
+              slug={slug}
+              modelId={info.id}
+              datasets={datasets}
+              inModel={
+                new Set(Object.values(model.tables).map((one) => one.datasetId.toLowerCase()))
+              }
+              onBring={bring}
+            />
+          </SidePanel>
+        );
+    }
   };
+  const toggle = (kind: "calendar" | "history") => {
+    setListed(false);
+    setTool(tool?.kind === kind ? null : { kind });
+  };
+  const about = (): string => {
+    if (choice === null) return info.name;
+    if (choice.kind === "measure") return measureTitle(choice.name);
+    if (choice.kind === "table") return tableOf(choice.name)?.title ?? choice.name;
+    if (choice.kind === "column") {
+      return columnOf(choice.table, choice.column)?.label ?? choice.column;
+    }
+    if (choice.kind === "page") return map.pages[choice.at]?.name || t("unseenPage");
+    const shown = map.joins.find((one) => one.key === choice.key);
+    return shown === undefined ? "" : t("joined", joinTitles(map, shown));
+  };
+  const { message } = draft;
+  const empty = tables.length === 0;
 
   return (
-    <Panel title={t("title", { count: problems.length })}>
-      <ul>
-        {problems.map((problem) => (
-          <li key={`${problem.path} ${problem.reason}`} className="border-t px-4 py-2">
-            {line(problem)}
-          </li>
-        ))}
-      </ul>
-    </Panel>
+    <>
+      <PublishImpactDialog slug={slug} pending={draft.impact} onClose={draft.closeImpact} />
+      <Workbench
+        flush
+        bar={
+          <WorkbenchBar
+            back={workspaceHref(slug, "/data")}
+            backLabel={words("back")}
+            title={<h1 className="min-w-0 truncate text-body-large font-strong">{info.name}</h1>}
+            state={
+              <>
+                <span className="max-sm:sr-only">
+                  {t("size", { tables: tables.length, measures: map.measures.length })}
+                </span>
+                {canEdit ? (
+                  <>
+                    <span aria-hidden className="max-sm:hidden">
+                      ·
+                    </span>
+                    {draft.dirty ? (
+                      <UnsavedMark>
+                        <span className="max-sm:sr-only">{words("unsaved")}</span>
+                      </UnsavedMark>
+                    ) : (
+                      <span className="max-sm:sr-only">
+                        {info.published === null
+                          ? words("unpublished")
+                          : draft.unpublished
+                            ? words("ahead")
+                            : words("published", { number: info.published.number })}
+                      </span>
+                    )}
+                  </>
+                ) : null}
+              </>
+            }
+            tools={
+              canEdit ? (
+                <span className="flex">
+                  <UndoTools onUndo={draft.undo} onRedo={draft.redo} />
+                  {(
+                    [
+                      ["calendar", CalendarDays],
+                      ["history", History],
+                    ] as const
+                  ).map(([kind, Icon]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-label={t(kind)}
+                      title={t(kind)}
+                      aria-pressed={tool?.kind === kind}
+                      className={iconButtonClass("ghost")}
+                      onClick={() => toggle(kind)}
+                    >
+                      <Icon aria-hidden className="size-4" />
+                    </button>
+                  ))}
+                </span>
+              ) : null
+            }
+            views={null}
+          >
+            {canEdit ? (
+              <>
+                <button
+                  type="button"
+                  className={buttonSecondary}
+                  disabled={draft.busy !== null || !draft.dirty}
+                  onClick={() => {
+                    closeWritten();
+                    void draft.save();
+                  }}
+                >
+                  {words(draft.busy === "save" ? "saving" : "saveDraft")}
+                </button>
+                <button
+                  type="button"
+                  className={buttonPrimary}
+                  disabled={
+                    draft.busy !== null ||
+                    // Its columns are enough for a page (ADR 0368): it needs no measure to be of use.
+                    tables.length === 0 ||
+                    (info.published !== null && !draft.unpublished)
+                  }
+                  onClick={() => {
+                    closeWritten();
+                    void draft.publish();
+                  }}
+                >
+                  {words(draft.busy === "publish" ? "publishing" : "publish")}
+                </button>
+              </>
+            ) : null}
+          </WorkbenchBar>
+        }
+        list={
+          <ModelData
+            editorModel={editorModel}
+            model={seen}
+            datasets={byId}
+            figures={figures}
+            choice={choice}
+            onChoose={choose}
+            onAddMeasure={canEdit ? addMeasure : null}
+            bring={
+              canEdit ? (
+                <button
+                  type="button"
+                  className={`w-full ${buttonSecondary}`}
+                  onClick={() => {
+                    setListed(false);
+                    setTool({ kind: "bring" });
+                  }}
+                >
+                  <Plus aria-hidden className="size-4" />
+                  {t("bring")}
+                </button>
+              ) : (
+                <AskData
+                  slug={slug}
+                  wanted={{ kind: "data" }}
+                  trigger={
+                    <button type="button" className={`w-full ${buttonSecondary}`}>
+                      <Lock aria-hidden className="size-4" />
+                      {asks("ask.data")}
+                    </button>
+                  }
+                />
+              )
+            }
+            onClose={() => setListed(false)}
+          />
+        }
+        listed={listed}
+        onList={() => {
+          setTool(null);
+          setListed(true);
+        }}
+        listName={t("list")}
+        covered={tool !== null}
+        strip={
+          <Strip label={about()}>
+            {strip()}
+            {canEdit || choice?.kind === "page" ? null : (
+              <AskData
+                slug={slug}
+                wanted={wanted()}
+                trigger={
+                  <button type="button" className={`shrink-0 ${buttonSecondary}`}>
+                    {asks("ask.change")}
+                  </button>
+                }
+              />
+            )}
+          </Strip>
+        }
+        side={panel()}
+      >
+        <div className="flex min-h-0 flex-col lg:h-full">
+          {message === null && note === null ? null : (
+            <div className="p-3">
+              {message === null ? (
+                <Notice
+                  tone="info"
+                  toneLabel={words("note")}
+                  title={note ?? ""}
+                  dismissLabel={words("dismiss")}
+                  onDismiss={() => setNote(null)}
+                />
+              ) : (
+                <Notice
+                  tone={message.tone}
+                  toneLabel={words(message.tone === "success" ? "ok" : "error")}
+                  title={
+                    message.tone === "danger"
+                      ? failureText(message)
+                      : message.key === "draftSaved"
+                        ? words(message.key)
+                        : words(message.key, { number: message.number })
+                  }
+                  dismissLabel={words("dismiss")}
+                  onDismiss={draft.dismiss}
+                  action={
+                    message.tone === "danger" && message.reason === "stale_draft" ? (
+                      <button
+                        type="button"
+                        className={buttonSecondary}
+                        onClick={() => window.location.reload()}
+                      >
+                        {words("reload")}
+                      </button>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
+          )}
+          <ModelProblems
+            model={seen}
+            problems={problems}
+            tableName={(name) => tableOf(name)?.title ?? name}
+            onChoose={choose}
+          />
+          <ReadConfirm desk={desk} waiting={figures.waiting} />
+          {tested === null ? null : (
+            <section
+              aria-label={t("test")}
+              className="order-last min-w-0 border-t bg-background px-4 pt-3 pb-3 max-lg:order-none max-lg:border-t-0 max-lg:border-b lg:h-74 lg:shrink-0 lg:overflow-y-auto lg:px-6"
+            >
+              {tested}
+            </section>
+          )}
+          <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-auto">
+            {empty ? (
+              <div className="flex flex-col items-start gap-3 p-6">
+                <h2 className="text-title font-strong">{t(canEdit ? "start" : "noTables")}</h2>
+                {canEdit ? <p className="text-muted-foreground">{t("startBody")}</p> : null}
+                {tool?.kind === "bring" || !canEdit ? null : (
+                  <button
+                    type="button"
+                    className={buttonPrimary}
+                    onClick={() => setTool({ kind: "bring" })}
+                  >
+                    <Plus aria-hidden className="size-4" />
+                    {t("bring")}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ModelMapView
+                map={map}
+                choice={choice}
+                broken={broken}
+                figures={figures}
+                verified={verified}
+                now={new Date(now)}
+                onChoose={choose}
+                onAddMeasure={canEdit ? addMeasure : null}
+                onOffers={choice === null || offers === null ? null : () => setPicked(null)}
+              />
+            )}
+          </div>
+        </div>
+      </Workbench>
+    </>
   );
-}
-
-/**
- * With unsaved changes, leaving asks to confirm: the browser warns on closing or reloading, and a
- * link of the app itself asks before changing screen.
- */
-function useLeaveGuard(dirty: boolean, question: string): void {
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    const ask = (event: MouseEvent) => {
-      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(anchor instanceof HTMLAnchorElement)) return;
-      const link = {
-        href: anchor.href,
-        target: anchor.target,
-        download: anchor.hasAttribute("download"),
-      };
-      if (!leavesPage(event, link, window.location.href)) return;
-      if (window.confirm(question)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener("beforeunload", warn);
-    document.addEventListener("click", ask, true);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      document.removeEventListener("click", ask, true);
-    };
-  }, [dirty, question]);
 }

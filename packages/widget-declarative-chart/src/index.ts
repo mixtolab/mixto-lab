@@ -77,7 +77,10 @@ export const widget: WidgetDefinition = {
         compare: false,
         slots: {
           axis: AXIS_SLOT,
-          values: measuresSlot(t("Valores", "Values"), 1),
+          values: {
+            ...measuresSlot(t("Valores", "Values"), 1),
+            alongside: { options: ["layers"], places: ["annotations.*.series"] },
+          },
         },
         extra: {},
       },

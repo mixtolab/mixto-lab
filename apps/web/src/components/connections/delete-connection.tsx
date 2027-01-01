@@ -23,7 +23,7 @@ export function DeleteConnection({
   const [failed, setFailed] = useState<
     "forbidden" | "notFound" | "unexpected" | "loading" | { inUse: number | null } | null
   >(null);
-  const list = `/w/${encodeURIComponent(slug)}/connections`;
+  const list = `/w/${encodeURIComponent(slug)}/data`;
 
   async function remove() {
     setPending(true);

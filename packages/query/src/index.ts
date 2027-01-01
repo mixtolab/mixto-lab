@@ -17,6 +17,7 @@ export * from "./context";
 export * from "./date-levels";
 export * from "./dates";
 export * from "./execute";
+export * from "./looking";
 export * from "./packed-rows";
 export * from "./parameters";
 export * from "./pushdown";

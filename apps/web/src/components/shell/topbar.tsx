@@ -63,7 +63,7 @@ export function Topbar({
   const t = useTranslations("shell");
   const crumbs = useCrumbs(workspaceSlug, items, pages);
   return (
-    <header className="sticky top-0 layer-nav hidden h-11.5 items-center gap-3 border-b bg-background pr-3 pl-7 md:flex">
+    <header className="sticky top-0 layer-nav hidden h-11.5 items-center gap-3 border-b bg-background pr-3 pl-7 md:flex md:group-has-[[data-full]]/app:hidden md:group-has-[[data-workbench]]/app:hidden">
       <nav aria-label={t("breadcrumb")} className="min-w-0 flex-1">
         <ol className="flex min-w-0 items-center gap-1.5 text-body">
           {crumbs.map((crumb, index) => (

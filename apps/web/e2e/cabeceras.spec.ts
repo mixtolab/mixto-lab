@@ -250,7 +250,7 @@ test.describe("lo que guarda el navegador", () => {
     await completarPrimerArranque(page);
     const espacio = `/w/${ESPACIO.direccion}`;
 
-    for (const ruta of [espacio, `${espacio}/settings/members`, `${espacio}/datasets`]) {
+    for (const ruta of [espacio, `${espacio}/settings/members`, `${espacio}/data`]) {
       const conSesion = await page.request.get(ruta);
       expect(conSesion.status(), ruta).toBe(200);
       revisarCabeceras(conSesion.headers(), { https: false, conNonce: true });

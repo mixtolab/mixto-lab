@@ -281,6 +281,7 @@ const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
  */
 const v6: WidgetVersion = {
   ...v5,
+  starts: { question: "over_time" },
   options: OPTIONS_V2.extend({ ...KEPT_FIELDS, colors: COLORS, ...V6_FIELDS }),
   size: FIGURES_SIZE,
   optionLabels: {

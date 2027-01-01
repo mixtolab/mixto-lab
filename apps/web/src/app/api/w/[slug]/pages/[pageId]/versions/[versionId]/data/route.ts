@@ -14,14 +14,19 @@ type Params = { params: Promise<{ slug: string; pageId: string; versionId: strin
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId, versionId } = await params;
   return handleApi(request, slug, async (ctx) =>
-    pageDataResponse(request, ctx, pageId, (ask, provide) =>
-      serveDraftData(
-        getPageDeps(),
-        ctx.actor,
-        { workspaceId: ctx.workspaceId, pageId, versionId },
-        ask,
-        provide,
-      ),
+    pageDataResponse(
+      request,
+      ctx,
+      pageId,
+      (ask, provide) =>
+        serveDraftData(
+          getPageDeps(),
+          ctx.actor,
+          { workspaceId: ctx.workspaceId, pageId, versionId },
+          ask,
+          provide,
+        ),
+      { naming: true },
     ),
   );
 }

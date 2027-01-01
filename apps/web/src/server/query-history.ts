@@ -53,7 +53,7 @@ import {
   user,
 } from "@mixto/db";
 import { rowsHeldBack } from "@mixto/query";
-import { and, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lt, type SQL, sql } from "drizzle-orm";
 import {
   RUN_HISTORY_DEFAULT_PAGE,
   RUN_HISTORY_MAX_PAGE,
@@ -270,4 +270,40 @@ export function readRunCursor(text: string): RunCursor {
     });
   }
   return cursor;
+}
+
+/**
+ * How many rows whoever asks received the last time they read each published table whole. They are
+ * theirs: what another person received may be rows they do not see.
+ */
+export async function lastRowsReceived(
+  db: Database,
+  actor: Actor,
+  workspaceId: string,
+  datasets: readonly string[],
+): Promise<Map<string, { count: number; more: boolean }>> {
+  if (datasets.length === 0) return new Map();
+  const rows = await db
+    .selectDistinctOn([queryRun.datasetId], {
+      id: queryRun.datasetId,
+      count: queryRun.rowCount,
+      cut: queryRun.truncatedBy,
+    })
+    .from(queryRun)
+    .where(
+      and(
+        eq(queryRun.workspaceId, workspaceId),
+        eq(queryRun.userId, actor.userId),
+        inArray(queryRun.datasetId, [...datasets]),
+        eq(queryRun.origin, "editor"),
+        eq(queryRun.status, "succeeded"),
+        isNotNull(queryRun.datasetVersion),
+      ),
+    )
+    .orderBy(queryRun.datasetId, desc(queryRun.createdAt));
+  return new Map(
+    rows.flatMap(({ id, count, cut }) =>
+      id === null || count === null ? [] : [[id, { count, more: cut !== null }] as const],
+    ),
+  );
 }

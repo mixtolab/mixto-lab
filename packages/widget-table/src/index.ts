@@ -533,9 +533,33 @@ const v6 = {
   },
 } satisfies WidgetVersion;
 
+const { columns, against } = v6.data.slots;
+
 /** Version 7 (ADR 0339): the sparklines of the rows curve between their points, or not. */
 const v7 = {
   ...v6,
+  // It is read before it is worked with: what searches and chooses is turned on in its panel. With
+  // several figures side by side, none of them is the one that carries a bar.
+  starts: {
+    question: "detail" as const,
+    options: {
+      search: false,
+      columnFilters: false,
+      chooseColumns: false,
+      selectable: false,
+      bars: false,
+    },
+  },
+  data: {
+    ...v6.data,
+    slots: {
+      columns: {
+        ...columns,
+        alongside: { options: ["columns"], places: ["views.*.column", "columns.*.toneBy"] },
+      },
+      against: { ...against, alongside: { places: ["columns.*.against"] } },
+    },
+  },
   options: v6.options.extend({ smooth: z.boolean().default(true) }),
   optionLabels: { ...v6.optionLabels, smooth: t("Minigráficos curvos", "Curved sparklines") },
   panel: {

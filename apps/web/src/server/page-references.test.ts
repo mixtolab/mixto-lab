@@ -3,6 +3,7 @@
  * take part: the facts are written by hand.
  */
 import { type DatasetDefinition, type Page, plainColumn, uuidv7, validatePage } from "@mixto/core";
+import { dataModelLosses, emptyDataModel, validateDataModel } from "@mixto/core/data-model";
 import { widget as kpiCard } from "@mixto/widget-kpi-card";
 import { createWidgetRegistry, validatePageWidgets } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
@@ -112,6 +113,66 @@ describe("las referencias de una página", () => {
   it("un dataset que no existe o sin publicar", () => {
     expect(found(kpi(), facts(), uuidv7())).toEqual(["dataset_not_found /datasets/ventas/id"]);
     expect(found(kpi(), facts(null))).toEqual(["dataset_not_published /datasets/ventas/id"]);
+  });
+
+  it("a widget that asks its model for what no longer arrives says what and for which column", () => {
+    const MODEL = uuidv7();
+    const checked = validateDataModel({
+      schemaVersion: 2,
+      ...emptyDataModel(),
+      tables: { readings: { datasetId: DATASET, kind: "rows", params: { tienda: "a" } } },
+      dimensions: { place: { table: "readings", column: "tienda", label: "Place" } },
+      measures: {
+        total: {
+          table: "readings",
+          value: { kind: "aggregate", agg: "sum", column: "gone" },
+          label: "Total",
+        },
+        rest: { table: "readings", value: { kind: "aggregate", agg: "sum", column: "venta" } },
+      },
+    });
+    if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+    const { model } = checked;
+    const asking = (measure: string) => {
+      const page = validatePage({
+        schemaVersion: 2,
+        title: "Readings",
+        datasets: {},
+        models: { net: { id: MODEL } },
+        variables: {},
+        widgets: [
+          {
+            id: "w1",
+            type: "table",
+            typeVersion: 1,
+            layout: { phone: box, tablet: box, desktop: box },
+            options: {},
+            modelData: {
+              model: "net",
+              measures: [measure],
+              by: [{ dimension: "place" }],
+              slots: { rows: ["place"], values: [measure] },
+            },
+          },
+        ],
+      });
+      if (!page.ok) throw new Error(JSON.stringify(page.problems));
+      const losses = dataModelLosses(model, new Map([[DATASET, definition]]));
+      const using = { ...facts(), models: new Map([[MODEL, { published: model, losses }]]) };
+      return checkPageReferences(page.page, using, registry).map(({ reason, params, path }) => ({
+        reason,
+        params,
+        path,
+      }));
+    };
+    expect(asking("total")).toEqual([
+      {
+        reason: "model_field_lost",
+        params: { name: "Total", column: "gone" },
+        path: "/widgets/0/modelData",
+      },
+    ]);
+    expect(asking("rest")).toEqual([]);
   });
 
   it("columnas de entrada: filtro, agrupación y medida", () => {

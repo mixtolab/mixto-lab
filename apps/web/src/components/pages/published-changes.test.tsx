@@ -46,8 +46,8 @@ describe("the lines of what publishing would change", () => {
       "Changed: Apples (first) (title and position or size)",
       "Changed: Apples (second) (title and position or size)",
       "Changed: made-up (title and position or size)",
-      "New dataset on the page: Harvest",
-      "The page no longer uses the data model gone",
+      "New table on the page: Harvest",
+      "The page no longer uses the model gone",
       "Changed filter value: fruit",
       "The widgets come in another order in the code.",
     ]) {

@@ -289,6 +289,8 @@ export const componentSizes = {
   /** A tab of a bar on desktop; on a phone, what is touched with the finger. */
   tabHeight: { comfortable: px[36], compact: px[32] },
   tableRowHeight: { comfortable: px[44], compact: px[40] },
+  /** A row where data is worked on: nothing is touched in it and many are looked at together. */
+  dataRowHeight: { comfortable: px[32], compact: px[28] },
   tableCellPaddingX: { comfortable: px[12], compact: px[8] },
   cardPadding: { comfortable: px[20], compact: px[16] },
 } as const satisfies Record<string, Record<Density, number>>;

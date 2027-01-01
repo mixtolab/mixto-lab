@@ -45,12 +45,15 @@ export type DataSourceClass = (typeof DATA_SOURCE_CLASSES)[number];
  * Why it could not be calculated, when saying it helps whoever looks: the result goes past the
  * installation's cap of rows, size or memory, and retrying does not change it; or the dataset is
  * only queried saved and has no copy that counts (ADR 0269); or the tables of a model cannot be
- * read in one place without saving them (ADR 0272).
+ * read in one place without saving them (ADR 0272); or it asks for a field that is no longer there,
+ * or that whoever looks cannot see, which are not told apart (ADR 0358).
  */
 export const DATA_ERROR_CAUSES = [
   "too_much_data",
   "saved_copy_missing",
   "needs_saved_copy",
+  "nothing_kept",
+  "missing_field",
 ] as const;
 export type DataErrorCause = (typeof DATA_ERROR_CAUSES)[number];
 
@@ -121,6 +124,11 @@ export type WidgetDataPart =
       readonly code: string;
       readonly sourceClass?: DataSourceClass | undefined;
       readonly cause?: DataErrorCause | undefined;
+      /**
+       * With `missing_field`, which one. Only whoever edits the page gets it: the door of the
+       * published page does not name what it does not show.
+       */
+      readonly field?: string | undefined;
       readonly shapeCause?: DataShapeCause | undefined;
     }
   /** Whoever looks cannot see this widget's data. */
@@ -184,6 +192,7 @@ export function parsePart(line: string): WidgetDataPart | null {
       code: value.code,
       ...(sourceClass ? { sourceClass } : {}),
       ...(cause ? { cause } : {}),
+      ...(typeof value.field === "string" ? { field: value.field } : {}),
       ...(shapeCause ? { shapeCause } : {}),
     };
   }

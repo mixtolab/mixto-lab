@@ -23,9 +23,19 @@ import {
   type Page,
   type PageShape,
   type PageWidget,
+  questionColumns,
   shapeFieldRoles,
 } from "@mixto/core";
-import { type DataModel, usesComparison, validateDataModelQuestion } from "@mixto/core/data-model";
+import {
+  type DataModel,
+  type DataModelLosses,
+  isOwnName,
+  lostInQuestion,
+  usesComparison,
+  validateDataModelQuestion,
+  withOwnColumns,
+  withOwnLosses,
+} from "@mixto/core/data-model";
 import { type FormattedColumn, sameMagnitude } from "@mixto/core/format";
 import type { ShapedResult } from "@mixto/query";
 import type { GoalOf, SlotDeclaration, WidgetRegistry } from "@mixto/widgets";
@@ -131,6 +141,11 @@ export const PAGE_REFERENCE_REASONS = [
    * the reason of the question contract and `params.name`, what it names, if it names something.
    */
   "model_question",
+  /**
+   * The model has what the widget asks for, and one of its datasets no longer brings the column it
+   * comes from (ADR 0358). `params.name`, the metric or the cut; `column`, if one is missing.
+   */
+  "model_field_lost",
   /** The page of `open_page` does not exist in the workspace. `params.id`. */
   "unknown_page",
   /** The target page does not have that variable. `params.name`. */
@@ -163,8 +178,14 @@ export interface TargetPageFacts {
 export interface PageFacts {
   /** By dataset id. One that is not here does not exist in the workspace. */
   readonly datasets: ReadonlyMap<string, DatasetFacts>;
-  /** By model id, what is published (`null` if nothing). One that is not here does not exist. */
-  readonly models: ReadonlyMap<string, { readonly published: DataModel | null }>;
+  /**
+   * By model id, what is published (`null` if nothing), and what of it no longer fits its datasets.
+   * One that is not here does not exist.
+   */
+  readonly models: ReadonlyMap<
+    string,
+    { readonly published: DataModel | null; readonly losses?: DataModelLosses }
+  >;
   readonly groups: ReadonlySet<string>;
   /** By page id. */
   readonly pages: ReadonlyMap<string, TargetPageFacts>;
@@ -643,7 +664,8 @@ function checkModelGoals(
   const model = id === undefined ? null : facts.models.get(id)?.published;
   if (!model) return;
   const { currency } = facts.settings;
-  const column = (field: string) => measureColumn(model, field, data.currency ?? null, currency);
+  const wider = withOwnColumns(model, questionColumns(page, data));
+  const column = (field: string) => measureColumn(wider, field, data.currency ?? null, currency);
   const fields = (slot: string) =>
     (data.slots[slot] ?? []).map((ref) => (typeof ref === "string" ? ref : ""));
   for (const [name, { goalOf }] of Object.entries(declared)) {
@@ -717,19 +739,42 @@ function checkModelData(
   const data = widget.modelData;
   if (data === undefined) return;
   const id = page.models[data.model]?.id;
-  const model = id === undefined ? null : facts.models.get(id)?.published;
+  const found = id === undefined ? undefined : facts.models.get(id);
+  const model = found?.published;
   // What is missing from the model was already said in `models`.
   if (id === undefined || !model) return;
+  const columns = questionColumns(page, data);
+  const wider = withOwnColumns(model, columns);
+  if (found.losses !== undefined) {
+    const published = new Map(
+      [...facts.datasets].flatMap(([key, one]) =>
+        one.published ? [[key, one.published] as const] : [],
+      ),
+    );
+    const { currency } = facts.settings;
+    const losses = withOwnLosses(model, found.losses, columns, published, currency);
+    const lost = lostInQuestion(wider, losses, {
+      measures: data.measures,
+      by: data.by ?? [],
+      filters: data.filters ?? [],
+      relations: data.relations ?? [],
+    });
+    for (const { label, column } of lost) {
+      add(at, "model_field_lost", { name: label, ...(column === null ? {} : { column }) });
+    }
+  }
   // A widget does not yet say which period to compare with: a metric that asks for it would come
   // out empty.
   for (const name of data.measures) {
-    if (Object.hasOwn(model.measures, name) && usesComparison(model, name)) {
-      add(at, "model_question", { problem: "comparison_required", name });
+    if (Object.hasOwn(wider.measures, name) && usesComparison(wider, name)) {
+      const said = isOwnName(name) ? wider.measures[name]?.label : undefined;
+      add(at, "model_question", { problem: "comparison_required", name: said ?? name });
     }
   }
   const checked = validateDataModelQuestion(
     {
       model: id,
+      columns: columns ?? {},
       measures: data.measures,
       by: data.by ?? [],
       // The value of a variable is not known yet: of that filter only what it names is checked.
@@ -747,7 +792,12 @@ function checkModelData(
   );
   if (checked.ok) return;
   for (const problem of checked.problems) {
-    const name = problem.params.name;
+    const { name: named } = problem.params;
+    // What the page brings is known by its name on screen, not by the one that starts with `_`.
+    const name =
+      typeof named === "string" && isOwnName(named)
+        ? ((wider.measures[named] ?? wider.dimensions[named])?.label ?? named)
+        : named;
     add(at, "model_question", {
       problem: problem.reason,
       ...(name === undefined ? {} : { name }),

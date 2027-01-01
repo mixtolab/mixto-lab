@@ -43,6 +43,7 @@ import {
   type ShapeInput,
   type ShapeRequest,
   type SourceShapeRows,
+  shapeError,
   shapeInSource,
 } from "@mixto/query";
 import { eq } from "drizzle-orm";
@@ -71,6 +72,11 @@ export type ShapesFor = (columns: QueryRunResponse["columns"]) => ReadonlyMap<st
 export interface ShapedQueryRequest {
   /** A workspace dataset. Its published version runs. */
   datasetId: string;
+  /**
+   * A table of a connection that is not a dataset yet: this query is what runs, as a loose one, and
+   * `datasetId` only tells it apart from others. Only the server writes it (ADR 0391).
+   */
+  loose?: { readonly connectionId: string; readonly text: string } | undefined;
   /** The values of its parameters, unchecked. */
   params: unknown;
   /**
@@ -98,6 +104,16 @@ export interface ShapedQueryRequest {
   agent?: { answer: AgentAnswer } | undefined;
   /** The published page it is looked at from (`QueryRunRequest.page`, ADR 0183). */
   page?: QueryRunRequest["page"];
+  /** Nobody asked for this reading (`QueryRunRequest.unasked`, ADR 0359). */
+  unasked?: boolean | undefined;
+  /** What the person accepted to read (`QueryRunRequest.confirmRead`, ADR 0090). */
+  confirmRead?: QueryRunRequest["confirmRead"];
+  /**
+   * Which shapes are worth asking the source again when the rows did not all fit (ADR 0226). Those
+   * that are not end in `truncated_input`. Without it, all of them are. A saved copy is not asked: it
+   * calculates whatever is asked of it.
+   */
+  worthAsking?: ((name: string) => boolean) | undefined;
   /** Who runs the shapes. Without it, the thread group of the process; tests pass their own. */
   runner?: ShapeRunner | undefined;
   /**
@@ -228,6 +244,8 @@ export async function runShapedQuery(
           datasetSource(deps, actor, workspaceId, request),
         )
       : shapeCopy(deps, actor, workspaceId, request, copy);
+  // What is not a dataset has no saved copy.
+  if (request.loose !== undefined) return from(null);
   if (request.copy !== undefined) return from(request.copy);
   const { datasetId, params, signal, limits, page } = request;
   const asked = { datasetId, params, signal, limits, page, ...askedBy(request) };
@@ -245,9 +263,14 @@ function datasetSource(
     extra: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect" | "onColumnSettings">,
   ) =>
     runQuery(deps, actor, workspaceId, {
-      target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
+      target:
+        request.loose === undefined
+          ? { kind: "dataset", datasetId: request.datasetId, source: "published" }
+          : { kind: "ad_hoc", ...request.loose, parameters: [] },
       params: request.params,
       ...askedBy(request),
+      ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+      ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
       ...extra,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.limits === undefined ? {} : { limits: request.limits }),
@@ -375,7 +398,16 @@ async function shapeFrom(
     (place) => shapeRows(deps, actor, workspaceId, request, source, place),
   );
   if (truncated === null) return shaped;
-  return shapeTruncated(actor, request, shaped, truncated, source);
+  const { worthAsking } = request;
+  if (worthAsking === undefined) return shapeTruncated(actor, request, shaped, truncated, source);
+  const inSource = truncated.inSource.filter(([name]) => worthAsking(name));
+  const left = truncated.inSource.filter(([name]) => !worthAsking(name));
+  const asked = await shapeTruncated(actor, request, shaped, { ...truncated, inSource }, source);
+  const results = new Map(asked.results);
+  for (const [name] of left) {
+    results.set(name, { ok: false, error: shapeError("truncated_input") });
+  }
+  return { ...asked, results };
 }
 
 /** What is left to calculate in the source when the result came cut. */

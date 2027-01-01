@@ -2,9 +2,9 @@
  * The pieces of the dataset editor, seen as server HTML in both languages. What is done with them
  * (write, save, publish) is covered by the e2e walkthrough.
  */
-import { type DatasetParameter, plainColumn } from "@mixto/core";
+import { type DatasetColumn, type DatasetParameter, plainColumn } from "@mixto/core";
 import { NextIntlClientProvider } from "next-intl";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InvalidateCache } from "@/components/cache/invalidate-cache";
@@ -14,11 +14,12 @@ import {
   type ReadConfirmationAsk,
   readConfirmationAskOf,
 } from "@/lib/dataset-client";
+import { shownColumns } from "@/lib/dataset-table/table-data";
 import { newParameter } from "@/lib/parameter-form";
 import en from "../../../messages/en.json";
 import es from "../../../messages/es.json";
 import { CachePolicyForm, StaleWarnings } from "./cache-policy-form";
-import { ColumnsPanel } from "./columns-panel";
+import { ColumnLook } from "./column-look";
 import { ComparisonView } from "./comparison-view";
 import { EstimateNotice, ReadConfirmNotice } from "./estimate-notice";
 import { ParametersPanel, problemsOfParameter, rangeColumnChoices } from "./parameters-panel";
@@ -40,6 +41,25 @@ function render(node: ReactNode, locale: "es" | "en" = "es") {
 
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
+/** The rows of a table with what the dataset says of each column, or without saying anything. */
+function Grid(props: {
+  columns: ComponentProps<typeof ResultsGrid>["columns"];
+  rows: ComponentProps<typeof ResultsGrid>["rows"];
+  own?: readonly DatasetColumn[];
+  selected?: string;
+}) {
+  return (
+    <ResultsGrid
+      columns={props.columns}
+      shown={shownColumns(props.columns, props.own ?? [])}
+      rows={props.rows}
+      environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
+      selected={props.selected ?? null}
+      onSelect={() => undefined}
+    />
+  );
+}
+
 describe("tabla de resultados", () => {
   const columns = [
     { name: "tienda", type: "text" as const },
@@ -48,29 +68,45 @@ describe("tabla de resultados", () => {
 
   it("con miles de filas solo pinta las que se ven", () => {
     const rows = Array.from({ length: 5000 }, (_, i) => [`T${i}`, `${i}.50`]);
-    const html = render(<ResultsGrid columns={columns} rows={rows} />);
+    const html = render(<Grid columns={columns} rows={rows} />);
     expect(count(html, "<tr ")).toBeLessThan(40);
     expect(html).toContain("T0");
     expect(html).not.toContain("T4999");
-    expect(html).toContain("5000 filas");
+    expect(html).toContain('aria-rowcount="5001"');
     // The total height is kept with a filler row below.
     expect(html).toMatch(/<tr aria-hidden="true" style="height:\d+px"/);
   });
 
-  it("marca los nulos, alinea los números y dice los tipos", () => {
-    const html = render(<ResultsGrid columns={columns} rows={[["Centro", null]]} />);
+  it("marca los nulos, alinea los números y dice qué trae cada columna", () => {
+    const html = render(<Grid columns={columns} rows={[["Centro", null]]} />);
     expect(html).toContain(">nulo<");
-    expect(html).toContain("decimal");
     expect(html).toContain('scope="col"');
-    const english = render(<ResultsGrid columns={columns} rows={[["Centro", null]]} />, "en");
+    const english = render(<Grid columns={columns} rows={[["Centro", null]]} />, "en");
     expect(english).toContain(">null<");
-    expect(english).toContain("1 row");
+  });
+
+  it("escribe los valores como la columna dice que se ven, y la elegida queda marcada", () => {
+    const own: DatasetColumn[] = [
+      {
+        ...plainColumn("total", "decimal"),
+        label: "Peso",
+        format: "number",
+        decimals: 1,
+        unit: "kg",
+      },
+    ];
+    const html = render(
+      <Grid columns={columns} rows={[["Centro", "1234.56"]]} own={own} selected="total" />,
+    );
+    expect(html).toContain(">Peso<");
+    expect(html).toMatch(/1\.?234,6\skg/u);
+    expect(count(html, 'aria-pressed="true"')).toBe(1);
   });
 
   it("no pinta nada fuera de las filas si no hay ninguna", () => {
-    const html = render(<ResultsGrid columns={columns} rows={[]} />);
+    const html = render(<Grid columns={columns} rows={[]} />);
     expect(count(html, "<tr ")).toBe(1);
-    expect(html).toContain("0 filas");
+    expect(html).toContain('aria-rowcount="1"');
   });
 
   it("las columnas van por posición: un nombre repetido o vacío no pierde celdas", () => {
@@ -79,17 +115,15 @@ describe("tabla de resultados", () => {
       { name: "id", type: "integer" as const },
       { name: "", type: "text" as const },
     ];
-    const html = render(<ResultsGrid columns={repeated} rows={[[1, 2, "x"]]} />);
+    const html = render(<Grid columns={repeated} rows={[[1, 2, "x"]]} />);
     expect(count(html, "<th ")).toBe(3);
-    expect(count(html, "<td ")).toBe(3);
-    expect(html).toContain("(sin nombre)");
-  });
-
-  it("dice cuando el resultado se cortó en el tope", () => {
-    const cut = render(<ResultsGrid columns={columns} rows={[["Centro", "1"]]} truncated />);
-    expect(cut).toContain("El resultado se cortó en el tope de filas");
-    const whole = render(<ResultsGrid columns={columns} rows={[["Centro", "1"]]} />);
-    expect(whole).not.toContain("se cortó");
+    // One more in each row, empty: it takes the room that is left.
+    expect(count(html, "<td ")).toBe(3 + 2);
+    // The one without a name gets one, with which it is chosen; what the source said is its title.
+    expect(html).toContain('title=""');
+    // With the same name, what is said of one holds for both: they are marked together.
+    const both = render(<Grid columns={repeated} rows={[[1, 2, "x"]]} selected="id" />);
+    expect(count(both, 'aria-pressed="true"')).toBe(2);
   });
 
   it("una columna protegida no se muestra como un dato nulo (ADR 0032)", () => {
@@ -102,12 +136,12 @@ describe("tabla de resultados", () => {
       ["Centro", null],
       [null, null],
     ];
-    const html = render(<ResultsGrid columns={withMasked} rows={rows} />);
+    const html = render(<Grid columns={withMasked} rows={rows} />);
     // The header says it, and each cell too: none passes for "nulo".
     expect(count(html, "protegido")).toBe(3);
     // The real null, that of the store of the second row, is still a null.
     expect(count(html, ">nulo<")).toBe(1);
-    const english = render(<ResultsGrid columns={withMasked} rows={rows} />, "en");
+    const english = render(<Grid columns={withMasked} rows={rows} />, "en");
     expect(count(english, "protected")).toBe(3);
     expect(count(english, ">null<")).toBe(1);
   });
@@ -404,10 +438,10 @@ describe("política de caché", () => {
   it("antes de leerla muestra que está cargando, en los dos idiomas", () => {
     const client = {} as never;
     expect(render(<CachePolicyForm client={client} datasetId="d1" />)).toContain(
-      "Cargando la política",
+      "Leyendo cada cuánto se lee",
     );
     expect(render(<CachePolicyForm client={client} datasetId="d1" />, "en")).toContain(
-      "Loading the policy",
+      "Reading how often it is read",
     );
   });
 });
@@ -416,12 +450,12 @@ describe("invalidar la caché", () => {
   it("cada alcance dice qué invalida, en los dos idiomas", () => {
     const run = async () => ({ ok: true as const });
     const dataset = render(<InvalidateCache scope="dataset" run={run} />);
-    expect(dataset).toContain("Invalidar la caché de este dataset");
+    expect(dataset).toContain("Olvidar lo guardado");
     expect(render(<InvalidateCache scope="connection" run={run} />)).toContain(
-      "Invalidar la caché de la conexión",
+      "Olvidar lo guardado de esta conexión",
     );
     expect(render(<InvalidateCache scope="all" run={run} />, "en")).toContain(
-      "Invalidate the whole workspace cache",
+      "Forget everything kept in the workspace",
     );
   });
 });
@@ -639,65 +673,45 @@ describe("lo que el motor cuenta de un rechazo", () => {
   });
 });
 
-describe("guardar una versión", () => {
-  const form = (publishedChanged: boolean, defaultPublish: boolean, locale: "es" | "en" = "es") =>
+describe("publicar", () => {
+  const form = (publishedChanged: boolean, locale: "es" | "en" = "es") =>
     render(
-      <SaveVersionForm
-        busy={false}
-        publishedChanged={publishedChanged}
-        defaultPublish={defaultPublish}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
+      <SaveVersionForm busy={false} publishedChanged={publishedChanged} onSave={() => undefined} />,
       locale,
     );
 
   it("avisa que publicar reemplaza lo publicado cuando no es la base del borrador", () => {
-    expect(form(true, true)).toContain("Si publicas, lo reemplazas");
-    expect(form(true, true, "en")).toContain("If you publish, you replace it");
+    expect(form(true)).toContain("Si publicas, lo reemplazas");
+    expect(form(true, "en")).toContain("If you publish, you replace it");
   });
 
-  it("no avisa si no se va a publicar, o si lo publicado no cambió", () => {
-    expect(form(true, false)).not.toContain("lo reemplazas");
-    expect(form(true, false)).toContain("Publicarla ahora");
-    expect(form(false, true)).not.toContain("lo reemplazas");
+  it("no avisa si lo publicado no cambió, y siempre deja guardar sin publicar", () => {
+    expect(form(false)).not.toContain("lo reemplazas");
+    expect(form(false)).toContain("Guardar como versión, sin publicar");
   });
 });
 
-describe("ajustes por columna", () => {
-  const columns = [
-    { ...plainColumn("region", "text"), label: "Región" },
-    { ...plainColumn("ventas", "decimal"), format: "currency" as const, decimals: 2 },
-  ];
+describe("cómo se ve una columna", () => {
+  const look = (column: DatasetColumn, locale: "es" | "en" = "es", repeated = false) =>
+    render(<ColumnLook column={column} repeated={repeated} onChange={() => undefined} />, locale);
+  const amount = { ...plainColumn("aporte", "decimal"), format: "currency" as const, decimals: 2 };
 
-  it("lista cada columna con sus ajustes, en los dos idiomas", () => {
-    const es = render(<ColumnsPanel columns={columns} onChange={() => undefined} />);
-    expect(es).toContain("region");
-    expect(es).toContain('value="Región"');
-    expect(es).toContain("Dimensión");
-    expect(es).toContain("Medida");
-    expect(es).toContain("Moneda");
-    const en = render(<ColumnsPanel columns={columns} onChange={() => undefined} />, "en");
-    expect(en).toContain("Dimension");
-    expect(en).toContain("Currency");
+  it("un número ofrece su forma, sus decimales y en qué está, en los dos idiomas", () => {
+    const html = look(amount);
+    for (const text of ["Moneda", "Decimales", "Porcentaje"]) expect(html).toContain(text);
+    expect(look(amount, "en")).toContain("Currency");
+    expect(look({ ...amount, format: "number" })).toContain("Unidad");
   });
 
-  it("un texto no ofrece formato de número ni decimales", () => {
-    const html = render(
-      <ColumnsPanel
-        columns={[columns[0] ?? plainColumn("a", "text")]}
-        onChange={() => undefined}
-      />,
-    );
-    expect(html).not.toContain("Moneda");
-    expect(html).not.toContain("Porcentaje");
-    expect(html).toMatch(/id="column-0-decimals"[^>]*disabled/);
+  it("un texto no ofrece forma de número: se ve como llega", () => {
+    const html = look(plainColumn("zona", "text"));
+    expect(html).not.toContain("<select");
+    expect(html).toContain("tal como llega");
   });
 
-  it("sin columnas medidas lo dice", () => {
-    expect(render(<ColumnsPanel columns={[]} onChange={() => undefined} />)).toContain(
-      "Todavía no se mide ningún resultado",
-    );
+  it("una fecha dice qué representa cada fila, salvo que su nombre se repita", () => {
+    expect(look(plainColumn("dia", "date"))).toContain("<select");
+    expect(look(plainColumn("dia", "date"), "es", true)).toContain("dia");
   });
 });
 

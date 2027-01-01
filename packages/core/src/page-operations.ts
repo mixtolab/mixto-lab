@@ -25,6 +25,7 @@ import {
   problemsFromZod,
 } from "./documents-problems";
 import {
+  OWN_NAME_PATTERN,
   PAGE_MAX_BYTES,
   PAGE_MAX_LEVELS,
   PAGE_MAX_WIDGETS,
@@ -70,6 +71,7 @@ export const PAGE_NAMED_MAPS = {
   dataset: "datasets",
   model: "models",
   variable: "variables",
+  measure: "measures",
 } as const;
 /**
  * The header: the only thing `page.set` and `page.unset` touch. It is a closed list. A new key at
@@ -78,7 +80,12 @@ export const PAGE_NAMED_MAPS = {
  */
 export const PAGE_HEADER_KEYS = ["title", "description", "icon", "settings"] as const;
 export type PageNamedKind = keyof typeof PAGE_NAMED_MAPS;
-const NAMED_KINDS = ["dataset", "model", "variable"] as const satisfies readonly PageNamedKind[];
+const NAMED_KINDS = [
+  "dataset",
+  "model",
+  "variable",
+  "measure",
+] as const satisfies readonly PageNamedKind[];
 type NamedVerb = "add" | "set" | "remove";
 
 export const PAGE_OPERATION_KINDS = [
@@ -93,6 +100,9 @@ export const PAGE_OPERATION_KINDS = [
   "variable.add",
   "variable.set",
   "variable.remove",
+  "measure.add",
+  "measure.set",
+  "measure.remove",
   "widget.add",
   "widget.remove",
   "widget.reorder",
@@ -147,17 +157,20 @@ export interface PageChange {
 }
 
 const nameField = z.string().regex(PAGE_NAME_PATTERN);
+/** Those of the page start with `_`: no name of a model does. */
+const entryName = (kind: PageNamedKind) =>
+  kind === "measure" ? z.string().regex(OWN_NAME_PATTERN) : nameField;
 const pathField = z.string().max(PAGE_OPERATION_PATH_MAX);
 const beforeField = z.union([nameField, z.null()]);
 /** The value of an operation is any JSON: `validatePage` checks it at the end. */
 const valueField = z.unknown();
 
 const namedAdd = <K extends PageNamedKind>(kind: K) =>
-  z.strictObject({ op: z.literal(`${kind}.add`), name: nameField, value: valueField });
+  z.strictObject({ op: z.literal(`${kind}.add`), name: entryName(kind), value: valueField });
 const namedSet = <K extends PageNamedKind>(kind: K) =>
-  z.strictObject({ op: z.literal(`${kind}.set`), name: nameField, value: valueField });
+  z.strictObject({ op: z.literal(`${kind}.set`), name: entryName(kind), value: valueField });
 const namedRemove = <K extends PageNamedKind>(kind: K) =>
-  z.strictObject({ op: z.literal(`${kind}.remove`), name: nameField });
+  z.strictObject({ op: z.literal(`${kind}.remove`), name: entryName(kind) });
 
 const operationSchemas = {
   "page.set": z.strictObject({ op: z.literal("page.set"), path: pathField, value: valueField }),
@@ -171,6 +184,9 @@ const operationSchemas = {
   "variable.add": namedAdd("variable"),
   "variable.set": namedSet("variable"),
   "variable.remove": namedRemove("variable"),
+  "measure.add": namedAdd("measure"),
+  "measure.set": namedSet("measure"),
+  "measure.remove": namedRemove("measure"),
   "widget.add": z.strictObject({
     op: z.literal("widget.add"),
     // Of the widget only the `id` is looked at here, which is needed to locate it: the rest, at the
@@ -215,6 +231,9 @@ export const pageChangeSchema = z.strictObject({
       operationSchemas["variable.add"],
       operationSchemas["variable.set"],
       operationSchemas["variable.remove"],
+      operationSchemas["measure.add"],
+      operationSchemas["measure.set"],
+      operationSchemas["measure.remove"],
       operationSchemas["widget.add"],
       operationSchemas["widget.remove"],
       operationSchemas["widget.reorder"],
@@ -242,6 +261,9 @@ const NAMED_OPERATIONS: Readonly<
   "variable.add": { kind: "variable", verb: "add" },
   "variable.set": { kind: "variable", verb: "set" },
   "variable.remove": { kind: "variable", verb: "remove" },
+  "measure.add": { kind: "measure", verb: "add" },
+  "measure.set": { kind: "measure", verb: "set" },
+  "measure.remove": { kind: "measure", verb: "remove" },
 };
 
 // ── The rejections ─────────────────────────────────────────────────────────────────────

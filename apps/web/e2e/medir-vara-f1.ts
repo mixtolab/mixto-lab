@@ -135,7 +135,7 @@ const LEER_LLEGADA = `() => {
  */
 const DESPLAZAR = `async (desde) => {
   const m = window.__m;
-  const vista = document.querySelector('[aria-label="Resultados de la consulta"]');
+  const vista = document.querySelector('[aria-label="Filas de la tabla"]');
   if (!vista) throw new Error("no está la grilla");
   const cuadros = [];
   let maxFilas = 0;
@@ -165,8 +165,11 @@ async function medirGrilla(page: Page, dataset: string, lentitud = 1): Promise<M
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: lentitud });
   }
+  // Opening the table reads its rows on its own: that reading is left out, to measure from touching
+  // the button to the rows.
+  await page.route(`**${API}/queries/run`, (route) => route.abort(), { times: 1 });
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
-  const boton = page.getByRole("button", { name: "Ejecutar", exact: true });
+  const boton = page.getByRole("button", { name: "Leer las filas", exact: true });
   await boton.waitFor({ state: "visible" });
   await page.evaluate(`(${OBSERVAR})(${FILAS_GRILLA})`);
   const vistas = (await page.evaluate(`(${TAREA_DE_CONTROL})()`)) as number;

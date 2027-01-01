@@ -159,6 +159,7 @@ export const widget: WidgetDefinition = {
     // Version 4 (ADR 0339): the sparkline curves between its points, or not.
     4: {
       ...v3,
+      starts: { question: "figure" },
       options: OPTIONS_V3.extend({ smooth: z.boolean().default(true) }),
       optionLabels: { ...v3.optionLabels, smooth: t("Minigráfico curvo", "Curved sparkline") },
       askOnAdd: { ...v3.askOnAdd, trend: ["accent", "smooth"] },

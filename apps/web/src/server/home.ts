@@ -17,7 +17,7 @@ import {
   pageVersion,
   queryRun,
 } from "@mixto/db";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 export interface HomeProgress {
   /** The workspace has at least one connection, or `null` if the person cannot see them. */
@@ -152,7 +152,8 @@ export async function getHomeDatasets(
   workspaceId: string,
   now: Date,
 ): Promise<HomeDataset[]> {
-  if (!can(actor, "query.edit", { type: "query", workspaceId })) return [];
+  if (!can(actor, "query.use", { type: "query", workspaceId })) return [];
+  const writes = can(actor, "query.edit", { type: "query", workspaceId });
   const rows = await db
     .select({
       id: dataset.id,
@@ -171,7 +172,12 @@ export async function getHomeDatasets(
     .leftJoin(connection, eq(connection.id, dataset.connectionId))
     .leftJoin(datasetSaved, eq(datasetSaved.datasetId, dataset.id))
     .leftJoin(datasetCopy, eq(datasetCopy.id, datasetSaved.copyId))
-    .where(eq(dataset.workspaceId, workspaceId))
+    .where(
+      and(
+        eq(dataset.workspaceId, workspaceId),
+        writes ? undefined : isNotNull(dataset.publishedVersionId),
+      ),
+    )
     .orderBy(desc(dataset.updatedAt), dataset.id)
     .limit(MAX_DATASETS);
   const list = rows.map((row) => {

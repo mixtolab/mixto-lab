@@ -7,6 +7,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { chartLook, drawnPage, openTool } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -16,7 +17,6 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-const t = es.pages.panel;
 const editor = es.pages.editor;
 
 async function openEditor(page: Page, options: object, typeVersion: number) {
@@ -46,13 +46,12 @@ async function openEditor(page: Page, options: object, typeVersion: number) {
     },
   ]);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
-  const chart = page
-    .getByRole("region", { name: editor.previewLabel })
-    .getByRole("region", { name: "By day" });
+  const chart = drawnPage(page).getByRole("region", { name: "By day", exact: true });
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
     .press("Enter");
-  const panel = page.getByRole("region", { name: t.label.replace("{name}", "Barras") });
+  await openTool(page, es.pages.strip.look);
+  const panel = chartLook(page, "Barras");
   await expect(panel).toBeVisible();
   return { chart, panel };
 }
@@ -130,6 +129,7 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
     .press("Enter");
+  await openTool(page, es.pages.strip.look);
   await openSection(panel, "Ejes");
   await expect(panel.getByRole("textbox", { name: "Título del eje de valores" })).toHaveValue(
     "Pesos",

@@ -3,7 +3,7 @@
  * validate input and output) and the screens, so it imports nothing from the server. Dates travel
  * as ISO text.
  */
-import { DATASET_COLUMN_TYPES } from "@mixto/core";
+import { DATASET_COLUMN_FORMATS, DATASET_COLUMN_TYPES, questionFormulasSchema } from "@mixto/core";
 import {
   DATA_MODEL_MAX_BYTES,
   dataModelQuestionSchema,
@@ -38,6 +38,18 @@ export const dataModelQueryInput = dataModelQuestionSchema.omit({ model: true })
   confirmRead: z.strictObject({ bytesRead: z.number().nullable() }).optional(),
 });
 
+/** The question to a document that is being edited, as it is on screen (ADR 0360). */
+export const dataModelPreviewInput = dataModelQueryInput.extend({
+  document: z.unknown(),
+  /** Nobody asked for it: what would cost to read is answered only if it is kept. */
+  unasked: z.boolean().optional(),
+});
+
+/** The question to what is published, for a screen that shows it on its own (ADR 0371). */
+export const dataModelFiguresInput = dataModelQueryInput.extend({
+  unasked: z.boolean().optional(),
+});
+
 /** The document is checked in the service, which answers with each problem and its path. */
 export const dataModelDraftInput = z.strictObject({
   document: z.unknown(),
@@ -48,6 +60,15 @@ export const dataModelVersionInput = z.strictObject({
   expectedRevision: z.number().int().min(1).optional(),
   note: z.string().max(5000).nullable().optional(),
   publish: z.boolean().optional(),
+});
+
+/**
+ * Measures of a page to leave in its model (ADR 0390), by the name they have in the page: those are
+ * the names their formulas use to name each other.
+ */
+export const newDataModelMeasuresInput = z.strictObject({
+  measures: questionFormulasSchema,
+  note: z.string().max(5000).nullable().optional(),
 });
 
 export const dataModelRestoreInput = z.strictObject({
@@ -121,6 +142,21 @@ export const dataModelVersionResultDto = z.strictObject({
   published: z.boolean(),
 });
 
+/** The version they are published in and what each one is called in the model. */
+export const newDataModelMeasuresDto = z.strictObject({
+  version: dataModelVersionDto,
+  names: z.record(z.string(), z.string()),
+});
+
+/** The pages that use a model; one whoever asks cannot see goes without its id or its name. */
+export const dataModelPagesDto = z.strictObject({
+  pages: z.array(
+    z.strictObject({ id: z.string(), name: z.string(), measures: z.array(z.string()) }),
+  ),
+  /** Whether they are all of them. */
+  complete: z.boolean(),
+});
+
 const measureDefinition = dataModelSchema.shape.measures.valueType;
 
 export const dataModelMeasuresDto = z.strictObject({
@@ -184,3 +220,24 @@ export const dataModelAnswerDto = z.object({
   summaries: z.array(z.object({ id: z.string(), name: z.string(), tables: z.array(z.string()) })),
 });
 export type DataModelAnswerDto = z.output<typeof dataModelAnswerDto>;
+
+/** What a document that is being edited answers, with each column as a widget receives it. */
+export const dataModelPreviewDto = dataModelAnswerDto.omit({ summaries: true }).extend({
+  columns: z.array(
+    z.object({
+      name: z.string(),
+      type: z.enum(DATASET_COLUMN_TYPES),
+      role: z.enum(["dimension", "measure"]).nullable(),
+      label: z.string().optional(),
+      masked: z.literal(true).optional(),
+      format: z.enum(DATASET_COLUMN_FORMATS).nullable().optional(),
+      decimals: z.number().int().nullable().optional(),
+      currency: z.string().nullable().optional(),
+      unit: z.string().nullable().optional(),
+      divided: z.literal(true).optional(),
+    }),
+  ),
+  /** How many rows there were before the limit, without that of the rest. */
+  rowsBeforeLimit: z.number().int(),
+});
+export type DataModelPreviewDto = z.output<typeof dataModelPreviewDto>;

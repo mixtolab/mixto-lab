@@ -22,7 +22,12 @@
  * (`documents-problems.ts`).
  */
 import { z } from "zod";
-import { DATASET_COLUMN_NAME_MAX_LENGTH, DATE_PRESETS, RANGE_PRESETS } from "./datasets";
+import {
+  DATASET_COLUMN_LABEL_MAX_LENGTH,
+  DATASET_COLUMN_NAME_MAX_LENGTH,
+  DATE_PRESETS,
+  RANGE_PRESETS,
+} from "./datasets";
 import { defineDocument } from "./documents";
 import {
   checkDocumentStructure,
@@ -41,6 +46,7 @@ import {
   type FormulaNode,
   fitsFormulaLimits,
 } from "./formula/nodes";
+import { formulaFormatSchema } from "./measure-format";
 
 // ── Limits ─────────────────────────────────────────────────────────────────────────────
 
@@ -52,6 +58,8 @@ export const PAGE_MAX_WIDGETS = 200;
 export const PAGE_MAX_VARIABLES = 50;
 export const PAGE_MAX_DATASETS = 50;
 export const PAGE_MAX_MODELS = 20;
+/** Measures a page declares by itself. The rest are of its models. */
+export const PAGE_MAX_MEASURES = 100;
 /** Maximum size of the document, in bytes of its JSON in UTF-8. */
 export const PAGE_MAX_BYTES = 1_048_576;
 /**
@@ -546,7 +554,113 @@ const modelDataSchema = z.strictObject({
     .optional(),
   slots: z.record(nameSchema, z.array(nameSchema).min(1).max(PAGE_SLOT_MAX_FIELDS)),
 });
-export type PageModelData = z.output<typeof modelDataSchema>;
+
+/**
+ * A name of a model or, starting with `_`, that of a column the widget brings (ADR 0368). A model
+ * never has one like that, so what it declares later cannot take its place.
+ */
+const MODEL_NAME_PATTERN = /^_?[a-z][a-z0-9_]{0,39}$/;
+export const modelNameSchema = z.string().regex(MODEL_NAME_PATTERN);
+export const OWN_NAME_PATTERN = /^_[a-z][a-z0-9_]{0,39}$/;
+
+/** How a snapshot is put together over time. */
+export const MODEL_OVER_TIME = ["last", "first", "average"] as const;
+
+/** What the person calls it here; without it, it is called like its column or its table. */
+const ownLabel = z.string().min(1).max(120).optional();
+/** Mandatory on a snapshot table, and only there. */
+const ownOverTime = z.enum(MODEL_OVER_TIME).optional();
+
+/**
+ * Something of a table of the model that the model does not declare, and what it is used for: to
+ * separate by it, to calculate a figure, or to count how many rows there are.
+ */
+export const ownColumnSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("dimension"),
+    label: ownLabel,
+    table: nameSchema,
+    column: fieldSchema,
+    /**
+     * It is a date: it can be cut by level, and one with its time has to say it. Whether that time is
+     * the one of the business or a moment is said by the model or, without it, by its values.
+     */
+    date: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("measure"),
+    label: ownLabel,
+    table: nameSchema,
+    column: fieldSchema,
+    agg: z.enum(FIELD_AGGREGATIONS),
+    overTime: ownOverTime,
+  }),
+  z.strictObject({
+    kind: z.literal("rows"),
+    label: ownLabel,
+    table: nameSchema,
+    overTime: ownOverTime,
+  }),
+]);
+export type OwnColumn = z.output<typeof ownColumnSchema>;
+const ownNameSchema = z.string().regex(OWN_NAME_PATTERN);
+export const ownColumnsSchema = z.record(ownNameSchema, ownColumnSchema);
+
+/** What a measure by formula says, whoever declares it. */
+const formulaMeasure = {
+  label: z.string().min(1).max(DATASET_COLUMN_LABEL_MAX_LENGTH),
+  /** What it is, for whoever chooses it and for an agent. */
+  description: z.string().min(1).max(1000).optional(),
+  /**
+   * Its structure, never its text (ADR 0228), with the names of the model: `[tabla].[columna]` and
+   * `[medida]`. One that starts with `_` is another measure of the page.
+   */
+  formula: formulaNodeSchema,
+  /** Without it, the figure is shown according to its type. */
+  format: formulaFormatSchema.optional(),
+  /** Mandatory if the formula summarizes a snapshot table, and only then. */
+  overTime: ownOverTime,
+};
+
+/**
+ * A measure of the page over one of its models (ADR 0390). It is written once and every widget of the
+ * page that names it calculates the same: a copy in each one would drift.
+ */
+export const pageMeasureSchema = z.strictObject({ model: nameSchema, ...formulaMeasure });
+export type PageMeasure = z.output<typeof pageMeasureSchema>;
+
+/**
+ * What a question brings besides what its model declares: the columns of the widget and the measures
+ * of the page it uses. Only a question has the last ones: a widget names them.
+ */
+const questionFormulaSchema = z.strictObject({ kind: z.literal("formula"), ...formulaMeasure });
+export const questionColumnSchema = z.discriminatedUnion("kind", [
+  ...ownColumnSchema.options,
+  questionFormulaSchema,
+]);
+export type QuestionColumn = z.output<typeof questionColumnSchema>;
+export const questionColumnsSchema = z.record(ownNameSchema, questionColumnSchema);
+/** Measures of a page as a question brings them, to leave them in its model. */
+export const questionFormulasSchema = z.record(ownNameSchema, questionFormulaSchema);
+export type QuestionFormulas = z.output<typeof questionFormulasSchema>;
+
+const modelDataV8Schema = modelDataSchema.extend({
+  /** The columns of its own, by the name `measures`, `by`, `filters`, `sort` and `slots` use. */
+  columns: ownColumnsSchema.optional(),
+  measures: z.array(modelNameSchema).min(1).max(50),
+  by: z
+    .array(z.strictObject({ dimension: modelNameSchema, level: nameSchema.optional() }))
+    .min(1)
+    .max(10)
+    .optional(),
+  sort: z
+    .array(z.strictObject({ field: modelNameSchema, direction: z.enum(["asc", "desc"]) }))
+    .min(1)
+    .max(10)
+    .optional(),
+  slots: z.record(nameSchema, z.array(modelNameSchema).min(1).max(PAGE_SLOT_MAX_FIELDS)),
+});
+export type PageModelData = z.output<typeof modelDataV8Schema>;
 
 // ── Layout ─────────────────────────────────────────────────────────────────────────────
 
@@ -671,13 +785,17 @@ const pageWidgetV6Schema = pageWidgetV5Schema.extend({
   /** From 6 on, a date can be grouped by a level. */
   data: dataWith(shapeSchema, compareSchema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV6Schema.extend({
+const pageWidgetV7Schema = pageWidgetV6Schema.extend({
   /**
    * From 7 on, a control says which column of which dataset it filters (ADR 0325). It filters
    * nothing by itself: the rules are in the widgets (`shape.filters`, `modelData.filters`). It is
    * what the editor reads to write those rules in the widgets added afterwards.
    */
   filtersBy: z.strictObject({ dataset: nameSchema, column: fieldSchema }).optional(),
+});
+export const pageWidgetSchema = pageWidgetV7Schema.extend({
+  /** From 8 on, a widget over a model can use a column the model does not declare. */
+  modelData: modelDataV8Schema.optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -716,9 +834,14 @@ export const pageV6Schema = pageV5Schema.extend({
   widgets: z.array(pageWidgetV6Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV7Schema = pageV6Schema.extend({
+  widgets: z.array(pageWidgetV7Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV8Schema = pageV7Schema.extend({
+  /** The measures of the page, by the name its widgets use. Without any, empty. */
+  measures: z.record(ownNameSchema, pageMeasureSchema),
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV7Schema>;
+export type Page = z.output<typeof pageV8Schema>;
 
 /** A single granularity control passed to the dataset already declares the grouping unit.
  * Plain text parameters (even one whose value happens to be "week") do not. */
@@ -746,8 +869,9 @@ export const pageDocument = defineDocument({
     5: pageV5Schema,
     6: pageV6Schema,
     7: pageV7Schema,
+    8: pageV8Schema,
   },
-  current: pageV7Schema,
+  current: pageV8Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
   // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
   // keeps comparing against the whole period.
@@ -761,6 +885,8 @@ export const pageDocument = defineDocument({
     5: (previous) => previous,
     // 7 only adds what a control says it filters: no rule or control saved before changes.
     6: (previous) => previous,
+    // 8 only adds what a widget and a page bring to a model: what names the model keeps its names.
+    7: (previous) => ({ ...(previous as z.output<typeof pageV7Schema>), measures: {} }),
   },
 });
 
@@ -839,10 +965,12 @@ export const PAGE_PROBLEM_REASONS = [
   "formula_too_large",
   /**
    * The formula uses something a widget does not have. `params.what`: `table` (the table of a
-   * model) or `comparison` (`COMPARED` and `CHANGE` in a widget that is not compared with another
-   * period, ADR 0283).
+   * model), `comparison` (`COMPARED` and `CHANGE` in a widget that is not compared with another
+   * period, ADR 0283) or `variable` (in a measure of the page, worth the same in every widget).
    */
   "formula_not_in_widget",
+  /** A measure of the page that uses itself, directly or through another. */
+  "formula_cycle",
   /** The range starts after it ends. */
   "range_reversed",
   /** `days` goes only with `last_days`, and there it is mandatory. */
@@ -964,6 +1092,15 @@ function depthLimit(path: readonly PropertyKey[]): DepthLimit {
     path[shapeAt + 3] === "formula"
   ) {
     const formula = path.slice(0, shapeAt + 4);
+    return {
+      pathLength: formula.length + FORMULA_MAX_LEVELS,
+      maximum: FORMULA_MAX_LEVELS,
+      formula,
+    };
+  }
+  // measures/<name>/formula
+  if (path[0] === "measures" && path[2] === "formula") {
+    const formula = path.slice(0, 3);
     return {
       pathLength: formula.length + FORMULA_MAX_LEVELS,
       maximum: FORMULA_MAX_LEVELS,
@@ -1217,18 +1354,19 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
    * A formula over the caps does not reach the schema, which would read it whole: any one goes in its
    * place, and its problem has already been stated.
    */
+  const formulaOf = (entry: unknown, path: PropertyKey[]) =>
+    at(entry, "formula", (formula) => {
+      if (fitsFormulaLimits(formula)) return formula;
+      problems.push(
+        problem([...path, "formula"], "formula_too_large", { maximum: FORMULA_MAX_NODES }),
+      );
+      return EMPTY_FORMULA;
+    });
   const formulas = (node: unknown, path: PropertyKey[]) =>
     at(node, "shape", (shape) =>
       at(shape, "calculated", (list) => {
         if (!Array.isArray(list) || list.length > MAX_CALCULATED) return list;
-        return each(list, (entry, i) =>
-          at(entry, "formula", (formula) => {
-            if (fitsFormulaLimits(formula)) return formula;
-            const formulaAt = [...path, "shape", "calculated", i, "formula"];
-            problems.push(problem(formulaAt, "formula_too_large", { maximum: FORMULA_MAX_NODES }));
-            return EMPTY_FORMULA;
-          }),
-        );
+        return each(list, (entry, i) => formulaOf(entry, [...path, "shape", "calculated", i]));
       }),
     );
   const result = (node: unknown, path: PropertyKey[]) =>
@@ -1240,6 +1378,11 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
   let doc = at(raw, "datasets", (v) => cap(v, ["datasets"], PAGE_MAX_DATASETS));
   doc = at(doc, "models", (v) => cap(v, ["models"], PAGE_MAX_MODELS));
   doc = at(doc, "variables", (v) => cap(v, ["variables"], PAGE_MAX_VARIABLES));
+  doc = at(doc, "measures", (v) =>
+    each(cap(v, ["measures"], PAGE_MAX_MEASURES), (one, name) =>
+      formulaOf(one, ["measures", name]),
+    ),
+  );
   doc = at(doc, "widgets", (widgets) => {
     // With more widgets than the cap, the schema rejects the list without looking inside.
     if (!Array.isArray(widgets) || widgets.length > PAGE_MAX_WIDGETS) return widgets;
@@ -1425,6 +1568,62 @@ export function* formulaPieces(
   yield { node, path };
   if (node.kind !== "call") return;
   for (const [i, arg] of node.args.entries()) yield* formulaPieces(arg, [...path, "args", i]);
+}
+
+/** The measures of the page a formula uses by itself, each one once. */
+export const pageMeasuresIn = (formula: FormulaNode): readonly string[] => [
+  ...new Set(
+    [...formulaPieces(formula)].flatMap(({ node }) =>
+      node.kind === "measure" && node.name.startsWith("_") ? [node.name] : [],
+    ),
+  ),
+];
+
+type MeasureUses = ReadonlyMap<string, readonly string[]>;
+/** Each measure of the page with the ones it uses by itself. */
+const measureUses = (measures: Page["measures"]): MeasureUses =>
+  new Map(Object.entries(measures).map(([name, one]) => [name, pageMeasuresIn(one.formula)]));
+
+/** Those measures of the page and the ones they use, directly or through another. */
+function withUsedMeasures(uses: MeasureUses, names: Iterable<string>): ReadonlySet<string> {
+  const found = new Set<string>();
+  const pending = [...names];
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    const next = uses.get(name);
+    if (next === undefined || found.has(name)) continue;
+    found.add(name);
+    pending.push(...next);
+  }
+  return found;
+}
+
+/**
+ * What the question of a widget brings (ADR 0368 and 0390): its own columns and the measures of the
+ * page it asks for, with the ones those use. Whoever asks for the data of a widget over a model goes
+ * through here: it is the only place where a measure of the page becomes part of a question.
+ */
+export function questionColumns(
+  page: Pick<Page, "measures">,
+  data: Pick<PageModelData, "model" | "measures" | "columns">,
+): Readonly<Record<string, QuestionColumn>> | undefined {
+  const own = { ...data.columns, ...questionFormulas(page, data.model, data.measures) };
+  return Object.keys(own).length === 0 ? undefined : own;
+}
+
+/** Those measures of the page over that model, with the ones they use, as a question brings them. */
+export function questionFormulas(
+  page: Pick<Page, "measures">,
+  model: string,
+  names: Iterable<string>,
+): QuestionFormulas {
+  const own: QuestionFormulas = {};
+  for (const name of withUsedMeasures(measureUses(page.measures), names)) {
+    const measure = page.measures[name];
+    if (measure === undefined || measure.model !== model) continue;
+    const { model: _model, ...said } = measure;
+    own[name] = { kind: "formula", ...said };
+  }
+  return own;
 }
 
 /**
@@ -1663,12 +1862,56 @@ export function checkPage(page: Page): PageProblem[] {
     return undefined;
   };
 
+  const measureOf = (name: string): PageMeasure | undefined =>
+    Object.hasOwn(page.measures, name) ? page.measures[name] : undefined;
+  const uses = measureUses(page.measures);
+  // What each one reaches, looked at once: a formula can name the same one many times.
+  const reached = new Map([...uses.keys()].map((name) => [name, withUsedMeasures(uses, [name])]));
+  for (const [name, measure] of Object.entries(page.measures)) {
+    const at: PropertyKey[] = ["measures", name];
+    oneLine(measure.label, [...at, "label"]);
+    if (!Object.hasOwn(page.models, measure.model)) {
+      out.push(problem([...at, "model"], "unknown_model", { name: measure.model }));
+    }
+    for (const { node, path } of formulaPieces(measure.formula)) {
+      const here = [...at, "formula", ...path];
+      if (node.kind === "measure" && node.name.startsWith("_")) {
+        const used = measureOf(node.name);
+        if (used?.model !== measure.model) {
+          out.push(problem(here, "unknown_field", { name: node.name }));
+        } else if (reached.get(node.name)?.has(name)) {
+          out.push(problem(here, "formula_cycle", { name: node.name }));
+        }
+      }
+      // It is worth the same in every widget: it does not follow what is chosen on the page. And a
+      // widget over a model does not say yet with which period it is compared.
+      if (node.kind === "variable") {
+        out.push(problem(here, "formula_not_in_widget", { what: "variable" }));
+      }
+      if (node.kind === "call" && PERIOD_FUNCTIONS.includes(node.fn)) {
+        out.push(problem(here, "formula_not_in_widget", { what: "comparison" }));
+      }
+    }
+  }
+
   /** The binding with a model: its variables, and that slots and order name what it asks. */
   const checkModelData = (
     data: PageModelData,
     at: PropertyKey[],
   ): ReadonlyMap<string, PageFieldRole> => {
     const outputs = modelDataFieldRoles(data);
+    for (const name of Object.keys(data.columns ?? {})) {
+      if (measureOf(name)) out.push(problem([...at, "columns", name], "duplicate_name", { name }));
+    }
+    // A name that starts with `_` is one of the columns the widget brings, for what it is used, or a
+    // measure of the page over the same model.
+    const bring = (name: string, role: "dimension" | "measure", path: PropertyKey[]) => {
+      if (!name.startsWith("_")) return;
+      if (role === "measure" && measureOf(name)?.model === data.model) return;
+      const own = Object.hasOwn(data.columns ?? {}, name) ? data.columns?.[name] : undefined;
+      const found = own && (own.kind === "dimension" ? "dimension" : "measure");
+      if (found !== role) out.push(problem(path, "unknown_field", { name }));
+    };
     const seen = new Set<string>();
     const once = (name: string, path: PropertyKey[]) => {
       if (seen.has(name)) out.push(problem(path, "duplicate_name", { name }));
@@ -1676,11 +1919,14 @@ export function checkPage(page: Page): PageProblem[] {
     };
     data.by?.forEach((one, j) => {
       once(one.dimension, [...at, "by", j, "dimension"]);
+      bring(one.dimension, "dimension", [...at, "by", j, "dimension"]);
     });
     data.measures.forEach((name, j) => {
       once(name, [...at, "measures", j]);
+      bring(name, "measure", [...at, "measures", j]);
     });
     data.filters?.forEach((f, j) => {
+      bring(f.field, "dimension", [...at, "filters", j, "field"]);
       if (!("value" in f) || f.value.kind !== "variable") return;
       const kind =
         f.op === "between" ? "between" : f.op === "in" || f.op === "not_in" ? "list" : "scalar";

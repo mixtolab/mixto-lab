@@ -6,6 +6,7 @@ import {
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { rowsOf } from "./table";
 
 /**
  * Reading a file of a folder shared by link, querying it with SQL and refreshing it, end to end
@@ -156,9 +157,9 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
       "select region, count(*) as ventas, sum(monto) as total from ventas group by region order by region",
     );
     await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
+    const resultados = rowsOf(page);
     await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
-    await expect(resultados).toContainText("400.5");
+    await expect(resultados).toContainText("400,5");
     await page.keyboard.press("ControlOrMeta+s");
 
     // Someone changes the file in the folder: refreshing brings the new.
@@ -169,10 +170,7 @@ test("un archivo de una carpeta compartida se lee, se consulta con SQL y se refr
       "Refrescada: 6 filas en la tabla ventas",
     );
     await page.goto(urlDataset);
-    await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Resultados de la consulta" })).toContainText(
-      "1000",
-    );
+    await expect(rowsOf(page)).toContainText("1000");
 
     // The link does not come back through any route or through the screen.
     for (const ruta of [

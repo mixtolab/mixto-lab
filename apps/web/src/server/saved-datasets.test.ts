@@ -60,6 +60,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agentOutputOf, runAgentShapes } from "./agent-data";
 import { setDatasetCachePolicy } from "./cache-settings";
+import { datasetProfile } from "./column-profile";
 import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { chainDatasetUsages, fingerprintToday, publishedQuery } from "./dataset-chain";
@@ -1368,6 +1369,41 @@ describe("un dataset que lee de otros", () => {
     await expect(saveVersion({ db }, ana, { ...target(), publish: true })).rejects.toThrow(
       "A connection query reads no dataset",
     );
+  });
+});
+
+describe("what each column brings (ADR 0371)", () => {
+  const brings = async (id: string, actor: Actor = ana) => {
+    const found = await datasetProfile(deps, actor, workspaceId, {
+      datasetId: id,
+      asked: false,
+      runner,
+    });
+    if (found.kind !== "ready") throw new Error(`expected a summary and got ${found.kind}`);
+    const range = found.columns.find((one) => one.name === "id")?.range;
+    return { rows: found.rows, range, readAt: found.readAt };
+  };
+
+  it("comes from the copy, says when it was read, and is another one when the copy is renewed", async () => {
+    await savedSales();
+    const chained = await derived("Encadenado", { ventas: datasetId }, ALL_SALES);
+    const first = await brings(datasetId);
+    expect(first).toMatchObject({ rows: 3, range: { from: 1, to: 3 } });
+    expect(first.readAt).toBe((await copies())[0]?.readAt.toISOString());
+    expect(await brings(chained)).toMatchObject({ rows: 3, range: { from: 1, to: 3 } });
+
+    // The source has other rows, but nobody has copied them: what is said is what is served.
+    rows = NEXT_ROWS;
+    clock.advance(60_000);
+    const asked = source.activity.queries;
+    expect(await brings(datasetId)).toEqual(first);
+    expect(source.activity.queries).toBe(asked);
+
+    await refresh();
+    const renewed = await brings(datasetId);
+    expect(renewed).toMatchObject({ rows: 4, range: { from: 6, to: 9 } });
+    expect(renewed.readAt).not.toBe(first.readAt);
+    expect(await brings(chained)).toMatchObject({ rows: 4, range: { from: 6, to: 9 } });
   });
 });
 

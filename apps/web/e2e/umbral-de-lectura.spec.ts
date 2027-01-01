@@ -3,6 +3,7 @@ import { FLOWS_QUERY_MAX_ROWS } from "./env";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { openPanel, showQuery, wayTo } from "./table";
 
 /**
  * The read warning threshold of a connection (task 30, ADR 0090), against a real Postgres. A big
@@ -71,7 +72,7 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await expect(confirmacion(page)).toBeVisible();
   await expect(page.getByText(/^Leería unos .*lo estima la fuente/)).toBeVisible();
   await expect(page.getByText(/^La conexión pide confirmar desde/)).toBeVisible();
-  await expect(page.getByText("Ejecuta la consulta para ver sus filas aquí.")).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
 
   // Canceling executes nothing.
   await page.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -118,17 +119,24 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
     .toBe("failed:read_confirmation_required");
 
   // None of that was executed: the history is still empty.
-  await page.getByRole("tab", { name: "Ejecuciones" }).click();
+  const history = await openPanel(page, "history");
+  await history.getByRole("button", { name: "Lecturas" }).click();
   await expect(
-    page.getByText("Este dataset todavía no tiene ejecuciones con estos filtros."),
+    page.getByText("Esta tabla todavía no tiene ejecuciones con estos filtros."),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "Resultados" }).click();
+  await wayTo(page, "history").click();
 
   // Confirming executes what was asked.
   await ejecutar.click();
   await expect(confirmacion(page)).toBeVisible();
-  await page.getByRole("button", { name: "Ejecutar", exact: true }).last().click();
-  await expect(page.getByText(new RegExp(`^${FLOWS_QUERY_MAX_ROWS} filas`))).toBeVisible();
+  await page
+    .getByRole("alert")
+    .filter({ has: confirmacion(page) })
+    .getByRole("button", { name: "Ejecutar", exact: true })
+    .click();
+  await expect(
+    page.getByText(`primeras ${FLOWS_QUERY_MAX_ROWS} filas`, { exact: true }),
+  ).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
   // Under the threshold it executes directly, without asking anything.
@@ -146,9 +154,12 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   );
   expect(quitado.status()).toBe(200);
   await page.reload();
+  await showQuery(page);
   await reemplazarConsulta(page, GRANDE);
   await ejecutar.click();
-  await expect(page.getByText(new RegExp(`^${FLOWS_QUERY_MAX_ROWS} filas`))).toBeVisible();
+  await expect(
+    page.getByText(`primeras ${FLOWS_QUERY_MAX_ROWS} filas`, { exact: true }),
+  ).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
   // The editor was left open without a threshold. Whoever administers the connection sets it now:

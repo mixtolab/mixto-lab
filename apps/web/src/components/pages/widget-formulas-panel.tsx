@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { FormulaEditor } from "@/components/formula-editor/formula-editor";
 import type { FormulaCheck, FormulaTextProblem } from "@/lib/formula-editor/assist";
-import type { DocumentObject, EditorDataset } from "@/lib/page-editor/model";
+import type { DocumentObject, EditorDataset, EditorModel } from "@/lib/page-editor/model";
 import {
   datasetOfWidget,
   formulaWidgets,
@@ -19,6 +19,7 @@ import {
   reviewOfField,
   withFormula,
 } from "@/lib/page-editor/widget-formulas";
+import { DataLink, NoData } from "./data-links";
 
 /** The comparing ones hold only if the widget is compared with another period (ADR 0283). */
 const COMPARING = ["compared", "change"] as const;
@@ -29,6 +30,35 @@ type Problems = readonly {
   readonly params: Readonly<Record<string, unknown>>;
 }[];
 
+/** The models some widget of the page asks, among those whoever edits can use. */
+function modelsInUse(document: DocumentObject, models: readonly EditorModel[]): EditorModel[] {
+  const declared = document.models;
+  if (typeof declared !== "object" || declared === null) return [];
+  const ids = Object.values(declared).map((one: { id?: unknown } | null) =>
+    String(one?.id).toLowerCase(),
+  );
+  return models.filter((model) => ids.includes(model.id));
+}
+
+/** No widget has formulas of its own: where they are written then. */
+function NoFormulas({ models }: { models: readonly EditorModel[] }) {
+  const t = useTranslations("pages.formulas");
+  const links = useTranslations("pages.dataLinks");
+  return (
+    <div className="px-4 py-3">
+      <NoData
+        links={models.map(({ id, name }) => (
+          <DataLink key={id} to={{ kind: "model", id, place: null }}>
+            {links("metricsOf", { name })}
+          </DataLink>
+        ))}
+      >
+        {t(models.length === 0 ? "none" : "inModel")}
+      </NoData>
+    </div>
+  );
+}
+
 /**
  * The calculated fields of each widget, written with the formula editor (F3 task 27). What is applied
  * changes the document as if it had been written in it, and is saved with the rest. The server check says
@@ -37,12 +67,15 @@ type Problems = readonly {
 export function WidgetFormulasPanel({
   document,
   datasets,
+  models,
   review,
   disabled,
   onApply,
 }: {
   document: DocumentObject | null;
   datasets: readonly EditorDataset[];
+  /** Those that can be put on the page: a formula over a model is written in the model. */
+  models: readonly EditorModel[];
   /**
    * The problems and warnings of the last check, or `null` if that of this document has not arrived yet.
    */
@@ -102,7 +135,7 @@ export function WidgetFormulasPanel({
   }, [names, dataset, reviewed, widget, at, review]);
 
   if (document === null) return <p className="px-4 py-3 text-muted-foreground">{t("needsJson")}</p>;
-  if (widget === undefined) return <p className="px-4 py-3 text-muted-foreground">{t("none")}</p>;
+  if (widget === undefined) return <NoFormulas models={modelsInUse(document, models)} />;
 
   const textOf = ({ reason }: FormulaTextProblem) => {
     const key = reason as Parameters<typeof problemText>[0];

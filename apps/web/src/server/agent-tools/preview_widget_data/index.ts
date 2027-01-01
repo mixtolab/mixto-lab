@@ -44,7 +44,7 @@ export const tool = defineTool<AgentToolServices>()({
     title: { es: "Probar los datos de un widget", en: "Preview a widget's data" },
     description: `Returns the data one widget of a page document would receive, up to ${TOOL_MAX_ROWS} rows, without saving anything. Send a whole page document, even one with a single widget: get_widget_type returns an example to start from. Use it to check a binding, and to get totals, groups, rankings and filtered rows. The filters, groupBy, measures, sort and limit of the widget are computed over every row of the dataset. Comparisons are not included.`,
     effect: "read_data",
-    permissions: ["query.edit", "page.edit"],
+    permissions: ["query.use", "page.edit"],
     limits: { ...ROW_LIMITS, maxInputBytes: 1_200_000 },
     list: {
       field: "rows",

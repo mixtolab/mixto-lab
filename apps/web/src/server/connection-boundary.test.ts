@@ -101,6 +101,12 @@ const ENGINE_CALLERS = [
   // The rows of a dataset for an agent (ADR 0271), with the actor of whoever authorized it. Its row
   // and column test is `agent-door/leaks.test.ts`.
   "server/agent-tools/query_dataset/index.ts",
+  // The rows of a table before bringing it (ADR 0391), with the actor of whoever brings it. Its row
+  // and column test is `bring.test.ts`.
+  "server/bring.ts",
+  // How many rows say what is looked for in a table (ADR 0392), with the actor and the limits of
+  // whoever looks for them. Its row and column test is `bring.test.ts`.
+  "server/looks.ts",
   // The question to a data model (ADR 0246): it runs each statement of the model engine with the
   // actor of whoever asks, with each dataset's policy written inside. Its row and column test is
   // `model-query.test.ts`.
@@ -132,6 +138,13 @@ const SHAPED_CALLERS: string[] = [
   // What an agent receives from a dataset (ADR 0271): the tools ask here. Its row and column test is
   // `agent-door/leaks.test.ts`.
   "server/agent-data.ts",
+  // What each column brings (ADR 0371): it is asked with the actor of whoever works with the table,
+  // and what is kept is of what that person can see. Its row and column test is
+  // `column-profile.test.ts`.
+  "server/column-profile.ts",
+  // How many rows of a table are found in another one (ADR 0391), with the actor of whoever joins
+  // them: what is kept is of what that person can see. Its row and column test is `bring.test.ts`.
+  "server/joins.ts",
   // The batch data route (task 8 of F2, ADR 0183): it joins the widgets by dataset and asks each
   // join with the actor of whoever looks. Its row and column test is `page-data.test.ts`.
   "server/page-data.ts",
@@ -143,9 +156,16 @@ const SHAPED_CALLERS: string[] = [
  * neither the row nor the column.
  */
 const MODEL_CALLERS = [
+  // The same questions to the document that is being edited (ADR 0360): it is answered with the
+  // access of whoever asks, and a table is not opened because the document says so. Its row and
+  // column test is `model-query.test.ts`.
+  "app/api/w/[slug]/models/[modelId]/preview/route.ts",
   // The model questions route, and the widgets of a page that ask. Its row and column test is
   // `model-query.test.ts`.
   "app/api/w/[slug]/models/[modelId]/query/route.ts",
+  // The figures of what is published, kept for each person (ADR 0371). Its row and column test is
+  // `column-profile.test.ts`.
+  "server/model-figures.ts",
   "server/page-data.ts",
 ];
 

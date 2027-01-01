@@ -15,6 +15,17 @@ import { readDonut } from "./model";
 import { readOptions } from "./options";
 
 /**
+ * The size of the total by how many characters it has: a long one is written smaller in a small ring,
+ * whose side is the width of the cell these sizes look at.
+ */
+const totalSize = ({ length }: string): string => {
+  if (length <= 6) return "text-title";
+  return length <= 8
+    ? "text-support @cell-sm:text-title"
+    : "text-support @cell-sm:text-body @cell-md:text-title";
+};
+
+/**
  * The donut (ADR 0193): the parts of a total, with the total in the hole and, beside it, the list
  * of parts with their value and their share of the total. What is not greater than zero is not
  * drawn and it is said. States are drawn by the viewer; every text comes from the language keys,
@@ -99,15 +110,17 @@ export default function Donut({
               onPick={onPick}
             />
             {showTotal ? (
-              <p className="pointer-events-none absolute inset-0 m-0 flex flex-col items-center justify-center text-center">
-                <Figure
-                  text={writeTotal(model.rawTotal)}
-                  count={countUp(model.rawTotal, writeTotal)}
-                  size="text-title font-emphasis"
-                  wholeUnit
-                />
-                <span className="text-caption text-muted-foreground">
-                  {written(chosen.totalLabel) ?? t("total")}
+              <p className="pointer-events-none absolute inset-0 m-0 flex items-center justify-center text-center">
+                <span className="@container flex aspect-square h-full max-w-full flex-col items-center justify-center">
+                  <Figure
+                    text={writeTotal(model.rawTotal)}
+                    count={countUp(model.rawTotal, writeTotal)}
+                    size={`${totalSize(writeTotal(model.rawTotal))} font-emphasis`}
+                    wholeUnit
+                  />
+                  <span className="text-caption text-muted-foreground">
+                    {written(chosen.totalLabel) ?? t("total")}
+                  </span>
                 </span>
               </p>
             ) : null}

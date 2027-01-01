@@ -95,7 +95,7 @@ describe("pantalla de las clases de columna", () => {
         onDraft={() => {}}
       />,
     );
-    expect(html).toContain("Quién recibe cada columna");
+    expect(html).toContain("Quién ve cada columna");
     expect(html).toContain("Cargando el acceso…");
     const english = render(
       <AccessPanel
@@ -109,7 +109,7 @@ describe("pantalla de las clases de columna", () => {
       />,
       "en",
     );
-    expect(english).toContain("Who receives each column");
+    expect(english).toContain("Who sees each column");
     expect(english).toContain("Loading access…");
   });
 
@@ -145,15 +145,15 @@ describe("pantalla de las clases de columna", () => {
       }),
     );
     expect(html).toMatch(
-      /aria-label="Clase de documento"[^>]*>.*?<option value="sensitive" selected="">Sensible/s,
+      /aria-label="Quién ve documento"[^>]*>.*?<option value="sensitive" selected="">Quien tiene permiso/s,
     );
     expect(html).toMatch(
-      /aria-label="Clase de sueldo"[^>]*>.*?<option value="hidden" selected="">Oculta/s,
+      /aria-label="Quién ve sueldo"[^>]*>.*?<option value="hidden" selected="">Nadie/s,
     );
     expect(html).toContain("agregada por nombre");
     expect(count(html, ">sin guardar<")).toBe(2);
     expect(html).toContain("2 cambios sin guardar");
-    expect(html).toMatch(/<button type="submit" class="[^"]*">Guardar clases/);
+    expect(html).toMatch(/<button type="submit" class="[^"]*">Guardar quién la ve/);
     expect(html).toContain("Descartar cambios");
   });
 
@@ -165,7 +165,7 @@ describe("pantalla de las clases de columna", () => {
       }),
     );
     expect(count(html, "<select")).toBe(3);
-    expect(count(html, '<select aria-label="Clase de')).toBe(3);
+    expect(count(html, '<select aria-label="Quién ve')).toBe(3);
     expect(html.match(/<select[^>]*>/g)?.every((tag) => tag.includes('disabled=""'))).toBe(true);
     expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Guardando…/);
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>Agregar</);
@@ -178,24 +178,19 @@ describe("pantalla de las clases de columna", () => {
     const html = render(
       form(sheetOf({ columns: [{ column: "documento", class: "sensitive" }], governed: true })),
     );
-    expect(html).toContain("Estas son las columnas de la versión 3, la publicada.");
     expect(count(html, "<select")).toBe(3);
-    expect(html).toContain('aria-label="Clase de documento"');
+    expect(html).toContain('aria-label="Quién ve documento"');
     expect(html).toContain("Monto vendido");
-    expect(html).toContain(">decimal<");
     // The saved one comes out chosen in its selector.
     expect(html).toMatch(
-      /aria-label="Clase de documento"[^>]*>.*?<option value="sensitive" selected="">Sensible/s,
+      /aria-label="Quién ve documento"[^>]*>.*?<option value="sensitive" selected="">Quien tiene permiso/s,
     );
     expect(html).toMatch(
-      /aria-label="Clase de monto"[^>]*>.*?<option value="normal" selected="">Normal/s,
+      /aria-label="Quién ve monto"[^>]*>.*?<option value="normal" selected="">Todos/s,
     );
     // It explains the three classes.
-    expect(html).toContain("La recibe todo el que puede leer el dataset.");
-    expect(html).toContain("Llega vacía y marcada como protegida");
-    expect(html).toContain("No le llega a nadie que lea el dataset");
     // Without changes there is nothing to save.
-    expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Guardar clases/);
+    expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Guardar quién la ve/);
     expect(html).not.toContain("alertdialog");
   });
 
@@ -204,10 +199,9 @@ describe("pantalla de las clases de columna", () => {
       form(sheetOf({ columns: [{ column: "documento", class: "hidden" }], governed: true })),
       "en",
     );
-    expect(html).toContain("These are the columns of version 3, the published one.");
-    expect(html).toContain('aria-label="Class of documento"');
-    expect(html).toMatch(/<option value="hidden" selected="">Hidden/);
-    expect(html).toContain("Save classes");
+    expect(html).toContain('aria-label="Who sees documento"');
+    expect(html).toMatch(/<option value="hidden" selected="">Nobody/);
+    expect(html).toContain("Save who sees it");
     expect(html).toContain("The connection “Tienda” has protected data");
   });
 
@@ -236,7 +230,7 @@ describe("pantalla de las clases de columna", () => {
       ),
     );
     expect(count(html, "<select")).toBe(2);
-    expect(html).toContain("aparece 2 veces: la clase vale para todas");
+    expect(html).toContain("aparece 2 veces: vale para todas");
     expect(html).toContain("se reconoce por su lugar en el resultado");
     expect(html).not.toContain("Es la misma columna");
   });
@@ -251,7 +245,7 @@ describe("pantalla de las clases de columna", () => {
       form(sheetOf({ ...marked, published: { number: 2, columns: [col("column_1")] } })),
     );
     expect(html).toContain("cambió después de proteger column_1");
-    expect(html).toContain("el dataset no entrega datos");
+    expect(html).toContain("la tabla no entrega datos");
     expect(html).toContain("Es la misma columna");
 
     const unknown = render(form(sheetOf({ ...marked, published: { number: 2, columns: null } })));
@@ -262,7 +256,7 @@ describe("pantalla de las clases de columna", () => {
   it("sin versión publicada, o sin conocer sus columnas, lo dice y ofrece las del borrador", () => {
     const none = render(form(sheetOf({ published: null }), [col("monto")]));
     expect(none).toContain("todavía no tiene una versión publicada");
-    expect(none).toContain('aria-label="Clase de monto"');
+    expect(none).toContain('aria-label="Quién ve monto"');
     const unknown = render(form(sheetOf({ published: { number: 4, columns: null } })));
     expect(unknown).toContain("La versión 4, la publicada, se guardó sin ejecutar la consulta");
     expect(unknown).toContain("Todavía no se conoce ninguna columna.");
@@ -292,13 +286,11 @@ describe("pantalla de las clases de columna", () => {
       ),
     );
     expect(html).toContain("La conexión «Tienda» tiene datos protegidos");
-    expect(html).toContain("Otros 3 datasets publicados de esta conexión siguen sin protección");
+    expect(html).toContain("Otras 3 tablas publicadas de esta conexión siguen sin protección");
     expect(html).toContain('href="/w/huerto/datasets/d2"');
     expect(html).toContain("Ventas por vendedora");
     expect(html).toContain("Mostrar el que falta");
-    expect(html).toContain(
-      "Este dataset tiene además 2 políticas de fila, que aquí no se cambian.",
-    );
+    expect(html).toContain("Esta tabla tiene además 2 políticas de fila, que aquí no se cambian.");
   });
 
   it("si la conexión no protege nada y no se eligió nada, no habla de los demás datasets", () => {

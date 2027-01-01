@@ -179,14 +179,15 @@ in one call. Extend the contract for draft effects with two phases, enforced by
 All 16 [existing tools](../apps/web/src/server/agent-tools/) keep their service checks and
 manifest caps. The builder offers the relevant subset for the current job.
 
-| Effect         | Additional permission    | Tools                                                              |
-| -------------- | ------------------------ | ------------------------------------------------------------------ |
-| read_structure | page.view                | describe_workspace, get_theme, list_pages, get_page                |
-| read_structure | page.edit                | get_page_schema, list_widget_types, get_widget_type, validate_page |
-| read_structure | query.edit               | list_connections, list_datasets, get_dataset                       |
-| read_data      | query.edit               | query_dataset, profile_dataset                                     |
-| read_data      | query.edit and page.edit | preview_widget_data                                                |
-| write_draft    | page.edit                | create_page, change_page                                           |
+| Effect         | Additional permission   | Tools                                                              |
+| -------------- | ----------------------- | ------------------------------------------------------------------ |
+| read_structure | page.view               | describe_workspace, get_theme, list_pages, get_page                |
+| read_structure | page.edit               | get_page_schema, list_widget_types, get_widget_type, validate_page |
+| read_structure | query.edit              | list_connections                                                   |
+| read_structure | query.use               | list_datasets, get_dataset                                         |
+| read_data      | query.use               | query_dataset, profile_dataset                                     |
+| read_data      | query.use and page.edit | preview_widget_data                                                |
+| write_draft    | page.edit               | create_page, change_page                                           |
 
 For pages use the [existing operations](adr/0257-the-changes-of-a-page.md) and
 [draft rules](adr/0280-an-agent-creates-and-changes-page-drafts.md). Require edit access

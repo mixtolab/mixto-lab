@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { buttonDanger, buttonSecondary } from "@/components/state-panel";
@@ -28,6 +29,7 @@ const KNOWN_SOURCE = [
  */
 export function ResourceTables({
   tables,
+  datasetHref,
   busy,
   refreshing,
   onRefresh,
@@ -36,6 +38,8 @@ export function ResourceTables({
   onRemove,
 }: {
   tables: TableView[];
+  /** Where a dataset over that table is made; without it, whoever looks cannot make one. */
+  datasetHref?: ((table: string) => string) | undefined;
   busy: boolean;
   /** The table being refreshed and the rows it has read so far. */
   refreshing: { id: string; rows: number } | null;
@@ -112,9 +116,16 @@ export function ResourceTables({
               <p className="text-body text-muted-foreground">{t("noSource")}</p>
             ) : null}
             {table.status === "ready" ? (
-              <p className="break-all font-mono text-caption text-muted-foreground">
-                {t("queryHint", { table: table.table })}
-              </p>
+              <>
+                <p className="break-all font-mono text-caption text-muted-foreground">
+                  {t("queryHint", { table: table.table })}
+                </p>
+                {datasetHref ? (
+                  <Link href={datasetHref(table.table)} className={`self-start ${buttonSecondary}`}>
+                    {t("newDataset")}
+                  </Link>
+                ) : null}
+              </>
             ) : null}
             {isRefreshing ? (
               <p role="status" className="text-body" data-testid={`refreshing-${table.table}`}>

@@ -3,6 +3,7 @@ import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque } from "./helpers";
+import { openPanel } from "./table";
 
 /**
  * A saved dataset end to end (F4 task 3, ADR 0269), with the built app, the Postgres connector and
@@ -29,7 +30,7 @@ test("un refresco que falla deja la copia anterior, y la pantalla lo dice", asyn
   // Live, which is how it starts: there is no copy to show.
   await expect(page.getByRole("radio", { name: /^En vivo/ })).toBeChecked();
   await expect(page.getByTestId("saved-copy")).toHaveCount(0);
-  await page.getByRole("radio", { name: /^Guardado/ }).check();
+  await page.getByRole("radio", { name: /^De una copia/ }).check();
   await page.getByLabel("Tope de filas").fill("5");
   await page.getByLabel("Debería estar al día cada").fill("6");
   await page.getByRole("button", { name: "Guardar cambios" }).click();
@@ -67,11 +68,12 @@ test("un refresco que falla deja la copia anterior, y la pantalla lo dice", asyn
   expect(await filasPublicadas(page.request, dataset)).toEqual({ filas: 4, guardado: true });
 
   // The history tells refreshes apart from queries.
-  await page.getByRole("tab", { name: "Ejecuciones" }).click();
-  await expect(page.getByText("Refresco de un dataset guardado").first()).toBeVisible();
+  const history = await openPanel(page, "history");
+  await history.getByRole("button", { name: "Lecturas" }).click();
+  await expect(page.getByText("Refresco de una tabla guardada").first()).toBeVisible();
 
   // Back to live: the copy goes and the source is queried.
-  await page.getByRole("tab", { name: "Guardado" }).click();
+  await openPanel(page, "reading");
   await page.getByRole("radio", { name: /^En vivo/ }).check();
   await page.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByTestId("saved-copy")).toHaveCount(0);
@@ -89,6 +91,6 @@ test("si la consulta usa datos de quien mira, la pantalla lo avisa y no deja gua
     `select id, {{user.email}} as quien from ${FUENTE.nombre}.ventas order by id`,
   );
   await abrirGuardado(page, dataset);
-  await expect(page.getByRole("radio", { name: /^Guardado/ })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: /^De una copia/ })).toBeDisabled();
   await expect(page.getByRole("alert").filter({ hasText: "user.email" })).toBeVisible();
 });

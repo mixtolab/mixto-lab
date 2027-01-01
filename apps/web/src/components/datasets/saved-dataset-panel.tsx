@@ -82,13 +82,10 @@ export function SavedDatasetPanel({
   }, [watching, load]);
 
   return (
-    <section className="flex max-w-xl flex-col gap-6" aria-labelledby="saved-title">
-      <div className="flex flex-col gap-1">
-        <h3 id="saved-title" className="text-body font-strong">
-          {t("title")}
-        </h3>
-        <p className="text-body text-muted-foreground">{t(derived ? "introDerived" : "intro")}</p>
-      </div>
+    <section className="flex max-w-xl flex-col gap-3" aria-labelledby="saved-title">
+      <h3 id="saved-title" className="text-body font-strong">
+        {t("title")}
+      </h3>
       {saved === null && !failed ? (
         <p role="status" className="text-body text-muted-foreground">
           {t("loading")}
@@ -231,7 +228,7 @@ function SavedForm({
     >
       <fieldset disabled={!saved.mayChange} className="flex flex-col gap-5">
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1.5 text-body font-emphasis">{t("mode.label")}</legend>
+          <legend className="sr-only">{t("mode.label")}</legend>
           {([false, true] as const).map((enabled) => (
             <label key={String(enabled)} className="flex items-start gap-2 text-body">
               <input
@@ -264,7 +261,7 @@ function SavedForm({
         <BlockersNotice blockers={blockers} />
         {form.enabled ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 @sm:grid-cols-2">
               {limit(
                 "maxRows",
                 t("limits.rows"),

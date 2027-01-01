@@ -13,8 +13,8 @@ import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { inputClass } from "@/components/forms/classes";
+import { Segmented } from "@/components/workbench/segmented";
 import type { LocalizedName } from "@/lib/page-editor/model";
-import { Segmented } from "./segmented";
 
 export type Local = (text: LocalizedName) => string;
 

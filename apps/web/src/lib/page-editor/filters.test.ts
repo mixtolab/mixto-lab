@@ -270,7 +270,7 @@ describe("a filter added from the gallery (issue 84)", () => {
 
   it("changes nothing of a saved page on adding a widget", () => {
     // What the gallery saved until now: the control and its variable, without rules.
-    const old = select(emptyPageDocument("P"));
+    const { measures: _measures, ...old } = select(emptyPageDocument("P"));
     const [control] = widgets(old);
     const { filtersBy: _filtersBy, ...plain } = control as Widget;
     const saved = { ...old, schemaVersion: 4, widgets: [plain] };

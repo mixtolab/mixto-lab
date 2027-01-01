@@ -6,8 +6,9 @@
   "sinTelefono": {
     "/": "falta su recorrido en teléfono (menor de K4)",
     "/login/link": "falta su recorrido en teléfono (menor de K4)",
-    "/w/[slug]/connections": "falta su recorrido en teléfono (menor de K4)",
-    "/w/[slug]/datasets": "falta su recorrido en teléfono (menor de K4)",
+    "/w/[slug]/connections": "no pinta nada propio: lleva a los datos, que se recorren en teléfono",
+    "/w/[slug]/datasets": "no pinta nada propio: lleva a los datos, que se recorren en teléfono",
+    "/w/[slug]/models": "no pinta nada propio: lleva a los datos, que se recorren en teléfono",
     "/login/browser": "solo existe en la app de escritorio, que no corre en un teléfono: sign-in-from-the-desktop-app.spec.ts",
     "/login/browser/done": "es la pestaña del navegador del mismo computador donde está la app de escritorio: sign-in-from-the-desktop-app.spec.ts"
   }

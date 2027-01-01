@@ -7,6 +7,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { openTool } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -54,6 +55,7 @@ test("the text of a figure and what the findings say are written on the page", a
     await page
       .getByRole("button", { name: es.viewer.configure.replace("{name}", title) })
       .press("Enter");
+    await openTool(page, es.pages.strip.look);
     const panel = page.getByRole("region", { name: t.label.replace("{name}", type) });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("button", { name: t.seeCode })).toHaveCount(0);

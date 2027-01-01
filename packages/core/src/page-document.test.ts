@@ -8,12 +8,14 @@ import {
   optionProblems,
   PAGE_MAX_BYTES,
   PAGE_MAX_DEPTH,
+  PAGE_MAX_MEASURES,
   PAGE_OPTION_LIST_MAX,
   PAGE_OPTION_TEXT_MAX,
   PAGE_OPTIONS_MAX_DEPTH,
   PAGE_PROBLEM_REASONS,
   type PageProblem,
   pageWidgetSchema,
+  questionColumns,
   scanForCode,
   validatePage,
 } from "./page-document";
@@ -152,7 +154,7 @@ describe("documentos válidos", () => {
     // The page already read does not carry the version: it is compared with its example without it.
     const { schemaVersion, ...converted } = fixture(name.replace("v1", "v4"));
     expect(schemaVersion).toBe(4);
-    expect(result.ok && result.page).toEqual(converted);
+    expect(result.ok && result.page).toEqual({ ...converted, measures: {} });
   });
 
   // What was saved in 2 does not change at all: only the number goes up.
@@ -163,7 +165,7 @@ describe("documentos válidos", () => {
       expect(result.ok && result.upgradedFrom).toBe(2);
       const { schemaVersion, ...same } = fixture(name);
       expect(schemaVersion).toBe(2);
-      expect(result.ok && result.page).toEqual(same);
+      expect(result.ok && result.page).toEqual({ ...same, measures: {} });
     },
   );
 
@@ -173,7 +175,7 @@ describe("documentos válidos", () => {
     expect(result.ok && result.upgradedFrom).toBe(3);
     const { schemaVersion, ...same } = fixture(name);
     expect(schemaVersion).toBe(3);
-    expect(result.ok && result.page).toEqual(same);
+    expect(result.ok && result.page).toEqual({ ...same, measures: {} });
   });
 
   // Nor what was saved in 4: it keeps grouping by whole columns.
@@ -184,7 +186,7 @@ describe("documentos válidos", () => {
       expect(result.ok && result.upgradedFrom).toBe(4);
       const { schemaVersion, ...same } = fixture(name);
       expect(schemaVersion).toBe(4);
-      expect(result.ok && result.page).toEqual(same);
+      expect(result.ok && result.page).toEqual({ ...same, measures: {} });
     },
   );
 
@@ -196,7 +198,7 @@ describe("documentos válidos", () => {
       expect(result.ok && result.upgradedFrom).toBe(5);
       const { schemaVersion, ...same } = fixture(name);
       expect(schemaVersion).toBe(5);
-      expect(result.ok && result.page).toEqual(same);
+      expect(result.ok && result.page).toEqual({ ...same, measures: {} });
     },
   );
 
@@ -213,7 +215,7 @@ describe("documentos válidos", () => {
     expect(result.ok && result.upgradedFrom).toBe(6);
     const { schemaVersion, ...same } = fixture(name);
     expect(schemaVersion).toBe(6);
-    expect(result.ok && result.page).toEqual(same);
+    expect(result.ok && result.page).toEqual({ ...same, measures: {} });
   });
 
   it.each([
@@ -223,6 +225,24 @@ describe("documentos válidos", () => {
     "v7-formulas",
     "v7-same-point",
     "v7-date-level",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(7);
+    const { schemaVersion, ...same } = fixture(name);
+    expect(schemaVersion).toBe(7);
+    expect(result.ok && result.page).toEqual({ ...same, measures: {} });
+  });
+
+  it.each([
+    "v8-five-widgets",
+    "v8-all-parts",
+    "v8-empty",
+    "v8-formulas",
+    "v8-same-point",
+    "v8-date-level",
+    "v8-model-metrics",
+    "v8-own-columns",
+    "v8-page-measures",
   ])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(null);
@@ -245,6 +265,199 @@ describe("documentos válidos", () => {
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
+  });
+});
+
+describe("a widget over a model brings its own columns (ADR 0368)", () => {
+  const bringing = (change: (data: Json) => void = () => {}) => {
+    const doc = structuredClone(fixture("v8-own-columns"));
+    change(obj(widget(doc, 0).modelData));
+    return doc;
+  };
+
+  it("before version 8 a page cannot have them", () => {
+    const doc = bringing();
+    doc.schemaVersion = 7;
+    expect(pathAndReason(doc).map(([path]) => path)).toContain("/widgets/0/modelData/columns");
+  });
+
+  it.each<[string, (data: Json) => void, [string, string][]]>([
+    [
+      "a name that starts with `_` and nobody brought",
+      (data) => {
+        const { _altura_max: _gone, ...rest } = obj(data.columns);
+        data.columns = rest;
+      },
+      [["/widgets/0/modelData/measures/1", "unknown_field"]],
+    ],
+    [
+      "a figure used to separate",
+      (data) => {
+        data.by = [{ dimension: "_altura_max" }];
+        data.measures = ["venta"];
+        data.slots = { columns: ["venta"] };
+        delete data.sort;
+      },
+      [["/widgets/0/modelData/by/0/dimension", "unknown_field"]],
+    ],
+    [
+      "a filter by a column nobody brought",
+      (data) => {
+        data.filters = [{ field: "_otra", op: "not_null" }];
+      },
+      [["/widgets/0/modelData/filters/0/field", "unknown_field"]],
+    ],
+  ])("refuses %s", (_name, change, expected) => {
+    expect(pathAndReason(bringing(change))).toEqual(expected);
+  });
+});
+
+describe("a page has measures of its own (ADR 0390)", () => {
+  const measured = (change: (doc: Json) => void = () => {}) => {
+    const doc = structuredClone(fixture("v8-page-measures"));
+    change(doc);
+    return doc;
+  };
+  const measureIn = (doc: Json, name: string) => obj(obj(doc.measures)[name]);
+  const uses = (name: string): Json => ({ kind: "measure", name });
+  const call = (fn: string, ...args: Json[]): Json => ({ kind: "call", fn, args });
+  const nested = (levels: number): Json =>
+    levels === 0 ? uses("lluvia") : call("not", nested(levels - 1));
+
+  it("before version 8 a page has none, and one saved before is left without any", () => {
+    const doc = measured();
+    doc.schemaVersion = 7;
+    expect(pathAndReason(doc)).toContainEqual(["/measures", "unknown_key"]);
+    const before = validatePage(fixture("v7-model-metrics"));
+    expect(before.ok && before.page.measures).toEqual({});
+  });
+
+  it("what the question of a widget brings: its columns, and the measures it uses with theirs", () => {
+    const checked = validatePage(measured());
+    if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+    const { page } = checked;
+    const brought = page.widgets.map(
+      (one) => one.modelData && questionColumns(page, one.modelData),
+    );
+    // The first one names a single measure, which uses another of the page.
+    expect(Object.keys(brought[0] ?? {}).sort()).toEqual(["_agua_por_estacion", "_estaciones"]);
+    const { model: _model, ...said } = page.measures._estaciones ?? {};
+    expect(brought[0]?._estaciones).toEqual({ kind: "formula", ...said });
+    expect(Object.keys(brought[1] ?? {}).sort()).toEqual(["_altura", "_zona"]);
+    // And one that brings nothing says so: its question is the same as always.
+    const [first] = page.widgets;
+    if (!first?.modelData) throw new Error("The example has no widget over a model");
+    expect(questionColumns(page, { ...first.modelData, measures: ["lluvia"] })).toBeUndefined();
+  });
+
+  it.each<[string, (doc: Json) => void, [string, string][]]>([
+    [
+      "one over a model the page does not name",
+      (doc) => {
+        measureIn(doc, "_altura").model = "otro";
+      },
+      [
+        ["/measures/_altura/model", "unknown_model"],
+        ["/widgets/1/modelData/measures/0", "unknown_field"],
+      ],
+    ],
+    [
+      "one that uses another the page does not have",
+      (doc) => {
+        measureIn(doc, "_altura").formula = call("round", uses("_nadie"));
+      },
+      [["/measures/_altura/formula/args/0", "unknown_field"]],
+    ],
+    [
+      "one that uses itself through another",
+      (doc) => {
+        measureIn(doc, "_estaciones").formula = call("round", uses("_agua_por_estacion"));
+      },
+      [
+        ["/measures/_agua_por_estacion/formula/args/1", "formula_cycle"],
+        ["/measures/_estaciones/formula/args/0", "formula_cycle"],
+      ],
+    ],
+    [
+      "one that follows what is chosen on the page",
+      (doc) => {
+        measureIn(doc, "_altura").formula = { kind: "variable", name: "region" };
+      },
+      [["/measures/_altura/formula", "formula_not_in_widget"]],
+    ],
+    [
+      "one that looks at another period",
+      (doc) => {
+        measureIn(doc, "_altura").formula = call("compared", uses("lluvia"));
+      },
+      [["/measures/_altura/formula", "formula_not_in_widget"]],
+    ],
+    [
+      "one called like a column of the widget",
+      (doc) => {
+        const data = obj(widget(doc, 1).modelData);
+        obj(data.columns)._altura = obj(data.columns)._zona;
+      },
+      [["/widgets/1/modelData/columns/_altura", "duplicate_name"]],
+    ],
+    [
+      "one used to separate",
+      (doc) => {
+        obj(widget(doc, 1).modelData).by = [{ dimension: "_altura" }];
+        obj(widget(doc, 1).modelData).measures = ["lluvia"];
+        obj(widget(doc, 1).modelData).slots = { columns: ["lluvia"] };
+      },
+      [["/widgets/1/modelData/by/0/dimension", "unknown_field"]],
+    ],
+    [
+      "a name a model could have",
+      (doc) => {
+        obj(doc.measures).altura = measureIn(doc, "_altura");
+      },
+      [["/measures/altura", "bad_name"]],
+    ],
+    [
+      "a name that takes more than one line",
+      (doc) => {
+        measureIn(doc, "_altura").label = "Altura\nmedia";
+      },
+      [["/measures/_altura/label", "control_character"]],
+    ],
+    [
+      "a formula over the caps, said once",
+      (doc) => {
+        measureIn(doc, "_altura").formula = nested(250);
+      },
+      [["/measures/_altura/formula", "formula_too_large"]],
+    ],
+    [
+      "more measures than fit",
+      (doc) => {
+        const one = measureIn(doc, "_altura");
+        doc.measures = Object.fromEntries(
+          Array.from({ length: PAGE_MAX_MEASURES + 1 }, (_, i) => [`_m${i}`, one]),
+        );
+      },
+      [["/measures", "too_many"]],
+    ],
+  ])("refuses %s", (_name, change, expected) => {
+    expect(pathAndReason(measured(change))).toEqual(expected);
+  });
+
+  it("the most measures there can be, each one using the rest, are checked at once", () => {
+    const names = Array.from({ length: PAGE_MAX_MEASURES }, (_, i) => `_m${i}`);
+    const doc = measured((one) => {
+      const { formula: _formula, ...rest } = measureIn(one, "_altura");
+      one.measures = Object.fromEntries(
+        names.map((name, i) => [
+          name,
+          { ...rest, formula: call("coalesce", ...names.slice(i + 1).map(uses), uses("lluvia")) },
+        ]),
+      );
+      one.widgets = [];
+    });
+    // Going through each path, and not each measure once, would double with each one and never end.
+    expect(validatePage(doc).ok).toBe(true);
   });
 });
 
@@ -1022,6 +1235,18 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     { what: "comparison" },
   ],
   [
+    "a measure of the page that uses itself",
+    (d) => {
+      toCurrent(d);
+      d.schemaVersion = 8;
+      d.models = { clima: { id: "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192" } };
+      d.measures = { _agua: { model: "clima", label: "Agua", formula: field("_agua") } };
+    },
+    "/measures/_agua/formula",
+    "formula_cycle",
+    { name: "_agua" },
+  ],
+  [
     "comparación con una medida que la forma no entrega",
     (d) => (data(d, 0).compare = { against: { kind: "measure", field: "meta" } }),
     "/widgets/0/data/compare/against/field",
@@ -1563,11 +1788,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 8)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 9)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 8, currentVersion: 7 },
+        params: { schemaVersion: 9, currentVersion: 8 },
       },
     ]);
   });

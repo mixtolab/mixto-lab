@@ -30,9 +30,9 @@ export interface WidgetChangeLine {
 }
 
 export interface NamedChangeLine {
-  readonly kind: "dataset" | "model" | "variable";
+  readonly kind: "dataset" | "model" | "measure" | "variable";
   readonly name: string;
-  /** What the page points at (dataset or model), or the label of the filter; `null` without one. */
+  /** What the page points at (dataset or model), or the label of the measure or filter; `null` without one. */
   readonly ref: string | null;
   readonly change: ChangeKind;
 }
@@ -82,6 +82,7 @@ function namedLines(published: Page, next: Page): NamedChangeLine[] {
   const maps = [
     ["dataset", published.datasets, next.datasets],
     ["model", published.models, next.models],
+    ["measure", published.measures, next.measures],
     ["variable", published.variables, next.variables],
   ] as const;
   return maps.flatMap(([kind, before, after]) => {

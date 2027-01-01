@@ -22,6 +22,7 @@ describe("la pregunta a un modelo", () => {
       ok: true,
       question: {
         model: MODEL,
+        columns: {},
         measures: ["venta"],
         by: [],
         filters: [],

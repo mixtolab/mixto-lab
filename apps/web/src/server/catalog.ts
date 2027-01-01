@@ -244,6 +244,44 @@ export async function getCatalogResource(
   return { summary: publicSummary(loaded.summary), resource };
 }
 
+// ── What there is to bring ─────────────────────────────────────────────────────────────
+
+/** A table of the saved catalog, with its columns. */
+interface CataloguedTable {
+  readonly path: readonly string[];
+  readonly rows: number | null;
+  readonly columns: readonly Pick<CatalogColumn, "name" | "type">[];
+}
+
+/**
+ * The tables of the saved catalog, for the list of what can be brought (ADR 0391). It does not look
+ * at who asks: whoever calls it already knows they see the whole connection. `null` if the catalog
+ * has not been read yet.
+ */
+export async function catalogTables(
+  db: Database,
+  target: Target,
+  { q, limit }: { readonly q: string; readonly limit: number },
+): Promise<{ total: number; tables: { path: string[]; rows: number | null }[] } | null> {
+  const first = await loadSummary(db, target);
+  const loaded = first === null ? null : await loadIndex(db, target, first);
+  if (loaded === null) return null;
+  const { total, resources } = searchCatalog(loaded.index, { q, limit });
+  return { total, tables: resources.map(({ path, rowCount }) => ({ path, rows: rowCount })) };
+}
+
+/** One of them. The same as above: whoever calls it already looked at who asks. */
+export async function catalogTable(
+  db: Database,
+  target: Target,
+  path: readonly string[],
+): Promise<CataloguedTable | null> {
+  const first = await loadSummary(db, target);
+  const loaded = first === null ? null : await loadIndex(db, target, first);
+  const found = loaded === null ? null : findResource(loaded.index, path);
+  return found === null ? null : { path: found.path, rows: found.rowCount, columns: found.columns };
+}
+
 // ── The editor names ─────────────────────────────────────────────────────────────
 
 /** How many tables a name search for the editor returns, at most. */

@@ -46,9 +46,17 @@ import {
   type PageWidget,
   pageComparisonRuleNames,
   pageVariableSchema,
+  questionColumns,
   widgetDataVariables,
 } from "@mixto/core";
-import { type DataModel, type DataModelAnswer, measureDivides } from "@mixto/core/data-model";
+import {
+  type DataModel,
+  type DataModelAnswer,
+  isOwnName,
+  measureDivides,
+  type OwnColumns,
+  withOwnColumns,
+} from "@mixto/core/data-model";
 import { formulaDivides } from "@mixto/core/formula";
 import { workspace } from "@mixto/db";
 import {
@@ -75,6 +83,7 @@ import { type AgentShapeOutcome, agentOutputOf, isSummary, runAgentShapes } from
 import { columnFormats } from "./column-formats";
 import { comparisonFailure } from "./comparison-failure";
 import { older, runAsOf } from "./data-as-of";
+import { publishedDataModels } from "./data-models";
 import { variableTypesOf } from "./formula-context";
 import { askDataModel } from "./model-query";
 import type { OpenPageData, PageDataProvider } from "./page-viewer";
@@ -167,6 +176,13 @@ export interface PageDataOptions {
    * sensitive columns come empty and each connection's level for agents applies.
    */
   readonly reader?: "agent" | undefined;
+  /** Whoever asks edits the page: a widget that fails says which field it is missing. */
+  readonly naming?: boolean | undefined;
+  /**
+   * Nobody asked for these data: a screen opens with them (ADR 0359). From a source that charges for
+   * each reading only what is already kept comes; the rest says `nothing_kept`.
+   */
+  readonly unasked?: boolean | undefined;
 }
 
 type Binding = NonNullable<PageWidget["data"]>;
@@ -319,6 +335,8 @@ export function dataFingerprint(page: Page, widget: PageWidget): string {
     data && page.datasets[data.dataset],
     modelData,
     modelData && page.models[modelData.model],
+    // With the formulas of the page it uses: changing one reads its data again.
+    modelData && questionColumns(page, modelData),
     widgetDataVariables(widget).map((name) => page.variables[name]),
     [...pointFields(widget), ...optionFields(widget.options)].sort(),
   ]);
@@ -519,9 +537,11 @@ interface ModelAsk {
   readonly slots: ModelBinding["slots"];
 }
 
+type ModelWidgetQuestion = Readonly<Record<string, unknown>> & { readonly columns?: OwnColumns };
+
 export interface ModelGroup {
   readonly modelId: string;
-  readonly question: Readonly<Record<string, unknown>>;
+  readonly question: ModelWidgetQuestion;
   readonly asks: ModelAsk[];
 }
 
@@ -530,9 +550,11 @@ export interface ModelGroup {
  * the shape of a dataset (`filterOperand`).
  */
 function questionOf(
+  page: Pick<Page, "measures">,
   data: ModelBinding,
   variables: Record<string, unknown>,
-): Readonly<Record<string, unknown>> {
+): ModelWidgetQuestion {
+  const columns = questionColumns(page, data);
   const filters = (data.filters ?? []).flatMap((filter): Record<string, unknown>[] => {
     if (!("value" in filter)) return [{ field: filter.field, op: filter.op }];
     const chosen = filterOperand(filter.value, variables);
@@ -540,6 +562,7 @@ function questionOf(
   });
   // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
+    ...(columns === undefined ? {} : { columns }),
     measures: data.measures,
     by: data.by ?? [],
     filters,
@@ -554,18 +577,18 @@ function questionOf(
 /** Joins the widgets that ask the same thing to the same model. */
 export function groupModelWidgets(
   widgets: readonly PageWidget[],
-  models: Page["models"],
+  page: Pick<Page, "models" | "measures">,
   variables: Record<string, unknown>,
 ): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
   for (const widget of widgets) {
     const data = widget.modelData;
     if (data === undefined) continue;
-    const model = models?.[data.model];
+    const model = page.models[data.model];
     // The published document already validated that the alias exists.
     if (model === undefined) continue;
     const modelId = model.id.toLowerCase();
-    const question = questionOf(data, variables);
+    const question = questionOf(page, data, variables);
     const key = canonical([modelId, question]);
     const group = groups.get(key) ?? { modelId, question, asks: [] };
     groups.set(key, group);
@@ -574,8 +597,23 @@ export function groupModelWidgets(
   return [...groups.values()];
 }
 
+/**
+ * How a column the widget brings is calculated (ADR 0368), like that of a dataset: two of the same
+ * column (its lowest and its highest) are told apart by it. That of the model has a name of its own.
+ */
+function calculationOf(
+  model: DataModel,
+  { name, role }: DataModelAnswer["columns"][number],
+): Pick<WidgetResult["columns"][number], "agg"> {
+  const measure =
+    role === "measure" && isOwnName(name) && Object.hasOwn(model.measures, name)
+      ? model.measures[name]
+      : undefined;
+  return measure?.value.kind === "aggregate" ? { agg: measure.value.agg } : {};
+}
+
 /** The setting of a column according to the measure or dimension of the model it comes from. */
-function modelColumn(
+export function modelColumn(
   model: DataModel,
   column: DataModelAnswer["columns"][number],
 ): WidgetResult["columns"][number] {
@@ -590,7 +628,8 @@ function modelColumn(
     name: column.name,
     type: column.type,
     role: column.role,
-    label: piece?.label ?? column.name,
+    label: column.label ?? piece?.label ?? column.name,
+    ...calculationOf(model, column),
     ...(column.masked === undefined ? {} : { masked: column.masked }),
     ...(column.role === "measure" && measureDivides(model, column.name)
       ? { divided: true as const }
@@ -641,12 +680,25 @@ function tooMuchData({ details }: AppError): boolean {
 }
 
 /**
- * What is missing is a copy: that of the dataset, or those that join the tables of a model (ADR
- * 0272).
+ * What is missing is something kept: the copy of the dataset, those that join the tables of a model
+ * (ADR 0272), or an earlier reading of what nobody asked for (ADR 0359).
  */
-const COPY_CAUSES = ["saved_copy_missing", "needs_saved_copy"] as const;
+const KEPT_CAUSES = ["saved_copy_missing", "needs_saved_copy", "nothing_kept"] as const;
 
-export function errorPart(widget: string, error: AppError): WidgetDataPart {
+/**
+ * The field a widget asks for and is not there, by the name it is asked with: a column of its
+ * dataset, or a metric or a cut of its model. It is not told apart from one whoever asks cannot see.
+ */
+function missingField(error: AppError): string | null {
+  if (error.code !== "validation_failed") return null;
+  const { problem, reason, field, name, measure } = error.details;
+  const missing =
+    problem === "unknown_field" ? field : reason === "unknown_name" ? (measure ?? name) : null;
+  return typeof missing === "string" ? missing : null;
+}
+
+/** `naming`: whoever asks edits the page, and is told which field is missing. */
+export function errorPart(widget: string, error: AppError, naming = false): WidgetDataPart {
   if (error.code === "forbidden") return { widget, status: "forbidden" };
   const sourceClass = DATA_SOURCE_CLASSES.find((c) => c === error.details.errorClass);
   const { problem, cause } = error.details;
@@ -655,14 +707,16 @@ export function errorPart(widget: string, error: AppError): WidgetDataPart {
     // edits the page.
     (c) => c === (problem === "invalid_formula" ? problem : cause),
   );
-  const copyCause = COPY_CAUSES.find((c) => c === error.details.reason);
+  const keptCause = KEPT_CAUSES.find((c) => c === error.details.reason);
+  const missing = missingField(error);
   return {
     widget,
     status: "error",
     code: error.code,
     ...(error.code === "source_error" && sourceClass ? { sourceClass } : {}),
     ...(tooMuchData(error) ? { cause: "too_much_data" } : {}),
-    ...(copyCause === undefined ? {} : { cause: copyCause }),
+    ...(keptCause === undefined ? {} : { cause: keptCause }),
+    ...(missing === null ? {} : { cause: "missing_field", ...(naming ? { field: missing } : {}) }),
     ...(error.code === "validation_failed" && shapeCause ? { shapeCause } : {}),
   };
 }
@@ -701,6 +755,7 @@ function partsOf(
   settings: readonly ColumnSettings[],
   comparisons: ReadonlyMap<string, ComparisonOutcome>,
   withheld: ReadonlyMap<string, WithheldFromAgent>,
+  naming: boolean,
 ): WidgetDataPart[] {
   const toWidgetResult = (key: string, result: ShapedResult): WidgetResult => {
     const request = group.shapes.get(key);
@@ -724,13 +779,13 @@ function partsOf(
         error: new AppError("internal", "The shape did not come back"),
       };
     const main = outcome(ask.main);
-    if (!main.ok) return errorPart(ask.widget, main.error);
+    if (!main.ok) return errorPart(ask.widget, main.error, naming);
     const extra: Record<string, WidgetResult> = {};
     const shaped = [{ request: group.shapes.get(ask.main), result: main.result }];
     for (const [name, key] of ask.extra) {
       const got = outcome(key);
       // A widget draws all its shapes or none: a missing totals row would mislead.
-      if (!got.ok) return errorPart(ask.widget, got.error);
+      if (!got.ok) return errorPart(ask.widget, got.error, naming);
       extra[name] = toWidgetResult(key, got.result);
       shaped.push({ request: group.shapes.get(key), result: got.result });
     }
@@ -811,7 +866,7 @@ async function* serve(
   const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
   const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param, variables);
-  const modelGroups = groupModelWidgets(open.widgets, open.page.document.models, values.shape);
+  const modelGroups = groupModelWidgets(open.widgets, open.page.document, values.shape);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
   const failureOf = (error: unknown, context: Record<string, string>): AppError => {
@@ -829,6 +884,31 @@ async function* serve(
   // Whoever only sees the page runs its datasets through it (ADR 0183): the engine checks that the
   // published version declares them.
   const via = { pageId: open.page.view.id };
+
+  const naming = options.naming === true;
+  /** The missing field of a model by the name the person gave it, while the model still says it. */
+  const withModelLabels = async (
+    { modelId, question }: ModelGroup,
+    parts: WidgetDataPart[],
+  ): Promise<WidgetDataPart[]> => {
+    if (!parts.some((part) => part.status === "error" && part.field !== undefined)) return parts;
+    // The label is a courtesy: if it cannot be read, the widget still says why it failed.
+    const published = await publishedDataModels(deps.db, workspaceId, [modelId]).then(
+      (models) => models.get(modelId),
+      () => undefined,
+    );
+    // One the page brings is known by its column or by its name (ADR 0368 and 0390).
+    const model = published && withOwnColumns(published, question.columns);
+    const labelOf = (name: string) =>
+      [model?.measures, model?.dimensions].flatMap((all) =>
+        all !== undefined && Object.hasOwn(all, name) ? [all[name]?.label ?? name] : [],
+      )[0] ?? name;
+    return parts.map((part) =>
+      part.status === "error" && part.field !== undefined
+        ? { ...part, field: labelOf(part.field) }
+        : part,
+    );
+  };
 
   const forAgent = options.reader === "agent";
   const agentReadsRows = async (datasetId: string) =>
@@ -882,6 +962,7 @@ async function* serve(
           runner: options.runner,
           page: via,
           copy,
+          unasked: options.unasked,
           agent: forAgent,
           onColumnSettings: (found) => {
             columnSettings = found;
@@ -924,6 +1005,7 @@ async function* serve(
         runner: options.runner,
         page: via,
         copy,
+        unasked: options.unasked,
       };
       let shaped: Awaited<ReturnType<typeof runShapedQuery | typeof runAgentShapes>>;
       try {
@@ -958,12 +1040,12 @@ async function* serve(
         ...(late ? { stale: true } : {}),
         ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
       };
-      return partsOf(group, results, columnSettings, comparisons, withheld).map((part) =>
+      return partsOf(group, results, columnSettings, comparisons, withheld, naming).map((part) =>
         part.status === "ok" ? { ...part, ...marks } : part,
       );
     } catch (error) {
       const failure = failureOf(error, { datasetId: group.datasetId });
-      return group.asks.map((ask) => errorPart(ask.widget, failure));
+      return group.asks.map((ask) => errorPart(ask.widget, failure, naming));
     }
   };
 
@@ -974,6 +1056,7 @@ async function* serve(
         question: group.question,
         origin: forAgent ? "agent" : "page",
         page: { pageId: open.page.view.id },
+        unasked: options.unasked,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
       const notices = [...new Set(answer.notices.map((notice) => notice.code))].filter(
@@ -991,12 +1074,13 @@ async function* serve(
           };
         } catch (error) {
           if (!isAppError(error)) throw error;
-          return errorPart(ask.widget, error);
+          return errorPart(ask.widget, error, naming);
         }
       });
     } catch (error) {
       const failure = failureOf(error, { modelId: group.modelId });
-      return group.asks.map((ask) => errorPart(ask.widget, failure));
+      const parts = group.asks.map((ask) => errorPart(ask.widget, failure, naming));
+      return naming ? await withModelLabels(group, parts) : parts;
     }
   };
 

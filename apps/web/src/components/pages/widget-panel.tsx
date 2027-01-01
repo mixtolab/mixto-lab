@@ -2,21 +2,21 @@
 
 import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
 /**
- * What can be changed of the chosen widget without writing its code (ADR 0329). It is drawn from
- * what the type declares and names none: which options go together comes from its panel, and each
- * control from its schema. Each change is a change of the document, like any other of the editor.
+ * How the chosen widget looks, without writing its code (ADR 0329); its data are chosen over the
+ * page (ADR 0388). It is drawn from what the type declares and names none: which options go together
+ * comes from its panel, and each control from its schema. Each change is a change of the document,
+ * like any other of the editor.
  */
-import { iconButtonClass } from "@mixto/ui";
 import { conditionHolds } from "@mixto/widgets/panel";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
-import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
+import { SidePanel } from "@/components/workbench/side-panel";
 import { engineLocale } from "@/lib/engine-locale";
 import {
-  type BoundField,
   type Comparison,
   canMoveSeries,
   comparedPeriod,
@@ -24,33 +24,20 @@ import {
   fieldsOf,
   firstPlace,
   heightOf,
-  isGrouped,
   levelIn,
-  makeRoomIn,
   modelChoiceOf,
   moveSeries,
-  nextField,
-  nextModelPick,
   optionOf,
   placeValue,
-  removeSeries,
   setComparison,
-  setField,
   setHeight,
-  setModelField,
   setOption,
   setPlaceValue,
   setTitle,
   widgetIn,
   worthOf,
 } from "@/lib/page-editor/edit-widget";
-import {
-  type Aggregation,
-  aggregationsFor,
-  columnsFor,
-  GALLERY_COMPARISONS,
-  periodParameters,
-} from "@/lib/page-editor/insert-widget";
+import { GALLERY_COMPARISONS, periodParameters } from "@/lib/page-editor/insert-widget";
 import type {
   DocumentObject,
   EditorCondition,
@@ -59,18 +46,15 @@ import type {
   EditorPanelField,
   EditorPanelOption,
   EditorSeries,
-  EditorSlot,
   EditorWidgetType,
   LocalizedName,
 } from "@/lib/page-editor/model";
-import {
-  levelsFor,
-  type ModelChoice,
-  modelFieldsFor,
-  rawFits,
-} from "@/lib/page-editor/model-widget";
-import { categoryLook } from "./category-look";
+import type { ModelChoice } from "@/lib/page-editor/model-widget";
+import { sourceOf } from "@/lib/page-editor/place-field";
+import { useAppFormat } from "@/lib/use-format";
+import { sourcesIn, useFieldNames } from "./field-names";
 import { type Local, PanelSelect, PanelSwitch, PanelText, PanelValue } from "./panel-fields";
+import { typeIcon } from "./type-look";
 
 type Dict = Readonly<Record<string, unknown>>;
 const isDict = (value: unknown): value is Dict =>
@@ -91,6 +75,7 @@ interface Editing {
   readonly widget: Dict;
   readonly type: EditorWidgetType;
   readonly dataset: EditorDataset | null;
+  readonly model: EditorModel | null;
   readonly choice: ModelChoice | null;
   readonly numbers: WrittenNumbers;
   readonly local: Local;
@@ -127,7 +112,9 @@ export function WidgetPanel({
   const t = useTranslations("pages.panel");
   const locale = useLocale();
   const local = (text: LocalizedName) => (locale.startsWith("es") ? text.es : text.en);
-  const [names, setNames] = useState<ReadonlySet<string>>(new Set([DATA_SECTION]));
+  const [names, setNames] = useState<ReadonlySet<string>>(
+    new Set([SERIES_SECTION, COMPARE_SECTION]),
+  );
   const opened: Opened = {
     names,
     toggle: (name) =>
@@ -141,52 +128,32 @@ export function WidgetPanel({
     () => writtenNumbers(engineLocale(formatLocale.data, formatLocale.space)),
     [formatLocale.data, formatLocale.space],
   );
-  // Whoever opens it with the keyboard goes on from here.
-  const heading = useRef<HTMLHeadingElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: choosing another widget opens another panel
-  useEffect(() => heading.current?.focus({ preventScroll: true }), [id]);
-
   const widget = widgetIn(document, id);
   if (widget === null) return null;
   const height = heightOf(widget);
-  const { Icon, tint } = categoryLook(type?.category ?? "");
+  const Icon = type === null ? null : typeIcon(type);
   const name = type === null ? String(widget.type) : local(type.name);
+  const { dataset, model } = sourcesIn(sourceOf(document, widget, { datasets, models }));
   const editing: Editing | null = type && {
     document,
     id,
     widget,
     type,
-    dataset: datasetOf(document, widget, datasets),
-    choice: modelChoiceOf(widget, modelOf(document, widget, models)),
+    dataset,
+    model,
+    choice: modelChoiceOf(widget, model),
     numbers,
     local,
     change: onChange,
   };
   return (
-    <section
-      aria-label={t("label", { name })}
-      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-theme-large border bg-card text-card-foreground max-lg:fixed max-lg:inset-x-0 md:max-lg:left-16 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:rounded-b-none max-lg:shadow-floating"
+    <SidePanel
+      label={t("label", { name })}
+      title={name}
+      icon={Icon === null ? null : <Icon aria-hidden className="size-4 shrink-0" />}
+      onClose={onClose}
     >
-      <div className="flex min-h-12 items-center gap-2 px-4 py-2">
-        <Icon aria-hidden className={`size-5 shrink-0 ${tint.replace("bg-muted ", "")}`} />
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="min-w-0 flex-1 text-body font-strong outline-none"
-        >
-          {name}
-        </h2>
-        <button
-          type="button"
-          aria-label={t("close")}
-          title={t("close")}
-          className={iconButtonClass("ghost", "small")}
-          onClick={onClose}
-        >
-          <X aria-hidden className="size-4" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain border-t text-body lg:max-h-[calc(100dvh-9rem)]">
+      <div className="divide-y">
         <Section>
           <PanelText
             label={t("title")}
@@ -220,7 +187,7 @@ export function WidgetPanel({
           </Section>
         )}
       </div>
-    </section>
+    </SidePanel>
   );
 }
 
@@ -233,20 +200,6 @@ function heightsOf({ minSizes }: EditorWidgetType, now: number): number[] {
   const offered = Array.from({ length: MAX_ROWS - least + 1 }, (_, index) => least + index);
   return [...new Set([...offered, now])].sort((a, b) => a - b);
 }
-
-const sourceOf = <Source extends { readonly id: string }>(
-  declared: unknown,
-  alias: unknown,
-  sources: readonly Source[],
-): Source | null => {
-  const found = isDict(declared) && typeof alias === "string" ? declared[alias] : undefined;
-  const id = isDict(found) ? String(found.id).toLowerCase() : "";
-  return sources.find((source) => source.id.toLowerCase() === id) ?? null;
-};
-const datasetOf = (document: DocumentObject, widget: Dict, all: readonly EditorDataset[]) =>
-  isDict(widget.data) ? sourceOf(document.datasets, widget.data.dataset, all) : null;
-const modelOf = (document: DocumentObject, widget: Dict, all: readonly EditorModel[]) =>
-  isDict(widget.modelData) ? sourceOf(document.models, widget.modelData.model, all) : null;
 
 const Section = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-col gap-3 p-4">{children}</div>
@@ -300,12 +253,41 @@ const isShown = (editing: Editing, { when }: EditorPanelOption) =>
   );
 
 function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
-  const { type, local } = editing;
+  const { type, widget, dataset, local } = editing;
+  const t = useTranslations("pages.panel");
+  const locale = useLocale();
+  const format = useAppFormat();
   const { panel } = type;
   if (!panel) return null;
+  // Together, whatever the lists are: each one is what the chart draws of its own kind (ADR 0361).
+  const lists = panel.series.filter(({ slot }) => fieldsOf(widget, slot).length > 0);
   return (
     <>
-      {type.data === null ? null : <DataSection editing={editing} opened={opened} />}
+      {lists.length === 0 ? null : (
+        <Folding
+          name={SERIES_SECTION}
+          title={format.list(
+            lists.map(({ name }, at) =>
+              at === 0 ? local(name) : local(name).toLocaleLowerCase(locale),
+            ),
+          )}
+          opened={opened}
+        >
+          {lists.map((series) => (
+            <SeriesList
+              key={series.slot}
+              editing={editing}
+              series={series}
+              title={lists.length > 1 ? local(series.name) : null}
+            />
+          ))}
+        </Folding>
+      )}
+      {type.data?.compare !== true || dataset === null ? null : (
+        <Folding name={COMPARE_SECTION} title={t("comparison")} opened={opened}>
+          <ComparisonFields editing={editing} />
+        </Folding>
+      )}
       {panel.sections.map(({ label, options }) => {
         const shown = options.filter((option) => isShown(editing, option));
         // A section where nothing would do anything is not offered.
@@ -324,169 +306,21 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
 
 // ── The data ───────────────────────────────────────────────────────────────────────────
 
-const DATA_SECTION = "data";
+const SERIES_SECTION = "series";
+const COMPARE_SECTION = "compare";
 
-function DataSection({ editing, opened }: { editing: Editing; opened: Opened }) {
-  const { type, widget, dataset, choice, local } = editing;
-  const t = useTranslations("pages.panel");
-  const lists = type.panel?.series ?? [];
-  const inLists = new Set(lists.flatMap(({ slot, paired }) => [slot, ...paired]));
-  const readable = dataset !== null || choice !== null;
-  const bound = isDict(widget.data) || isDict(widget.modelData);
-  const others = (type.data?.slots ?? []).filter((slot) => !inLists.has(slot.name));
-  return (
-    <Folding name={DATA_SECTION} title={t("data")} opened={opened}>
-      {bound && !readable ? <p className="text-muted-foreground">{t("notReadable")}</p> : null}
-      {others.map((slot) =>
-        fieldsOf(widget, slot.name).map((field, index) => (
-          <FieldChoice
-            // The place in the slot is the identity of the field.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            key={`${slot.name}:${index}`}
-            editing={editing}
-            slot={slot}
-            index={index}
-            field={field}
-            label={local(slot.label)}
-          />
-        )),
-      )}
-      {lists.map((series) => (
-        <SeriesList key={series.slot} editing={editing} series={series} />
-      ))}
-      <ComparisonFields editing={editing} />
-    </Folding>
-  );
-}
-
-/** Which column goes in a place and how it is calculated, or which metric of the model. */
-function FieldChoice({
+/** What is chosen of each one of what the chart draws: its name, its color, its order. */
+function SeriesList({
   editing,
-  slot,
-  index,
-  field,
-  label,
+  series,
+  title,
 }: {
   editing: Editing;
-  slot: EditorSlot;
-  index: number;
-  field: BoundField;
-  /** What the column is called here; that of a line is just «Column». */
-  label: string;
+  series: EditorSeries;
+  /** Which list it is, if there is more than one. */
+  title: string | null;
 }) {
-  const { document, id, type, widget, dataset, choice, change, local: _local } = editing;
-  const t = useTranslations("pages.panel");
-  const gallery = useTranslations("pages.gallery");
-  if (field.kind === "fixed") {
-    return (
-      <p className="text-caption text-muted-foreground">
-        {t("fromCode", { label, name: field.name })}
-      </p>
-    );
-  }
-  if (field.kind === "model") {
-    if (choice === null) return null;
-    const chosen = choice.model.fields.find((one) => one.name === field.name);
-    const levels = chosen === undefined ? [] : levelsFor(slot, chosen);
-    const set = (name: string, level?: string) =>
-      change(setModelField(document, id, type, choice, slot.name, index, name, level));
-    return (
-      <div className={levels.length > 0 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
-        <PanelSelect
-          label={label}
-          value={field.name}
-          options={modelFieldsFor(slot, choice.model).map((one) => ({
-            value: one.name,
-            label: one.label,
-          }))}
-          onChange={(name) => set(name)}
-        />
-        {chosen === undefined || levels.length === 0 ? null : (
-          <PanelSelect
-            label={t("level")}
-            value={levelIn(slot, choice, field.name)}
-            options={[
-              ...(rawFits(slot, chosen) ? [{ value: "", label: gallery("levels.raw") }] : []),
-              ...levels.map((level) => ({
-                value: level.name,
-                label: level.label ?? gallery(`levels.${level.name}` as "levels.day"),
-              })),
-            ]}
-            onChange={(level) => set(field.name, level)}
-          />
-        )}
-      </div>
-    );
-  }
-  if (dataset === null) return null;
-  const columns = columnsFor(slot, dataset);
-  const grouped = isGrouped(widget);
-  const options = (name: string) => {
-    const column = columns.find((one) => one.name === name);
-    return column === undefined ? [] : aggregationsFor(slot, column.type);
-  };
-  const calculations = grouped ? options(field.column) : [];
-  const set = (column: string, agg: Aggregation | null) =>
-    change(setField(document, id, slot.name, index, { column, agg }));
-  // A column that left the dataset is still said, so that it is seen what has to be changed.
-  const known = columns.some((column) => column.name === field.column);
-  return (
-    <div className={calculations.length > 1 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
-      <PanelSelect
-        label={label}
-        value={field.column}
-        options={[
-          ...(known ? [] : [{ value: field.column, label: field.column }]),
-          ...columns.map((column) => ({ value: column.name, label: column.label ?? column.name })),
-        ]}
-        onChange={(column) => {
-          const fits = options(column);
-          set(column, !grouped || fits.includes(field.agg) ? field.agg : (fits[0] ?? null));
-        }}
-      />
-      {calculations.length > 1 ? (
-        <PanelSelect
-          label={t("calculation")}
-          value={field.agg ?? ""}
-          options={calculations.map((agg) => ({
-            value: agg ?? "",
-            label: agg === null ? gallery("group") : gallery(`agg.${agg}`),
-          }))}
-          onChange={(agg) => set(field.column, agg === "" ? null : (agg as Aggregation))}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-/** What each field of a slot is called, and which calculation it is. */
-function useFieldNames({ dataset, choice }: Pick<Editing, "dataset" | "choice">) {
-  const t = useTranslations("pages.panel");
-  const gallery = useTranslations("pages.gallery");
-  const columnName = (column: string) =>
-    dataset?.columns.find((one) => one.name === column)?.label ?? column;
-  return (fields: readonly BoundField[]) =>
-    fields.map((field) => {
-      if (field.kind === "fixed") return { name: field.name, detail: t("formula") };
-      if (field.kind === "model") {
-        const known = choice?.model.fields.find((one) => one.name === field.name);
-        return { name: known?.label ?? field.name, detail: null };
-      }
-      const column = columnName(field.column);
-      if (field.agg === null) return { name: column, detail: null };
-      const calculation = gallery(`agg.${field.agg}`);
-      // Two of the same column are told apart by their calculation, as in the chart.
-      const repeated =
-        fields.filter((one) => one.kind === "column" && one.column === field.column).length > 1;
-      return {
-        name: repeated ? `${column} (${calculation.toLocaleLowerCase()})` : column,
-        detail: t("calculationOf", { calculation, column }),
-      };
-    });
-}
-
-function SeriesList({ editing, series }: { editing: Editing; series: EditorSeries }) {
-  const { document, id, type, widget, dataset, choice, numbers, local, change } = editing;
+  const { document, id, type, widget, numbers, local, change } = editing;
   const t = useTranslations("pages.panel");
   const [open, setOpen] = useState<number | null>(null);
   const body = useId();
@@ -495,130 +329,98 @@ function SeriesList({ editing, series }: { editing: Editing; series: EditorSerie
   if (slot === undefined) return null;
   const fields = fieldsOf(widget, slot.name);
   const said = names(fields);
-  const next = dataset === null ? null : nextField(slot, dataset, fields, isGrouped(widget));
-  const nextMetric =
-    choice === null || fields.length >= slot.max ? null : nextModelPick(slot, choice);
-  const first = firstPlace(widget, series);
-  const add = () => {
-    const roomy = makeRoomIn(document, id, series);
-    if (next) change(setField(roomy, id, slot.name, fields.length, next));
-    else if (choice && nextMetric) {
-      change(setModelField(roomy, id, type, choice, slot.name, fields.length, nextMetric));
-    } else return;
-    setOpen(fields.length);
-  };
-  const canRemove = fields.length > slot.min;
   const movable = canMoveSeries(widget, series);
+  const first = firstPlace(widget, series);
+  const rows = (
+    <ul className="divide-y rounded-theme border">
+      {fields.map((_field, index) => {
+        const { name, detail } = said[index] ?? { name: "", detail: null };
+        const isOpen = open === index;
+        const values = series.options.map((option) => ({
+          option,
+          value:
+            option.control.kind === "values"
+              ? placeValue(widget, option.option, index, option.control.item)
+              : null,
+        }));
+        const holds = (condition: EditorCondition) =>
+          conditionHolds(condition, (asked) => {
+            const beside = values.find((one) => one.option.option === asked);
+            return beside ? beside.value : worthOf(widget, type.panel, asked);
+          });
+        const applies = ({ when }: EditorPanelOption) => when.every(holds);
+        const isGray = ({ gray }: EditorPanelOption) =>
+          gray === "always" || (gray !== null && holds(gray));
+        // The name a person gave is a text; what they left empty is that of its column.
+        const own = values.find(
+          ({ option, value }) =>
+            option.control.kind === "values" && option.control.item.kind === "text" && value !== "",
+        )?.value;
+        return (
+          // The place in the slot is the identity of the field: the column may repeat.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          <li key={index}>
+            <FoldButton
+              isOpen={isOpen}
+              controls={`${body}-${index}`}
+              title={typeof own === "string" ? own : name}
+              detail={detail}
+              mark={
+                <SeriesMark
+                  place={first + index}
+                  values={values}
+                  applies={applies}
+                  isGray={isGray}
+                />
+              }
+              onClick={() => setOpen(isOpen ? null : index)}
+            />
+            {isOpen ? (
+              <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
+                {values.map(({ option, value }) => {
+                  const { control } = option;
+                  if (control.kind !== "values" || !applies(option)) return null;
+                  return (
+                    <PanelValue
+                      key={option.option}
+                      label={local(option.label)}
+                      control={control.item}
+                      value={value}
+                      valueLabels={option.valueLabels}
+                      place={isGray(option) ? null : first + index}
+                      placeholder={name}
+                      numbers={numbers}
+                      local={local}
+                      onChange={(chosen) =>
+                        change(
+                          setPlaceValue(document, id, option.option, index, chosen, control.item),
+                          control.item.kind === "text" ? `${option.option}:${index}` : undefined,
+                        )
+                      }
+                    />
+                  );
+                })}
+                {movable ? (
+                  <MoveButtons
+                    canMove={(step) => index + step >= 0 && index + step < fields.length}
+                    onMove={(step) => {
+                      setOpen(index + step);
+                      change(moveSeries(document, id, series, index, index + step));
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  if (title === null) return rows;
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-caption text-muted-foreground">{local(series.name)}</span>
-      <ul className="divide-y rounded-theme border">
-        {fields.map((field, index) => {
-          const { name, detail } = said[index] ?? { name: "", detail: null };
-          const isOpen = open === index;
-          const values = series.options.map((option) => ({
-            option,
-            value:
-              option.control.kind === "values"
-                ? placeValue(widget, option.option, index, option.control.item)
-                : null,
-          }));
-          const holds = (condition: EditorCondition) =>
-            conditionHolds(condition, (name) => {
-              const beside = values.find((one) => one.option.option === name);
-              return beside ? beside.value : worthOf(widget, type.panel, name);
-            });
-          const applies = ({ when }: EditorPanelOption) => when.every(holds);
-          const isGray = ({ gray }: EditorPanelOption) =>
-            gray === "always" || (gray !== null && holds(gray));
-          // The name a person gave is a text; what they left empty is that of its column.
-          const own = values.find(
-            ({ option, value }) =>
-              option.control.kind === "values" &&
-              option.control.item.kind === "text" &&
-              value !== "",
-          )?.value;
-          return (
-            // The place in the slot is the identity of the field: the column may repeat.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            <li key={index}>
-              <FoldButton
-                isOpen={isOpen}
-                controls={`${body}-${index}`}
-                title={typeof own === "string" ? own : name}
-                detail={detail}
-                mark={
-                  <SeriesMark
-                    place={first + index}
-                    values={values}
-                    applies={applies}
-                    isGray={isGray}
-                  />
-                }
-                onClick={() => setOpen(isOpen ? null : index)}
-              />
-              {isOpen ? (
-                <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
-                  <FieldChoice
-                    editing={editing}
-                    slot={slot}
-                    index={index}
-                    field={field}
-                    label={t(field.kind === "model" ? "metric" : "column")}
-                  />
-                  {values.map(({ option, value }) => {
-                    const { control } = option;
-                    if (control.kind !== "values" || !applies(option)) return null;
-                    return (
-                      <PanelValue
-                        key={option.option}
-                        label={local(option.label)}
-                        control={control.item}
-                        value={value}
-                        valueLabels={option.valueLabels}
-                        place={isGray(option) ? null : first + index}
-                        placeholder={name}
-                        numbers={numbers}
-                        local={local}
-                        onChange={(chosen) =>
-                          change(
-                            setPlaceValue(document, id, option.option, index, chosen, control.item),
-                            control.item.kind === "text" ? `${option.option}:${index}` : undefined,
-                          )
-                        }
-                      />
-                    );
-                  })}
-                  {movable ? (
-                    <MoveButtons
-                      canMove={(step) => index + step >= 0 && index + step < fields.length}
-                      onMove={(step) => {
-                        setOpen(index + step);
-                        change(moveSeries(document, id, series, index, index + step));
-                      }}
-                    />
-                  ) : null}
-                  {canRemove ? (
-                    <button
-                      type="button"
-                      className="min-h-control self-start font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
-                      onClick={() => {
-                        setOpen(null);
-                        change(removeSeries(document, id, series, index));
-                      }}
-                    >
-                      {local(series.remove)}
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      {next === null && nextMetric === null ? null : (
-        <AddButton label={local(series.add)} onClick={add} />
-      )}
+      <span className="text-caption text-muted-foreground">{title}</span>
+      {rows}
     </div>
   );
 }
@@ -732,6 +534,7 @@ function SeriesMark({
       ),
   );
   if (color === undefined) return null;
+  // biome-ignore lint/complexity/useIndexOf: what is written may be anything, and `indexOf` asks for an accent
   const chosen = ACCENTS.findIndex((accent) => accent === color.value);
   const gray = !applies(color.option) || (chosen === -1 && isGray(color.option));
   const fill = gray ? "bg-muted-foreground" : paletteFill(chosen === -1 ? place : chosen);
@@ -744,7 +547,7 @@ function ComparisonFields({ editing }: { editing: Editing }) {
   const gallery = useTranslations("pages.gallery");
   const comparison = comparisonOf(widget);
   const period = comparedPeriod(type, widget, dataset);
-  if (type.data?.compare !== true || dataset === null) return null;
+  if (dataset === null) return null;
   if (period === null) {
     return <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>;
   }

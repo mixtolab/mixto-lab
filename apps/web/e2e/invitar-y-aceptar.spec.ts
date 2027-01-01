@@ -36,7 +36,9 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
     }),
   ).toBeVisible();
   await expect(
-    paginaInvitada.getByText("Entras como editor: puedes crear y cambiar páginas."),
+    paginaInvitada.getByText(
+      "Entras como editor: puedes preparar los datos, y crear y cambiar páginas.",
+    ),
   ).toBeVisible();
   await expect(paginaInvitada.getByLabel("Correo")).toHaveValue(INVITADO.correo);
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);

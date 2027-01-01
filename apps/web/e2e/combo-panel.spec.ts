@@ -8,6 +8,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { chartLook, chartStrip, datum } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -54,9 +55,8 @@ async function openEditor(page: Page, typeVersion: number) {
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
     .press("Enter");
-  const panel = page.getByRole("region", {
-    name: t.label.replace("{name}", "Combinado de dos ejes"),
-  });
+  await page.getByRole("button", { name: es.pages.strip.look, exact: true }).click();
+  const panel = chartLook(page, "Combinado de dos ejes");
   await expect(panel).toBeVisible();
   // Nothing of it is left in the code.
   await expect(panel.getByRole("button", { name: t.seeCode })).toHaveCount(0);
@@ -89,13 +89,21 @@ test("bars and lines have a list each, and their drawings are changed on the pag
   await expect(chart.getByText(/^Se mueven (juntas|al revés)$/)).toBeVisible();
 
   // Another line goes to its own list, with its own name and color; the bars are not touched.
-  await panel.getByRole("button", { name: "Agregar línea", exact: true }).click();
+  const strip = es.pages.strip;
+  await page
+    .getByRole("button", { name: strip.addTo.replace("{slot}", "Líneas"), exact: true })
+    .click();
+  await datum(page, "venta").click();
+  await panel.getByRole("button", { name: /^venta/ }).click();
   await panel.getByRole("textbox", { name: "Nombre en el gráfico" }).fill("Second");
   await expect(row("Second")).toBeVisible();
   await panel.getByRole("button", { name: "Color 5 del tema" }).click();
   await expect(row("Second").locator(".bg-chart-5")).toHaveCount(1);
   await expect(drawings(chart).last()).toHaveAccessibleName(/^Barras de [^,]*$/);
-  await panel.getByRole("button", { name: "Quitar esta línea", exact: true }).click();
+  await chartStrip(page, "By day")
+    .getByRole("button", { name: /^Líneas: venta/ })
+    .click();
+  await page.getByRole("button", { name: strip.remove, exact: true }).click();
   await expect(row("Second")).toHaveCount(0);
 
   // One over the other, and back with the bars on top.

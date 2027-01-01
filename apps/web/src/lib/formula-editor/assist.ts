@@ -10,6 +10,8 @@ import {
   type FormulaNaming,
   type FormulaNode,
   type FormulaProblemReason,
+  isCut,
+  type ParsedFormula,
   parseFormula,
 } from "@mixto/core/formula";
 
@@ -20,7 +22,22 @@ export interface FormulaName {
   /** What the person calls it. */
   readonly label: string;
   readonly kind: "measure" | "column" | "variable" | "table";
+  /** Where something else is asked for, what is typed there: a column where a figure goes, added up. */
+  readonly as?: Partial<Readonly<Record<Asks, string>>>;
 }
+
+/** What is asked for where something is about to be written. */
+export type Asks =
+  /** One figure: a measure, or a column already added up. */
+  | "figure"
+  /** The value of each row: a column as it is. */
+  | "row"
+  | "table"
+  /** What the answer is cut by. */
+  | "cut";
+
+/** How it is written where that is asked for. */
+export const writtenAs = (name: FormulaName, asks: Asks): string => name.as?.[asks] ?? name.insert;
 
 /** A piece of the text. Those not closed (`[ven`, `"tex`) arrive too, with `open`. */
 export interface FormulaPiece {
@@ -153,19 +170,28 @@ export interface FormulaCallAt {
  * counts too, because it is what is being typed.
  */
 export function callAt(text: string, at: number): FormulaCallAt | null {
-  const pieces = piecesOf(text).filter((one) => one.kind !== "space");
+  // The cursor over the name of a function, also before opening it.
+  const over = piecesOf(text).find((one) => one.kind === "word" && one.from <= at && at <= one.to);
+  return (over && known(text, over, 0)) ?? callsAround(text, at)[0] ?? null;
+}
+
+/** What is asked for at `at`: the innermost function that asks for something says it. */
+export function asksAt(text: string, at: number): Asks {
+  for (const { fn, argument } of callsAround(text, at)) {
+    if (fn.args[argument] === "table") return "table";
+    if (isCut(fn, argument)) return "cut";
+    if (fn.use === "summary") return "row";
+  }
+  return "figure";
+}
+
+/** The functions whose parentheses contain `at`, from the inside out. */
+function callsAround(text: string, at: number): FormulaCallAt[] {
   const open: { word: FormulaPiece | null; commas: number }[] = [];
   let previous: FormulaPiece | undefined;
-  for (const piece of pieces) {
-    if (piece.from >= at) {
-      // The cursor over the name of a function, before opening it.
-      if (piece.kind === "word" && piece.from === at) return known(text, piece, 0);
-      break;
-    }
-    if (piece.kind === "word" && piece.from < at && at <= piece.to) {
-      const call = known(text, piece, 0);
-      if (call !== null) return call;
-    }
+  for (const piece of piecesOf(text)) {
+    if (piece.kind === "space") continue;
+    if (piece.from >= at) break;
     if (piece.kind === "sign") {
       const sign = text.charAt(piece.from);
       if (sign === "(") open.push({ word: previous?.kind === "word" ? previous : null, commas: 0 });
@@ -177,14 +203,34 @@ export function callAt(text: string, at: number): FormulaCallAt | null {
     }
     previous = piece;
   }
-  for (let i = open.length - 1; i >= 0; i -= 1) {
-    const frame = open[i];
-    if (frame?.word) {
-      const call = known(text, frame.word, frame.commas);
-      if (call !== null) return call;
-    }
-  }
-  return null;
+  return open
+    .reverse()
+    .flatMap(({ word, commas }) => (word === null ? [] : (known(text, word, commas) ?? [])));
+}
+
+/** A stretch of the text. */
+export type Stretch = readonly [from: number, to: number];
+
+export interface Placement {
+  readonly from: number;
+  readonly to: number;
+  readonly insert: string;
+}
+
+/**
+ * Where a name that is touched goes, and how it is written there: in place of what is selected or of
+ * the one that was just touched (`last`), because whoever touches another one changes their mind. An
+ * operand right after another says nothing, so it does not go there.
+ */
+export function placementOf(
+  text: string,
+  [from, to]: Stretch,
+  name: FormulaName,
+  last: Stretch | null,
+): Placement {
+  const again = last !== null && from === to && to === last[1];
+  const start = again ? last[0] : from;
+  return { from: start, to, insert: writtenAs(name, asksAt(text, start)) };
 }
 
 function known(text: string, word: FormulaPiece, argument: number): FormulaCallAt | null {
@@ -210,6 +256,9 @@ export type FormulaCheck = (formula: FormulaNode) => readonly {
   readonly params: Readonly<Record<string, unknown>>;
 }[];
 
+/** How the text is read: by what a bare name is, or by whoever knows what each thing is called. */
+export type FormulaReading = FormulaNaming | ((text: string) => ParsedFormula);
+
 /**
  * Checks the text: first that it is understood, and then what `check` says of the read formula, with its
  * path (`/args/0/args/1`) put in the place where it was written. An empty text has no problem: nothing
@@ -217,11 +266,11 @@ export type FormulaCheck = (formula: FormulaNode) => readonly {
  */
 export function problemOf(
   text: string,
-  naming: FormulaNaming,
+  naming: FormulaReading,
   check?: FormulaCheck,
 ): FormulaTextProblem | null {
   if (text.trim() === "") return null;
-  const parsed = parseFormula(text, naming);
+  const parsed = typeof naming === "function" ? naming(text) : parseFormula(text, naming);
   if (!parsed.ok) {
     const { reason, params } = parsed.problem;
     const from = Math.min(parsed.at, text.length);

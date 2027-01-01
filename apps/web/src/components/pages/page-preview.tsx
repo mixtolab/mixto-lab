@@ -34,14 +34,10 @@ import type { DocumentObject } from "@/lib/page-editor/model";
 import { httpDataSource, type WidgetDataSource } from "@/lib/viewer/data-source";
 import { gridCss, PREVIEW_BREAKPOINTS } from "@/lib/viewer/grid-css";
 import type { ViewPage } from "@/lib/viewer/model";
-import { type Arrange, cellEditing } from "./cell-editing";
+import { type Arrange, cellEditing, useCellChoice } from "./cell-editing";
 
 /** The name of the container the preview decides its layout with. */
 const PREVIEW_CONTAINER = "preview";
-
-/** What does something of its own on being clicked: there the click does not choose the widget. */
-const ACTS =
-  "a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
 
 /** The saved version, as the server drew it, and with what values are written. */
 export interface SavedPreview {
@@ -179,22 +175,7 @@ export function PagePreview({
     [controller, selected, onSelect, arrange],
   );
 
-  // The whole cell is clicked, and its button is there for the keyboard (`cell-editing.tsx`).
-  const choose = useCallback(
-    (event: MouseEvent) => {
-      if (event.defaultPrevented || !(event.target instanceof Element)) return;
-      const cell = event.target.closest<HTMLElement>("[data-mx-cell]");
-      const acts = event.target.closest(ACTS);
-      if (!cell || (acts && cell.contains(acts))) return;
-      onSelect(cell.dataset.mxCell ?? "");
-    },
-    [onSelect],
-  );
-  useEffect(() => {
-    const element = area.current;
-    element?.addEventListener("click", choose);
-    return () => element?.removeEventListener("click", choose);
-  }, [area, choose]);
+  useCellChoice(area, onSelect);
 
   return (
     <div ref={area} className="@container/preview">

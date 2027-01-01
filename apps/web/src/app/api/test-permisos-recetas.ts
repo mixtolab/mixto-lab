@@ -97,6 +97,23 @@ const SAME_COMPARE =
 const CACHE_SETTINGS =
   "Trae la política de caché y sus plazos: valores, sin nombres ni textos del espacio.";
 
+/** A table of the sample source that no dataset reads. */
+const CUSTOMERS = ["tienda", "clientes"];
+
+/** A table is one that is here or one of a source: each is read by another path. */
+const eachTable = (ok: number): readonly Recipe[] => [
+  {
+    form: "dataset",
+    call: (ids) => ({ body: { table: { datasetId: ids.datasetId } } }),
+    ok,
+  },
+  {
+    form: "source",
+    call: (ids) => ({ body: { table: { connectionId: ids.connectionId, path: CUSTOMERS } } }),
+    ok,
+  },
+];
+
 /**
  * The two ways of asking for a query (`runBodySchema`): a published dataset or a loose query on a
  * connection. Each reads its object by another path, so each is crossed apart.
@@ -338,6 +355,34 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
   },
 
   // ── Datasets ───────────────────────────────────────────────────────────────────────────
+  "api/w/[slug]/bring": {
+    GET: shows200(() => ({})),
+    // The dataset of the test world says no columns, so nothing is joined with it: that the other end
+    // and its model are of the workspace is tested in bring.test.ts.
+    POST: {
+      call: (ids) => ({ body: { table: { connectionId: ids.connectionId, path: CUSTOMERS } } }),
+      ok: 201,
+    },
+  },
+  "api/w/[slug]/bring/table": { POST: eachTable(200) },
+  "api/w/[slug]/bring/joins": {
+    POST: [
+      ...eachTable(200),
+      {
+        form: "beside a model",
+        call: (ids) => ({
+          body: {
+            table: { connectionId: ids.connectionId, path: CUSTOMERS },
+            modelId: ids.modelId,
+          },
+        }),
+        ok: 200,
+        // The model only says which tables are looked at first.
+        filters: ["modelId"],
+        shows: "always",
+      },
+    ],
+  },
   "api/w/[slug]/datasets": {
     GET: shows200(() => ({})),
     POST: {
@@ -370,9 +415,27 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       body: { query: SAMPLE_QUERY, definition, expectedRevision: Number(ids.draftRevision) },
     })),
   },
+  "api/w/[slug]/datasets/[datasetId]/draft/keep": {
+    POST: plain200(
+      "Escribe la condición en la consulta que trae el pedido: no lee nada guardado.",
+      (ids) => ({
+        params: { datasetId: ids.datasetId },
+        body: {
+          query: SAMPLE_QUERY,
+          looks: [{ kind: "values", column: "estado", type: "text", values: ["a"] }],
+        },
+      }),
+    ),
+  },
   "api/w/[slug]/datasets/[datasetId]/usages": {
     GET: plain200(
       "Hoy nada usa un dataset (las páginas llegan en F2) y responde vacío. Cuando algo lo use, pasa a shows.",
+      (ids) => ({ params: { datasetId: ids.datasetId } }),
+    ),
+  },
+  "api/w/[slug]/datasets/[datasetId]/impact": {
+    GET: plain200(
+      "Publicar el borrador, igual a lo publicado, no rompe nada y responde vacío (ADR 0358).",
       (ids) => ({ params: { datasetId: ids.datasetId } }),
     ),
   },
@@ -398,6 +461,9 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       params: { datasetId: ids.datasetId },
       query: { from: `v:${ids.versionId}`, to: `v:${ids.unpublishedVersionId}` },
     })),
+  },
+  "api/w/[slug]/datasets/[datasetId]/profile": {
+    POST: ok200((ids) => ({ params: { datasetId: ids.datasetId }, body: { asked: true } })),
   },
   "api/w/[slug]/datasets/[datasetId]/versions": {
     GET: shows200((ids) => ({ params: { datasetId: ids.datasetId } })),
@@ -452,6 +518,12 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       },
     })),
   },
+  "api/w/[slug]/models/[modelId]/impact": {
+    GET: plain200(
+      "Publicar el borrador, igual a lo publicado, no rompe nada y responde vacío (ADR 0358).",
+      (ids) => ({ params: { modelId: ids.modelId } }),
+    ),
+  },
   "api/w/[slug]/models/[modelId]/versions": {
     GET: shows200((ids) => ({ params: { modelId: ids.modelId } })),
     POST: {
@@ -480,6 +552,28 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
   },
   "api/w/[slug]/models/[modelId]/measures": {
     GET: shows200((ids) => ({ params: { modelId: ids.modelId } })),
+    POST: {
+      call: (ids) => ({
+        params: { modelId: ids.modelId },
+        body: {
+          measures: {
+            _doble: {
+              kind: "formula",
+              label: "Doble",
+              formula: {
+                kind: "call",
+                fn: "multiply",
+                args: [
+                  { kind: "measure", name: "pedidos" },
+                  { kind: "value", type: "integer", value: "2" },
+                ],
+              },
+            },
+          },
+        },
+      }),
+      ok: 201,
+    },
   },
   "api/w/[slug]/models/[modelId]/query": {
     // The test connector does not group at the source: whoever can ask gets as far as the engine,
@@ -488,6 +582,31 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       call: (ids) => ({ params: { modelId: ids.modelId }, body: { measures: ["pedidos"] } }),
       ok: 409,
     },
+  },
+  "api/w/[slug]/models/[modelId]/preview": {
+    // As in the query, whoever can ask gets as far as the engine.
+    POST: {
+      call: (ids) => ({
+        params: { modelId: ids.modelId },
+        body: { document: modelDocumentOf(ids.datasetId, "Otra"), measures: ["pedidos"] },
+      }),
+      ok: 409,
+    },
+  },
+  "api/w/[slug]/models/[modelId]/figures": {
+    // As in the query, whoever can ask gets as far as the engine.
+    POST: {
+      call: (ids) => ({
+        params: { modelId: ids.modelId },
+        body: { measures: ["pedidos"], unasked: false },
+      }),
+      ok: 409,
+    },
+  },
+  "api/w/[slug]/models/[modelId]/pages": {
+    GET: plain200("No page of the test world draws anything of the model.", (ids) => ({
+      params: { modelId: ids.modelId },
+    })),
   },
   "api/w/[slug]/models/[modelId]/measures/[measure]/history": {
     GET: shows200((ids) => ({ params: { modelId: ids.modelId, measure: "pedidos" } })),
@@ -658,6 +777,29 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       call: (ids) => ({ params: { ruleId: ids.comparisonRuleId } }),
       ok: 204,
     },
+  },
+
+  // ── Requests about the data ───────────────────────────────────────────────────────────
+  "api/w/[slug]/data-requests": {
+    // Whoever only uses the data sees theirs: the one of the owner is seen by who decides.
+    GET: { call: () => ({}), ok: 200, shows: "owner", world: ["dataRequestId"] },
+    POST: {
+      call: (ids) => ({
+        body: {
+          kind: "change",
+          note: "Falta una columna",
+          about: { kind: "dataset", id: ids.datasetId },
+        },
+      }),
+      ok: 201,
+    },
+  },
+  "api/w/[slug]/data-requests/[requestId]": {
+    PATCH: ok200((ids) => ({
+      params: { requestId: ids.dataRequestId },
+      body: { state: "declined", answer: "No por ahora" },
+    })),
+    DELETE: { call: (ids) => ({ params: { requestId: ids.dataRequestId } }), ok: 204 },
   },
 
   // ── Queries ────────────────────────────────────────────────────────────────────────────

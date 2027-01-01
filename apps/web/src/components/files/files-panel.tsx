@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
+import { bringHref } from "@/lib/bring/client";
 import type { FormField } from "@/lib/connector-form";
 import { type OverviewView, type PendingView, parseOverview, type TableView } from "@/lib/file-api";
 import { type FileProblem, fileProblemOf, sendJson, uploadFile } from "@/lib/file-upload";
@@ -25,12 +26,15 @@ type Stage =
 export function FilesPanel({
   slug,
   connectionId,
+  canQuery,
   extensions,
   fields,
   initial,
 }: {
   slug: string;
   connectionId: string;
+  /** Whoever looks can make datasets. */
+  canQuery: boolean;
   /** The extensions the connector accepts, without the dot. */
   extensions: string[];
   fields: FormField[];
@@ -289,6 +293,9 @@ export function FilesPanel({
         </h3>
         <LoadedTables
           tables={overview.tables}
+          datasetHref={
+            canQuery ? (table) => bringHref(slug, { connectionId, path: [table] }) : undefined
+          }
           busy={busy}
           onReload={reload}
           onRemove={(table) => void remove(table)}
