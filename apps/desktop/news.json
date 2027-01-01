@@ -1,4 +1,21 @@
 {
+  "0.4.3": {
+    "en": [
+      { "title": "Ranking", "text": "see how few names make half of the total" },
+      { "title": "Goal", "text": "what is missing, and where it ends if it goes on like this" },
+      { "title": "Gallery", "text": "choose a chart by seeing it drawn with your data" },
+      { "title": "New page", "text": "start from your data, with a proposal you can change" }
+    ],
+    "es": [
+      { "title": "Ranking", "text": "ves cuántos nombres hacen la mitad del total" },
+      { "title": "Meta", "text": "cuánto falta, y en cuánto termina si sigue así" },
+      { "title": "Galería", "text": "eliges un gráfico viéndolo dibujado con tus datos" },
+      {
+        "title": "Página nueva",
+        "text": "parte de tus datos, con una propuesta que puedes cambiar"
+      }
+    ]
+  },
   "0.4.2": {
     "en": [
       { "title": "Sign-in", "text": "light comes in through the arches of the logo" },
