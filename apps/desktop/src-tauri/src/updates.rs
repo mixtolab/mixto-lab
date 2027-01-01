@@ -23,7 +23,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The first look waits for the app to have opened: it does not compete with what the person came for.
 const FIRST_LOOK: Duration = Duration::from_secs(10);
-const BETWEEN_LOOKS: Duration = Duration::from_secs(4 * 60 * 60);
+const BETWEEN_LOOKS: Duration = Duration::from_secs(60 * 60);
+/// Coming back to the app also looks, but not at every change of window.
+const SINCE_BACK: Duration = Duration::from_secs(10 * 60);
+/// How often the clock is read. One long sleep does not count the time the computer is asleep.
+const CLOCK: Duration = Duration::from_secs(60);
 
 /// Where a page goes to ask for the restart. It is all a page can ask of this program.
 pub const RESTART: &str = "mixto-app:restart";
@@ -35,6 +39,8 @@ pub struct Updates {
     /// What the pages are told. Nothing, while there is no newer version.
     told: Mutex<Value>,
     looking: AtomicBool,
+    /// When it last looked. Nothing, before the first look.
+    looked: Mutex<Option<SystemTime>>,
 }
 
 struct Texts {
@@ -228,6 +234,7 @@ async fn look(app: &AppHandle, asked: bool) {
     if updates.looking.swap(true, Ordering::SeqCst) {
         return;
     }
+    *updates.looked.lock().expect("looked") = Some(SystemTime::now());
     let brought = bring(app).await;
     updates.looking.store(false, Ordering::SeqCst);
     match brought {
@@ -311,14 +318,73 @@ pub fn look_now(app: &AppHandle) {
     tauri::async_runtime::spawn(async move { look(&app, true).await });
 }
 
+/// Whether `wait` has gone by since it last looked. A clock set back counts as gone by.
+fn due(looked: Option<SystemTime>, now: SystemTime, wait: Duration) -> bool {
+    looked.is_some_and(|looked| now.duration_since(looked).map_or(true, |gone| gone >= wait))
+}
+
+fn is_due(app: &AppHandle, wait: Duration) -> bool {
+    let looked = *app.state::<Updates>().looked.lock().expect("looked");
+    due(looked, SystemTime::now(), wait)
+}
+
+/// The person came back to the window.
+pub fn came_back(app: &AppHandle) {
+    if !is_due(app, SINCE_BACK) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { look(&app, false).await });
+}
+
 pub fn keep_looking(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         say_if_it_failed(&app);
         thread::sleep(FIRST_LOOK);
+        tauri::async_runtime::block_on(look(&app, false));
         loop {
-            tauri::async_runtime::block_on(look(&app, false));
-            thread::sleep(BETWEEN_LOOKS);
+            thread::sleep(CLOCK);
+            if is_due(&app, BETWEEN_LOOKS) {
+                tauri::async_runtime::block_on(look(&app, false));
+            }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ago(minutes: u64) -> (Option<SystemTime>, SystemTime) {
+        let now = SystemTime::now();
+        (Some(now - Duration::from_secs(minutes * 60)), now)
+    }
+
+    #[test]
+    fn on_its_own_it_looks_every_hour() {
+        let (looked, now) = ago(59);
+        assert!(!due(looked, now, BETWEEN_LOOKS));
+        let (looked, now) = ago(60);
+        assert!(due(looked, now, BETWEEN_LOOKS));
+    }
+
+    #[test]
+    fn on_coming_back_it_looks_unless_it_has_just_looked() {
+        let (looked, now) = ago(9);
+        assert!(!due(looked, now, SINCE_BACK));
+        let (looked, now) = ago(10);
+        assert!(due(looked, now, SINCE_BACK));
+    }
+
+    #[test]
+    fn before_the_first_look_coming_back_does_not_hurry_it() {
+        assert!(!due(None, SystemTime::now(), SINCE_BACK));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_stop_it_from_looking() {
+        let now = SystemTime::now();
+        assert!(due(Some(now + Duration::from_secs(3600)), now, BETWEEN_LOOKS));
+    }
 }

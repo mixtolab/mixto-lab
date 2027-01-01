@@ -23,7 +23,7 @@ use std::{
 use serde_json::Value;
 use tauri::{
     webview::{DownloadEvent, NewWindowResponse, PageLoadEvent},
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -307,9 +307,16 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("the window could not start")
         .run(|app, event| {
-            if let RunEvent::Exit = event {
-                stop(app);
-                updates::install(app);
+            match event {
+                RunEvent::WindowEvent {
+                    event: WindowEvent::Focused(true),
+                    ..
+                } => updates::came_back(app),
+                RunEvent::Exit => {
+                    stop(app);
+                    updates::install(app);
+                }
+                _ => {}
             }
         });
 }
