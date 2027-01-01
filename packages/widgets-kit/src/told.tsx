@@ -26,6 +26,7 @@ export function Told({
   onMark,
   hint,
   small = false,
+  under = false,
 }: {
   said: Finding;
   marked: boolean;
@@ -35,6 +36,8 @@ export function Told({
   hint: string;
   /** Beside one that rules: its figure is not as large. */
   small?: boolean;
+  /** What the figure is of goes in a line of its own under it, and not beside it. */
+  under?: boolean;
 }) {
   const inside = (
     <>
@@ -49,7 +52,7 @@ export function Told({
           {said.figure}
         </span>
         {said.tag}
-        {said.unit === "" ? null : (
+        {said.unit === "" || under ? null : (
           <span
             className={`numeric ${small ? "text-caption" : "text-body"} ${FIGURE_TONES[said.tone ?? "quiet"]}`}
           >
@@ -57,6 +60,13 @@ export function Told({
           </span>
         )}
       </span>
+      {under && said.unit !== "" ? (
+        <span
+          className={`numeric block min-w-0 truncate text-caption ${FIGURE_TONES[said.tone ?? "quiet"]}`}
+        >
+          {said.unit}
+        </span>
+      ) : null}
     </>
   );
   if (!onMark) return <div className="min-w-0">{inside}</div>;

@@ -68,12 +68,11 @@ export interface Caja {
 
 /**
  * What is painted in the last frame of a canvas: each text with the box of its ink, and each fill
- * (a rectangle, a point, the bar of a scale) with that of its figure. `degradado` says whether the
- * fill is a gradient: that is how the bar of a heatmap's scale is painted.
+ * (a rectangle, a point) with that of its figure.
  */
 export interface Dibujo {
   textos: { texto: string; caja: Caja }[];
-  rellenos: { degradado: boolean; caja: Caja }[];
+  rellenos: { caja: Caja }[];
 }
 
 /**
@@ -86,7 +85,7 @@ export async function anotarDibujo(page: Page): Promise<void> {
     type Caja = { izquierda: number; arriba: number; derecha: number; abajo: number };
     type Cuadro = {
       textos: { texto: string; caja: Caja }[];
-      rellenos: { degradado: boolean; caja: Caja }[];
+      rellenos: { caja: Caja }[];
       camino: Caja | null;
       /**
        * Where the canvas was on the screen when the frame started: the boxes are measured from there.
@@ -172,16 +171,11 @@ export async function anotarDibujo(page: Page): Promise<void> {
         | [path: Path2D, fillRule?: CanvasFillRule | undefined]
     ) {
       const actual = cuadro(this.canvas);
-      if (actual.camino && args.length === 0)
-        actual.rellenos.push({
-          degradado: this.fillStyle instanceof CanvasGradient,
-          caja: actual.camino,
-        });
+      if (actual.camino && args.length === 0) actual.rellenos.push({ caja: actual.camino });
       return Reflect.apply(fill, this, args);
     };
     proto.fillRect = function (x, y, w, h) {
       cuadro(this.canvas).rellenos.push({
-        degradado: this.fillStyle instanceof CanvasGradient,
         caja: cajaDe([enPagina(this, x, y), enPagina(this, x + w, y + h)]),
       });
       return fillRect.call(this, x, y, w, h);
@@ -236,7 +230,7 @@ export function dibujoEnLienzo(lugar: Locator): Promise<Dibujo> {
     });
     return {
       textos: cuadro.textos.map((t) => ({ texto: t.texto, caja: mover(t.caja) })),
-      rellenos: cuadro.rellenos.map((r) => ({ degradado: r.degradado, caja: mover(r.caja) })),
+      rellenos: cuadro.rellenos.map((r) => ({ caja: mover(r.caja) })),
     };
   });
 }

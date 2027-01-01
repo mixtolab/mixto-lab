@@ -8,6 +8,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { plainColumn } from "@mixto/core";
+import type { Locator } from "@playwright/test";
 import en from "../messages/en.json" with { type: "json" };
 import es from "../messages/es.json" with { type: "json" };
 import { LOCALE_COOKIE } from "../src/i18n/locales";
@@ -345,38 +346,61 @@ async function dibujado(
   return dibujo;
 }
 
-const area = (caja: Tinta) => (caja.derecha - caja.izquierda) * (caja.abajo - caja.arriba);
-const contiene = (fuera: Tinta, dentro: Tinta) =>
-  fuera.izquierda <= dentro.izquierda &&
-  fuera.arriba <= dentro.arriba &&
-  fuera.derecha >= dentro.derecha &&
-  fuera.abajo >= dentro.abajo;
-
 /**
- * The scale of a heatmap, measured in what is painted: a bar, with an end written on each side in
- * its same band, and nothing on top: neither a label, nor a figure, nor a cell.
+ * The scale of a heat map, measured on the page: a bar with an end written on each side, in its same
+ * band, and nothing over it. No name of the map goes over another.
  */
 async function escalaLegible(page: Page, titulo: string, puntas: [RegExp, RegExp]) {
-  const dibujo = await dibujado(page, titulo, (d) => d.rellenos.some((r) => r.degradado));
-  // The library paints the bar in two layers (what is in the range and its frame): a single box.
-  const barras = [
-    ...new Set(dibujo.rellenos.filter((r) => r.degradado).map((r) => JSON.stringify(r.caja))),
-  ];
-  expect(barras, "una sola barra de escala").toHaveLength(1);
-  const barra = JSON.parse(barras[0] ?? "null") as Tinta;
+  const mapa = celda(page, titulo);
+  await mapa.scrollIntoViewIfNeeded();
+  const escala = mapa.locator("[data-heat-scale]");
+  await expect(escala).toHaveCount(1);
+  const [menor, mayor] = [escala.locator("span").first(), escala.locator("span").last()];
+  await expect(menor).toHaveText(puntas[0]);
+  await expect(mayor).toHaveText(puntas[1]);
+  const cajaDe = async (uno: Locator): Promise<Tinta> => {
+    const caja = await uno.boundingBox();
+    if (!caja) throw new Error(`${titulo}: la escala no se ve`);
+    return {
+      izquierda: caja.x,
+      arriba: caja.y,
+      derecha: caja.x + caja.width,
+      abajo: caja.y + caja.height,
+    };
+  };
+  const barra = await cajaDe(escala.locator("svg"));
   const centro = (barra.arriba + barra.abajo) / 2;
-  const enFranja = dibujo.textos.filter((t) => t.caja.arriba <= centro && t.caja.abajo >= centro);
-  const izquierda = enFranja.filter((t) => t.caja.derecha <= barra.izquierda).map((t) => t.texto);
-  const derecha = enFranja.filter((t) => t.caja.izquierda >= barra.derecha).map((t) => t.texto);
-  expect(izquierda, "la punta menor, a la izquierda").toEqual([expect.stringMatching(puntas[0])]);
-  expect(derecha, "la punta mayor, a la derecha").toEqual([expect.stringMatching(puntas[1])]);
-  const sobreLaBarra = dibujo.textos.filter((t) => seTocan(t.caja, barra)).map((t) => t.texto);
-  expect(sobreLaBarra, "textos sobre la escala").toEqual([]);
-  const celdas = dibujo.rellenos.filter(
-    (r) => !r.degradado && area(r.caja) > 0 && !contiene(r.caja, barra) && seTocan(r.caja, barra),
+  const puntasEnPagina = [await cajaDe(menor), await cajaDe(mayor)] as const;
+  for (const punta of puntasEnPagina) {
+    expect(punta.arriba).toBeLessThanOrEqual(centro);
+    expect(punta.abajo).toBeGreaterThanOrEqual(centro);
+  }
+  expect(puntasEnPagina[0].derecha, "la punta menor, a la izquierda").toBeLessThanOrEqual(
+    barra.izquierda,
   );
-  expect(celdas, "rellenos sobre la escala").toEqual([]);
-  expect(textosQueSePisan(dibujo), "textos que se pisan").toEqual([]);
+  expect(puntasEnPagina[1].izquierda, "la punta mayor, a la derecha").toBeGreaterThanOrEqual(
+    barra.derecha,
+  );
+  const mapaEnPagina = await cajaDe(mapa.locator("[data-heat-map]"));
+  expect(seTocan(mapaEnPagina, barra), "el mapa sobre la escala").toBe(false);
+  // What is measured is the writing, not its cell: two cells of a table never overlap.
+  const nombres = await mapa.locator("[data-heat-map] th").evaluateAll((todos) =>
+    todos.flatMap((uno) => {
+      const escrito = uno.querySelector("[aria-hidden]") ?? uno;
+      const medida = document.createRange();
+      medida.selectNodeContents(escrito);
+      const { left, top, right, bottom } = medida.getBoundingClientRect();
+      // What does not fit in its cell is cut by it.
+      const corte = escrito.getBoundingClientRect();
+      const derecha = Math.min(right, Math.max(corte.right, left));
+      return derecha > left ? [{ izquierda: left, arriba: top, derecha, abajo: bottom }] : [];
+    }),
+  );
+  expect(nombres.length).toBeGreaterThan(3);
+  const pisados = nombres.filter((una, i) =>
+    nombres.slice(i + 1).some((otra) => seTocan(una, otra)),
+  );
+  expect(pisados, "nombres que se pisan").toEqual([]);
 }
 
 /** The points of a scatter: the small round fills (the legend goes in the document). */
@@ -443,6 +467,8 @@ async function capturar(page: Page): Promise<void> {
           await celda(page, titulo).scrollIntoViewIfNeeded();
           // The donut does not write on the canvas: its total and its list belong to the document.
           if (clave === "donut") await expect(celda(page, titulo)).toContainText("1200");
+          else if (clave === "heatmap")
+            await expect(celda(page, titulo).locator("[data-heat-map]")).toBeVisible();
           else await pintado(page, mensajes.widgets[clave].label);
         }
       }
@@ -536,20 +562,14 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     });
     await expect.poll(() => variableEn(page, "canal")).toBe("Tienda");
 
-    // The heatmap: the cell at the crossing of the «Web» label and the «Sur» label is the Sur·Web
+    // The heat map: the cell at the crossing of the «Web» name and the «Sur» name is the Sur·Web
     // row, and the click writes its zone.
-    const calor = await enElLienzo(page, COMPOSICION.calor.titulo, (d) =>
-      ["Web", "Sur"].every((texto) => d.textos.some((t) => t.texto === texto)),
-    );
-    const rotulo = (dibujo: Dibujo, texto: string) => {
-      const caja = dibujo.textos.find((t) => t.texto === texto)?.caja;
-      if (!caja) throw new Error(`falta el rótulo ${texto}`);
-      return centroDe(caja);
-    };
-    await clicEn(page, COMPOSICION.calor.titulo, {
-      x: rotulo(calor, "Web").x,
-      y: rotulo(calor, "Sur").y,
-    });
+    const calor = celda(page, COMPOSICION.calor.titulo);
+    await calor.scrollIntoViewIfNeeded();
+    const columna = await calor.getByRole("columnheader", { name: "Web" }).boundingBox();
+    const fila = await calor.getByRole("rowheader", { name: "Sur" }).boundingBox();
+    if (!columna || !fila) throw new Error("el mapa no dice Web ni Sur");
+    await page.mouse.click(columna.x + columna.width / 2, fila.y + fila.height / 2);
     await expect.poll(() => variableEn(page, "zona")).toBe("Sur");
     // What was chosen before stays: each widget writes only its variable.
     expect(variableEn(page, "canal")).toBe("Tienda");
@@ -637,13 +657,15 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
 
     const calor = celda(page, COMPOSICION.calor.titulo);
     await calor.scrollIntoViewIfNeeded();
-    await expect(calor.getByRole("figure", { name: COMPOSICION.calor.figura })).toBeVisible();
-    expect((await pintado(page, COMPOSICION.calor.figura)).join("|")).toContain("Tienda");
+    const cruce = calor.getByRole("table", { name: COMPOSICION.calor.figura });
+    await expect(cruce).toBeVisible();
+    // The first row that arrives is the first one seen, and each figure is under its column.
+    await expect(cruce.getByRole("row").nth(1)).toContainText(/Norte.*600.*300/);
     // The scale says its ends (100 and 600) and does not step on the column labels.
     await escalaLegible(page, COMPOSICION.calor.titulo, [/^100$/, /^600$/]);
 
     // Not with long labels either, and its ends carry the column format (amounts).
-    await escalaLegible(page, COMPOSICION.largo.titulo, [/^9\.?800 \D+$/, /^310\.000 \D+$/]);
+    await escalaLegible(page, COMPOSICION.largo.titulo, [/^9\.?800\s\D+$/, /^310\.000\s\D+$/]);
 
     // No point on the axis figures: the axis leaves air around the data.
     await puntosConAire(page, COMPOSICION.puntos.titulo);

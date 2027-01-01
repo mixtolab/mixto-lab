@@ -18,6 +18,7 @@
  * itself (a heuristic does not decide what is code): the widget review takes care of it.
  */
 import {
+  AGGREGATIONS,
   DATASET_COLUMN_TYPES,
   type DatasetColumnType,
   type DocumentProblem,
@@ -426,6 +427,18 @@ const panelSchema = z.strictObject({
   multiline: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
   byField: z.record(optionPathSchema, nameSchema).optional(),
+  asks: z
+    .record(
+      nameSchema,
+      z.strictObject({
+        when: z.union([
+          conditionSchema,
+          z.array(conditionSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
+        ]),
+        unless: z.array(z.enum(AGGREGATIONS)).max(AGGREGATIONS.length).optional(),
+      }),
+    )
+    .optional(),
 });
 
 /** The declaration of a version, minus `options`, which is checked apart. */
@@ -1679,6 +1692,11 @@ function optionSchemaProblems(
   if (panel.success) {
     const misfits = panelMisfits(panel.data, {
       slots: isRecord(version.data) && isRecord(version.data.slots) ? version.data.slots : {},
+      extra: Object.fromEntries(
+        Object.entries(
+          isRecord(version.data) && isRecord(version.data.extra) ? version.data.extra : {},
+        ).map(([name, one]) => [name, isRecord(one) && isRecord(one.slots) ? one.slots : {}]),
+      ),
       options: frozen,
       paths: tree.paths,
       elsewhere: (Array.isArray(asked.compare) ? asked.compare : []).filter(

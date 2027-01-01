@@ -89,7 +89,7 @@ const WIDGETS = [
   total("far", "At the end", 20),
 ];
 
-/** The charts whose parts open: standing columns and the cells of a heat map. */
+/** The charts that are drawn as they arrive: standing columns and a heat map. */
 const OPENING = [
   widget(
     "columns",
@@ -201,13 +201,19 @@ async function arrived(page: Page, ...cells: string[]): Promise<void> {
   await atRest(page);
 }
 
-/** What is painted in the chart, once it stops changing. */
+/** What is painted in the chart, once it stops changing: its canvas or, without one, its picture. */
 async function painted(page: Page, title: string): Promise<string> {
   const canvas = celda(page, title).locator("canvas").first();
+  const map = celda(page, title).locator("[data-heat-map]");
+  await expect(canvas.or(map).first()).toBeVisible();
+  const look = async () =>
+    (await map.count()) > 0
+      ? (await map.screenshot()).toString("base64")
+      : canvas.evaluate((one) => (one as HTMLCanvasElement).toDataURL());
   let last = "";
   await expect
     .poll(async () => {
-      const now = await canvas.evaluate((one) => (one as HTMLCanvasElement).toDataURL());
+      const now = await look();
       const same = now === last;
       last = now;
       return same;

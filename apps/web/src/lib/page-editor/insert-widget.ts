@@ -24,6 +24,7 @@ import type {
   EditorWidgetType,
 } from "./model";
 import { type ModelChoice, modelDataFor } from "./model-widget";
+import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
 
 export type Aggregation = (typeof FIELD_AGGREGATIONS)[number];
@@ -848,7 +849,7 @@ export function addWidget(
   }
   next.variables = variables;
   next.widgets = clearingAll(widgets, types);
-  return connectAdded(next, id, {
+  return connectAdded(withAsked(document, next, [type]), id, {
     datasets: [choice.dataset, choice.filters?.dataset, ...catalog.datasets].flatMap(
       (d) => d ?? [],
     ),

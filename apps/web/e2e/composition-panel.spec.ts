@@ -90,10 +90,31 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
 
   const heatmap = chart("Crossing");
   panel = await configure("Crossing", "Mapa de calor");
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
-  await panel.getByLabel("Valor en cada celda", { exact: true }).click();
+  const unfold = (section: string) =>
+    panel.getByRole("button", { name: section, exact: true }).click();
+  await unfold("Cifras");
+  // One made before keeps what it said: no figures, no summary and no totals.
+  const crossing = heatmap.getByRole("table");
+  await expect(crossing).toBeVisible();
+  await expect(heatmap.getByText("Más alto", { exact: true })).toHaveCount(0);
+  await expect(crossing.getByText("Total", { exact: true })).toHaveCount(0);
+  await panel.getByLabel("Resumen arriba", { exact: true }).click();
+  await expect(heatmap.getByText("Más alto", { exact: true })).toBeVisible();
+  await panel
+    .getByRole("combobox", { name: "Total o promedio por" })
+    .selectOption({ label: "Filas y columnas" });
+  await expect(crossing.getByText("Total", { exact: true }).first()).toBeVisible();
+  await unfold("Color");
+  // What is painted brings its own controls, and takes away those that would do nothing.
+  await expect(panel.getByRole("textbox", { name: "El valor" })).toHaveCount(0);
+  await panel
+    .getByRole("combobox", { name: "Qué se pinta" })
+    .selectOption({ label: "Solo lo que pasa un valor" });
+  await panel.getByRole("textbox", { name: "El valor" }).fill("15000");
+  await expect(heatmap.getByText("Bajo 15.000", { exact: true })).toBeVisible();
+  await unfold("Filas y columnas");
   await panel.getByRole("textbox", { name: "Filas a la vista" }).fill("5");
-  await expect(heatmap.getByText(/7 filas|filas/)).toBeVisible();
+  await expect(heatmap.getByText(/filas/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("heatmap.png") });
 
   await page.getByRole("button", { name: editor.save, exact: true }).click();
@@ -102,7 +123,47 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
   await expect(chart("Share").getByText("Ventas", { exact: true })).toBeVisible();
   await expect(chart("Share").getByRole("list")).toHaveCount(0);
   panel = await configure("Crossing", "Mapa de calor");
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
+  for (const section of ["Cifras", "Color", "Filas y columnas"]) await unfold(section);
   await expect(panel.getByRole("textbox", { name: "Filas a la vista" })).toHaveValue("5");
-  await expect(panel.getByLabel("Valor en cada celda", { exact: true })).toBeChecked();
+  await expect(panel.getByRole("textbox", { name: "El valor" })).toHaveValue("15000");
+  await expect(panel.getByLabel("Resumen arriba", { exact: true })).toBeChecked();
+  await expect(chart("Crossing").getByText("Bajo 15.000", { exact: true })).toBeVisible();
+});
+
+test("the average of each row and column is asked for from the panel, and comes from the data", async ({
+  page,
+}) => {
+  const dataset = await prepararSeries(page);
+  const { pageId } = await crearPagina(page, dataset, "usual", [
+    widget("heatmap", "heatmap", "Usual", 0, {
+      shape: {
+        groupBy: ["region", "dia"],
+        measures: [{ name: "venta", agg: "avg", field: "venta" }],
+      },
+      slots: { x: ["region"], y: ["dia"], value: ["venta"] },
+    }),
+  ]);
+  await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
+  const preview = page.getByRole("region", { name: editor.previewLabel });
+  const map = preview.getByRole("region", { name: "Usual", exact: true }).getByRole("table");
+  await expect(map).toBeVisible();
+  await expect(map.getByText("Promedio", { exact: true })).toHaveCount(0);
+
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", "Usual") })
+    .press("Enter");
+  const panel = page.getByRole("region", {
+    name: es.pages.panel.label.replace("{name}", "Mapa de calor"),
+  });
+  await panel.getByRole("button", { name: "Cifras", exact: true }).click();
+  await panel
+    .getByRole("combobox", { name: "Total o promedio por" })
+    .selectOption({ label: "Filas y columnas" });
+  // One heads the last column and another the last row.
+  await expect(map.getByText("Promedio", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: editor.save, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
+  await page.reload();
+  await expect(map.getByText("Promedio", { exact: true })).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath("averages.png") });
 });

@@ -468,6 +468,36 @@ describe("la galería", () => {
     }
   });
 
+  it("asks for the average of each row and column of a map, and it can be published", async () => {
+    const { types, dataset } = await editorContext();
+    const type = types.find((one) => one.type === "heatmap");
+    if (type === undefined) throw new Error("no heatmap");
+    const asks = registry.require("heatmap").versions[type.version]?.panel?.asks ?? {};
+    expect(type.panel?.asks?.map(({ extra }) => extra).sort()).toEqual(Object.keys(asks).sort());
+    const added = (agg: "avg" | "sum" | "count_distinct") =>
+      addWidget(emptyPageDocument("Página"), type, {
+        ...choose(type, dataset),
+        fields: {
+          x: [{ column: "col_date", agg: null }],
+          y: [{ column: "col_text", agg: null }],
+          value: [{ column: "col_integer", agg }],
+        },
+      });
+    const asked = (document: DocumentObject) => {
+      const [widget] = document.widgets as { data: { extra?: Record<string, unknown> } }[];
+      return Object.keys(widget?.data.extra ?? {}).sort();
+    };
+    // What the widget can add up is not asked for again.
+    expect(asked(added("sum"))).toEqual([]);
+    for (const agg of ["avg", "count_distinct"] as const) {
+      const document = added(agg);
+      expect(asked(document), agg).toEqual(Object.keys(asks).sort());
+      const check = await validate(document);
+      expect(check.problems, agg).toEqual([]);
+      expect(check.publishable, agg).toBe(true);
+    }
+  });
+
   // It adds every widget type twice: its own deadline, for a loaded runner (ADR 0042, point 2).
   it("todos juntos en una página no se pisan ni repiten nombres", { timeout: 30_000 }, async () => {
     const { types, dataset } = await editorContext();

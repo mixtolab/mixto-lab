@@ -3,6 +3,7 @@
  * together and in which order; which control each one gets comes from its schema, so a type never
  * draws a control and the editor never names a type.
  */
+import type { AGGREGATIONS } from "@mixto/core";
 import type { LocalizedText } from "./manifest";
 
 /** A slot whose fields are configured one by one: each with its field and what is only its own. */
@@ -60,6 +61,22 @@ export interface WidgetPanel {
   readonly multiline?: readonly string[] | undefined;
   /** The options whose value is one of the column of a slot: a point of the axis. */
   readonly slotValues?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The additional shapes the panel asks for by itself, by their name: whoever turns on the average
+   * of each row does not have to write where it comes from (ADR 0396).
+   */
+  readonly asks?: Readonly<Record<string, PanelAsk>> | undefined;
+}
+
+/**
+ * The same figures as those of the main shape, gathered by fewer of its dimensions: each slot takes
+ * what the main slot of the same name has, and what no slot takes is not grouped by.
+ */
+export interface PanelAsk {
+  /** It is asked for while it holds. */
+  readonly when: PanelCondition | readonly PanelCondition[];
+  /** The calculations with which the type works it out from what it already has. */
+  readonly unless?: readonly (typeof AGGREGATIONS)[number][] | undefined;
 }
 
 const isOne = (series: PanelSeries | readonly PanelSeries[]): series is PanelSeries =>
@@ -260,6 +277,8 @@ export function panelMisfits(
   panel: WidgetPanel,
   version: {
     readonly slots: Readonly<Record<string, unknown>>;
+    /** The slots of each additional shape. */
+    readonly extra: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
     /** The JSON Schema of the options. */
     readonly options: unknown;
     /** The path of every option, at any level. */
@@ -345,13 +364,9 @@ export function panelMisfits(
       ),
     ),
   ];
-  for (const [key, path, condition] of conditions) {
-    if (condition === null) {
-      if (!version.paths.has(path)) misfit(key, path);
-      continue;
-    }
-    const { option } = condition;
-    const [top = "", star, inner = ""] = option.split(".");
+  /** An option there is, with values it may have. */
+  const holdable = (condition: PanelCondition): boolean => {
+    const [top = "", star, inner = ""] = condition.option.split(".");
     const control = panelControl(version.options, top);
     const other =
       star === undefined
@@ -368,10 +383,23 @@ export function panelMisfits(
           ? other.nullable && is === null
           : other?.kind === "boolean" && typeof is === "boolean";
     const values = conditionValues(condition);
-    const fits = values.length > 0 && values.every(known);
-    if (!version.paths.has(path) || path === option || !siblings(path, option) || !fits) {
+    return values.length > 0 && values.every(known);
+  };
+  for (const [key, path, condition] of conditions) {
+    if (!version.paths.has(path)) misfit(key, path);
+    else if (condition === null) continue;
+    else if (path === condition.option || !siblings(path, condition.option) || !holdable(condition))
       misfit(key, path);
-    }
+  }
+  for (const [name, ask] of Object.entries(panel.asks ?? {})) {
+    const slots = Object.hasOwn(version.extra, name) ? Object.keys(version.extra[name] ?? {}) : [];
+    const fits =
+      slots.length > 0 &&
+      slots.every((slot) => Object.hasOwn(version.slots, slot)) &&
+      conditionsOf(ask.when)
+        .flatMap(eitherOf)
+        .every((condition) => !condition.option.includes(".") && holdable(condition));
+    if (!fits) misfit("asks", name);
   }
   const top = [...version.paths].filter((path) => !path.includes("."));
   for (const option of top.sort()) {

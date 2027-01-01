@@ -42,3 +42,17 @@ export function themeColorToHex(color: string): string {
   const tail = alpha === undefined ? "" : hex2(Math.round(clamp(fraction(alpha)) * 255));
   return `#${rgb.join("")}${tail}`;
 }
+
+/**
+ * A color between two of the theme, as `#rrggbb`: `share` says how much of the second one it has,
+ * from 0 to 1. Their opacity is not looked at: what is mixed here is painted on nothing.
+ */
+export function mixThemeColors(from: string, to: string, share: number): string {
+  const [a, b] = [themeColorToHex(from), themeColorToHex(to)];
+  const part = clamp(share);
+  const rgb = [1, 3, 5].map((at) => {
+    const [one, other] = [a, b].map((color) => Number.parseInt(color.slice(at, at + 2), 16));
+    return hex2(Math.round((one ?? 0) * (1 - part) + (other ?? 0) * part));
+  });
+  return `#${rgb.join("")}`;
+}
