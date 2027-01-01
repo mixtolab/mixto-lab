@@ -7,7 +7,7 @@ import { THEME_MODES, type ThemeMode } from "@mixto/core";
 import { UI_COMPONENT_IDS } from "@mixto/ui/catalog";
 import type { Locator } from "@playwright/test";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { completarPrimerArranque, ESPACIO, elegirPreferencia } from "./helpers";
 import { letrasDibujadas } from "./letra";
 import { lupaDentroDelCampo } from "./lupa";
 import { guardarTema, rgb } from "./temas";
@@ -60,13 +60,10 @@ async function fijarModo(page: Page, modo: ThemeMode): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
 }
 
-/** Chooses the mode as a person, from the account menu. */
+/** Chooses the mode as a person, from Settings, and comes back to the catalog. */
 async function elegirModo(page: Page, modo: ThemeMode): Promise<void> {
-  await page.getByRole("button", { name: "Menú de la cuenta" }).first().click();
-  const opcion = modo === "light" ? "Claro" : "Oscuro";
-  await page.getByRole("menuitemradio", { name: opcion }).click();
+  await elegirPreferencia(page, modo === "light" ? "Claro" : "Oscuro");
   await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
-  await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
 /** Waits for the browser to have gone through two frames, with their events already dispatched. */
@@ -250,10 +247,11 @@ export function recorridosDeComponentes(
   recorridosDeTeclado(donde);
 }
 
-/** Reaches the catalog as a person: Settings, Appearance and the link. */
+/** Reaches the catalog as a person: Settings, Theme and the link. */
 async function elegirDesdeLaApp(page: Page): Promise<void> {
   await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
-  await page.getByRole("link", { name: "Ver los componentes" }).click();
+  await page.getByText("Para quien desarrolla con Mixto Lab").click();
+  await page.getByRole("link", { name: "Componentes" }).click();
   await page.waitForURL(`**${RUTA}`);
   await expect(page.getByRole("heading", { name: "Catálogo de componentes" })).toBeVisible();
 }

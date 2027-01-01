@@ -42,7 +42,7 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   const fila = page.getByRole("listitem").filter({ hasText: INVITADO.correo });
   await expect(fila.filter({ hasText: "Editor" })).toBeVisible();
-  await expect(page.getByText("No hay invitaciones pendientes.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Invitaciones pendientes" })).toHaveCount(0);
 
   // The link served once: another person who opens it does not get in.
   const otra = await browser.newContext({ locale: "es-ES" });

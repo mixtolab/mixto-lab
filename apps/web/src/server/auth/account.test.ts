@@ -25,6 +25,7 @@ import { addMember, insertWorkspace } from "../test-helpers";
 import {
   type ChangePasswordInput,
   type CloseOwnSessionsInput,
+  changeOwnName,
   changeOwnPassword,
   closeOwnSessions,
   hasLocalPassword,
@@ -1302,6 +1303,74 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
       password: true,
       provider: false,
     });
+  });
+});
+
+describe("changing the own name (ADR 0382)", () => {
+  const nameOf = async (userId: string) =>
+    (await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0]?.name;
+
+  it("changes it once for all their workspaces, and each audit says how it was and how it was left", async () => {
+    const person = await newPerson();
+    const stranger = await newPerson();
+    const here = await browser(person.email);
+    const other = await browser(person.email);
+    const spaces = [];
+    for (const slug of ["nombre-uno", "nombre-dos"]) {
+      const space = await insertWorkspace(db, slug, CURRENCY);
+      await addMember(db, space, person.id, "viewer");
+      spaces.push(space);
+    }
+    expect(
+      await changeOwnName(db, { userId: person.id, name: "  Ana Rivas ", address: "203.0.113.7" }),
+    ).toEqual({ ok: true, name: "Ana Rivas" });
+    expect(await nameOf(person.id)).toBe("Ana Rivas");
+    expect(await nameOf(stranger.id)).toBe(stranger.name);
+    for (const space of spaces) {
+      const rows = await auditOf(space);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        action: "account.name_changed",
+        actorId: person.id,
+        before: { name: person.name },
+        after: { name: "Ana Rivas" },
+      });
+    }
+    // It opens and closes nothing: the two sessions go on with the cookie they had.
+    expect(await service.getSession(here.cookies)).not.toBeNull();
+    expect(await service.getSession(other.cookies)).not.toBeNull();
+  });
+
+  it("the same name again leaves no row", async () => {
+    const person = await newPerson();
+    const space = await insertWorkspace(db, "nombre-igual", CURRENCY);
+    await addMember(db, space, person.id, "viewer");
+    expect(
+      await changeOwnName(db, { userId: person.id, name: person.name, address: null }),
+    ).toMatchObject({ ok: true });
+    expect(await auditOf(space)).toEqual([]);
+  });
+
+  it.each([
+    ["empty", "   "],
+    ["too_long", "a".repeat(10_000)],
+  ])("one that is %s changes nothing", async (problem, name) => {
+    const person = await newPerson();
+    const failure = await changeOwnName(db, { userId: person.id, name, address: null }).catch(
+      (error: unknown) => error,
+    );
+    expect(isAppError(failure) && failure.details).toMatchObject({ field: "name", problem });
+    expect(await nameOf(person.id)).toBe(person.name);
+  });
+
+  it("whoever no longer exists changes nothing", async () => {
+    expect(
+      await changeOwnName(db, {
+        userId: "00000000-0000-7000-8000-000000000000",
+        name: "Nadie",
+        address: null,
+      }),
+    ).toEqual({ ok: false, reason: "gone" });
   });
 });
 

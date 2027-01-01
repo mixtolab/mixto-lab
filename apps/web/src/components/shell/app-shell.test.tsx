@@ -14,10 +14,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/w/huerto-norte",
   useRouter: () => ({ refresh: () => undefined }),
 }));
-vi.mock("@/app/actions/preferences", () => ({
-  setModeAction: async () => undefined,
-  setLocaleAction: async () => undefined,
-}));
 
 function render(options: { canSettings: boolean; collapsed?: boolean; locale?: "es" | "en" }) {
   const locale = options.locale ?? "es";
@@ -33,10 +29,9 @@ function render(options: { canSettings: boolean; collapsed?: boolean; locale?: "
         nav={buildNav("huerto-norte", () => options.canSettings)}
         pages={[{ slug: "cosecha", name: "Cosecha del mes" }]}
         createActions={[{ id: "dataset", href: "/w/huerto-norte/datasets/new" }]}
-        mode="system"
         initiallyCollapsed={options.collapsed ?? false}
         secureCookies={false}
-        accountHref="/account?from=%2Fw%2Fhuerto-norte"
+        accountHref="/w/huerto-norte/settings/account"
       >
         <p data-testid="contenido" />
       </AppShell>
@@ -56,10 +51,13 @@ describe("armazón", () => {
     expect(html).toContain('data-testid="contenido"');
   });
 
-  it("muestra ajustes solo a quien tiene permiso", () => {
-    // The sidebar links them; the phone keeps them behind «More».
-    expect(count(render({ canSettings: true }), 'href="/w/huerto-norte/settings"')).toBe(1);
-    expect(render({ canSettings: false })).not.toContain("/settings");
+  it("links Settings for everybody, in the sidebar and in the phone's bar (ADR 0382)", () => {
+    for (const canSettings of [true, false]) {
+      const html = render({ canSettings });
+      const bar = html.slice(html.lastIndexOf("<nav "));
+      expect(count(html, 'href="/w/huerto-norte/settings"')).toBe(2);
+      expect(count(bar, 'href="/w/huerto-norte/settings"')).toBe(1);
+    }
   });
 
   it("marca la sección actual", () => {
@@ -96,7 +94,7 @@ describe("armazón", () => {
     expect(html).not.toContain("Inicio");
   });
 
-  it("the phone bar holds four places: home, pages, data and more (ADR 0296)", () => {
+  it("the phone bar holds four places: home, pages, data and Settings (ADR 0382)", () => {
     const bar = (canSettings: boolean) => {
       const html = render({ canSettings });
       return html.slice(html.lastIndexOf("<nav "));
@@ -104,10 +102,10 @@ describe("armazón", () => {
     const full = bar(true);
     expect(count(full, "<li ")).toBe(4);
     expect(full).toContain('aria-label="Datos"');
-    expect(full).toContain('aria-label="Más"');
-    // Without permissions only home is left, with no empty menus.
+    expect(full).not.toContain("Más");
+    // Without permissions only home and Settings are left, with no empty menus.
     const least = bar(false);
-    expect(count(least, "<li ")).toBe(1);
+    expect(count(least, "<li ")).toBe(2);
     expect(least).not.toContain("aria-haspopup");
   });
 });

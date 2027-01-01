@@ -18,10 +18,9 @@ const panels = createComponentLoader<
 >({ "user-menu": async () => (await import("./shell-menus")).UserMenuPanel });
 const loadPanel = () => panels.load("user-menu");
 
-/** Account menu: who is in, color mode, language, the account and the sign-out. */
+/** Account menu: who is in, the way to their account and the sign-out. */
 export function UserMenu({
   viewer,
-  mode,
   labels,
   side,
   accountHref,
@@ -30,7 +29,7 @@ export function UserMenu({
   return (
     <LazyMenu
       load={loadPanel}
-      panelProps={{ viewer, mode, side, accountHref }}
+      panelProps={{ viewer, side, accountHref }}
       noticePosition={side === "top" ? "bottom-full left-0 mb-2" : "top-full right-0 mt-2"}
       trigger={{
         "aria-label": t("userMenu"),

@@ -31,7 +31,6 @@ export function AgentTable({
   rows,
   base,
   query,
-  selectedId,
   enabled,
   toolTitle,
   format,
@@ -42,13 +41,11 @@ export function AgentTable({
   rows: readonly AgentRow[];
   base: string;
   query: AgentActivityQuery;
-  /** The agent of the panel on the side: the one asked for or, on a wide screen, the first one. */
-  selectedId: string | null;
   enabled: boolean;
   toolTitle: (tool: string) => string;
   format: AppFormat;
   now: Date;
-  /** The detail of the agent asked for: where there is no side, it goes under its row. */
+  /** The detail of the agent asked for, under its row. */
   detail: ReactNode;
   footer: ReactNode;
 }) {
@@ -91,7 +88,6 @@ export function AgentTable({
                       COLUMNS,
                       "relative min-h-15 motion-colors hover:bg-accent/45 @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-x-3 @max-2xl:pt-1 @max-2xl:pb-3",
                       asked && "bg-primary/7",
-                      selectedId === key.id && "@5xl:bg-primary/7",
                     )}
                   >
                     <Link
@@ -136,7 +132,7 @@ export function AgentTable({
                       )}
                     </p>
                   </div>
-                  {asked && detail ? <div className="border-t @5xl:hidden">{detail}</div> : null}
+                  {asked && detail ? <div className="border-t">{detail}</div> : null}
                 </li>
               );
             })}

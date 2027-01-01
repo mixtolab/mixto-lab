@@ -19,7 +19,7 @@ only the file of what you are going to verify. How to bring up and drive the app
 - [Connections](connections.md): create, test, change and delete the connection to a source.
 - [Datasets and SQL editor](datasets.md): write a query, run it, save and publish.
 - [Data models](models.md): bring datasets together, join them, define metrics and publish.
-- [Members and permissions](members.md): invite, accept, change roles and see what cannot be done.
+- [People and permissions](members.md): invite, accept, change roles and see what cannot be done.
 - [Appearance and theme](appearance.md): the workspace theme and light or dark mode.
 - [Agents](agents.md): who can get in, how far each agent goes and what it did, how to connect one, and the analyst of the pages.
 - [Audit](audit.md): who changed what.

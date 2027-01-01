@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 /** The options of a view, together in a single piece. */
 export function Segmented<Value extends string>({
   label,
@@ -9,7 +11,13 @@ export function Segmented<Value extends string>({
   wide = false,
 }: {
   label: string;
-  options: readonly { readonly value: Value; readonly label: string }[];
+  options: readonly {
+    readonly value: Value;
+    readonly label: string;
+    readonly icon?: ReactNode;
+    /** The language the label is written in, if it is not that of the screen. */
+    readonly lang?: string;
+  }[];
   value: Value;
   onChange: (value: Value) => void;
   /** It takes the whole width, with its options sharing it. */
@@ -25,6 +33,7 @@ export function Segmented<Value extends string>({
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
+          lang={option.lang}
           className={`${wide ? "min-w-0 flex-1" : ""} h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
             value === option.value
               ? "bg-surface text-surface-foreground shadow-raised"
@@ -32,7 +41,14 @@ export function Segmented<Value extends string>({
           }`}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {option.icon ? (
+            <span className="inline-flex items-center gap-1.5">
+              {option.icon}
+              {option.label}
+            </span>
+          ) : (
+            option.label
+          )}
         </button>
       ))}
     </fieldset>

@@ -43,6 +43,8 @@ export const AUDIT_ACTIONS = [
   "account.password_changed",
   "account.sessions_closed",
   "member.sessions_closed",
+  // Each person changes their own name (ADR 0382).
+  "account.name_changed",
   // Read warning threshold (ADR 0090): it ran over the threshold with nobody to confirm.
   "query_run.read_unconfirmed",
   // Re-encryption of the stored secrets when the master key is rotated (ADR 0113).

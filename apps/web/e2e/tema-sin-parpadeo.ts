@@ -141,7 +141,7 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
     await completarPrimerArranque(page);
     await guardarTema(ESPACIO.direccion, tema(UNO));
     await muestrearCuadros(page);
-    await cargar(page, inicio);
+    await cargar(page, `${inicio}/settings/preferences`);
     await page.evaluate(() => Reflect.set(window, "__sinRecarga", true));
     const documentos: string[] = [];
     page.on("request", (r) => {
@@ -154,9 +154,8 @@ export function recorridosSinParpadeo(donde: string, despues: (page: Page) => Pr
       ["Oscuro", "dark"],
       ["Claro", "light"],
     ] as const) {
-      await page.getByRole("button", { name: "Menú de la cuenta" }).locator("visible=true").click();
       const guardado = page.waitForResponse((r) => r.request().method() === "POST");
-      await page.getByRole("menuitemradio", { name: opcion }).click();
+      await page.getByRole("button", { name: opcion, exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
       await guardado;
       await page.waitForLoadState("networkidle");

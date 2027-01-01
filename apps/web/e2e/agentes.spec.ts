@@ -53,6 +53,8 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   await page.goto(SCREEN);
   const headline = page.getByTestId("agents-headline");
   await expect(headline).toHaveText("Nadie puede entrar: los agentes están apagados");
+  // What it did opens under its line.
+  await page.getByRole("link", { name: "Asistente del recorrido", exact: true }).click();
   const agent = page.getByRole("region", { name: "Asistente del recorrido", exact: true });
   await expect(agent).toContainText("1 intento con los agentes apagados");
 
@@ -150,7 +152,7 @@ test("the analyst has its own tab: its key is saved, is not shown again and is r
   await page.goto(SCREEN);
   await page
     .getByRole("navigation", { name: "Secciones de ajustes" })
-    .getByRole("link", { name: "Analista", exact: true })
+    .getByRole("link", { name: "Analista" })
     .click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/analyst`);
   const off = page.getByText("Sin una clave guardada, las páginas no muestran el analista.");
@@ -182,7 +184,7 @@ test.describe("en teléfono", () => {
     await expect(page.getByTestId("agents-headline")).toContainText("Nadie puede entrar");
     await page.getByRole("switch", { name: "Dejar entrar agentes" }).check();
     await expect(page.getByTestId("agents-headline")).toContainText("Un agente puede entrar");
-    // There is no side here: what the agent did opens under its row, and closes.
+    // What the agent did opens under its row, and closes.
     const agent = page.getByRole("region", { name: "Asistente del recorrido", exact: true });
     await expect(agent).toHaveCount(0);
     await page.getByRole("link", { name: "Asistente del recorrido", exact: true }).click();

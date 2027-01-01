@@ -11,6 +11,7 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
 import { IdentifyPanel } from "@/components/identify-panel";
+import { SettingsSection } from "@/components/settings/section";
 import { agentActivityHref, parseAgentActivityQuery } from "@/lib/agent-activity-query";
 import { agentReach, daysLeft, draftsMade, LEVEL_EFFECT } from "@/lib/agent-reach";
 import { workspaceHref } from "@/lib/nav";
@@ -104,11 +105,10 @@ export default async function AgentsSettings({
   const asked = agents.find((agent) => agent.id === query.grantId);
   // An address with an agent that is not of this workspace is the screen without any chosen.
   const shown = asked ? query : query.connect ? query : {};
-  const selected = asked ?? (live.length > 0 ? agents[0] : undefined);
-  const calls = selected
+  const calls = asked
     ? await readAgentCalls(db, ctx.actor, workspaceId, {
         filter: {
-          grantId: selected.id,
+          grantId: asked.id,
           ...(shown.level ? { effect: LEVEL_EFFECT[shown.level] } : {}),
         },
         ...(shown.after ? { after: shown.after } : {}),
@@ -152,20 +152,20 @@ export default async function AgentsSettings({
           : t("noteDrafts");
 
   const detail =
-    selected && calls ? (
+    asked && calls ? (
       <AgentDetail
-        key={selected.id}
-        agent={selected}
+        key={asked.id}
+        agent={asked}
         page={calls}
-        held={limited.filter((row) => row.subjectId === selected.id)}
+        held={limited.filter((row) => row.subjectId === asked.id)}
         query={shown}
         base={base}
         agentsOffReason={AGENTS_OFF_REASON}
         revoke={
-          selected.key?.status === "active" ? (
+          asked.key?.status === "active" ? (
             <RevokeKey
-              grantId={selected.id}
-              name={selected.name}
+              grantId={asked.id}
+              name={asked.name}
               action={revokeAgentKeyAction.bind(null, ctx.workspace.slug)}
             />
           ) : null
@@ -232,7 +232,7 @@ export default async function AgentsSettings({
                       : t("table.deleted")}
                   </span>
                 </Link>
-                {agent === asked ? <div className="border-y @5xl:hidden">{detail}</div> : null}
+                {agent === asked ? <div className="border-y">{detail}</div> : null}
               </li>
             ))}
           </ul>
@@ -242,68 +242,68 @@ export default async function AgentsSettings({
   );
 
   return (
-    <AgentsBoard
-      headline={headline}
-      note={note}
-      enabled={settings.enabled}
-      setEnabled={setAgentsEnabledAction.bind(null, ctx.workspace.slug)}
-      connecting={query.connect === true || selected === undefined}
-      connectHref={agentActivityHref(base, { connect: true })}
-      agentHref={`${base}?agent=`}
-      base={base}
-      createKey={createAgentKeyAction.bind(null, ctx.workspace.slug)}
-      connect={{
-        address: agentDoorUrl(getConfig().APP_URL),
-        terms: AGENT_KEY_TERMS,
-        defaultTerm: AGENT_KEY_DEFAULT_DAYS,
-        arrivals: Object.fromEntries(
-          live.flatMap(({ key, reach }) =>
-            reach.firstTool === undefined
-              ? []
-              : [
-                  [
-                    key.id,
-                    reach.firstTool === null ? t("unknownTool") : toolTitle(reach.firstTool),
+    <SettingsSection title={t("title")} wide>
+      <AgentsBoard
+        headline={headline}
+        note={note}
+        enabled={settings.enabled}
+        setEnabled={setAgentsEnabledAction.bind(null, ctx.workspace.slug)}
+        connecting={query.connect === true || (live.length === 0 && asked === undefined)}
+        connectHref={agentActivityHref(base, { connect: true })}
+        agentHref={`${base}?agent=`}
+        base={base}
+        createKey={createAgentKeyAction.bind(null, ctx.workspace.slug)}
+        connect={{
+          address: agentDoorUrl(getConfig().APP_URL),
+          terms: AGENT_KEY_TERMS,
+          defaultTerm: AGENT_KEY_DEFAULT_DAYS,
+          arrivals: Object.fromEntries(
+            live.flatMap(({ key, reach }) =>
+              reach.firstTool === undefined
+                ? []
+                : [
+                    [
+                      key.id,
+                      reach.firstTool === null ? t("unknownTool") : toolTitle(reach.firstTool),
+                    ],
                   ],
-                ],
+            ),
           ),
-        ),
-        identify: identified ? null : (
-          <IdentifyPanel
-            intro={t("keys.identifyIntro", { minutes: REAUTH_WINDOW_MS / 60_000 })}
-            failed={raw.reauth === "failed" ? t("keys.identifyFailed") : null}
-            none={t("keys.identifyNone")}
-            action={identifyForAgentKeysAction.bind(null, ctx.workspace.slug)}
-            password={can.password}
-            provider={
-              can.provider && oidc
-                ? {
-                    startPath: OIDC_START_PATH,
-                    returnTo: agentActivityHref(base, { connect: true }),
-                    name: oidc.name ?? null,
-                  }
-                : null
-            }
-          />
-        ),
-      }}
-      table={
-        agents.length === 0 ? null : (
-          <AgentTable
-            rows={live}
-            base={base}
-            query={shown}
-            selectedId={selected?.id ?? null}
-            enabled={settings.enabled}
-            toolTitle={toolTitle}
-            format={format}
-            now={now}
-            detail={detail}
-            footer={footer}
-          />
-        )
-      }
-      detail={detail}
-    />
+          identify: identified ? null : (
+            <IdentifyPanel
+              intro={t("keys.identifyIntro", { minutes: REAUTH_WINDOW_MS / 60_000 })}
+              failed={raw.reauth === "failed" ? t("keys.identifyFailed") : null}
+              none={t("keys.identifyNone")}
+              action={identifyForAgentKeysAction.bind(null, ctx.workspace.slug)}
+              password={can.password}
+              provider={
+                can.provider && oidc
+                  ? {
+                      startPath: OIDC_START_PATH,
+                      returnTo: agentActivityHref(base, { connect: true }),
+                      name: oidc.name ?? null,
+                    }
+                  : null
+              }
+            />
+          ),
+        }}
+        table={
+          agents.length === 0 ? null : (
+            <AgentTable
+              rows={live}
+              base={base}
+              query={shown}
+              enabled={settings.enabled}
+              toolTitle={toolTitle}
+              format={format}
+              now={now}
+              detail={detail}
+              footer={footer}
+            />
+          )
+        }
+      />
+    </SettingsSection>
   );
 }

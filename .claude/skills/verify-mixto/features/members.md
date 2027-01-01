@@ -1,4 +1,4 @@
-# Members and permissions
+# People and permissions
 
 Who is in the workspace and with what role. Each role sees and can do different things.
 
@@ -25,12 +25,15 @@ screen and `{{nombre}}` uses it later, also from another session.
 - **Accept.** `V manejar --como beto abrir "ruta={{enlace}}" + llenar etiqueta=@invite.name "valor=Beto Prueba" + llenar etiqueta=@invite.password valor=otra-clave-inventada-22 + llenar etiqueta=@invite.passwordConfirm valor=otra-clave-inventada-22 + clic rol=button nombre=@invite.accept + ver rol=heading nombre=Beto parcial=si`
 - **Second view.** `V base "select u.email, m.role from member m join \"user\" u on u.id = m.user_id order by 1"`
 - **Without permission.** With Beto as a viewer: `V manejar --como beto abrir ruta=/w/espacio-de-prueba/settings/members + ver rol=heading nombre=@states.forbiddenTitle`
-- **Password link.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=@settings.members.resetLinkFor{name=Beto Prueba}" + guardar etiqueta=@settings.members.resetLinkLabel como=clave`
-- **Change a role or remove.** In the person's row (`dentro-texto=beto@ejemplo.test`); read the screen
-  with `leer` to see the role of the row (`rol=row` or `rol=listitem`) and its buttons.
+- **Password link.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=Cambiar Beto Prueba" + clic rol=button "nombre=@settings.members.resetLinkFor{name=Beto Prueba}" + guardar etiqueta=@settings.members.resetLinkLabel como=clave`
+- **Change a role.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=Cambiar Beto Prueba" + elegir "etiqueta=@settings.members.changeRole{name=Beto Prueba}" opcion=@roles.editor + recargar + leer`
+- **Remove.** In the same opened row, `@settings.members.removeFor{name=Beto Prueba}` and its
+  confirmation.
 
 ## Pitfalls
 
+- What can be done with a person is inside their row, which opens with «Cambiar». A row without that
+  button is of somebody the person looking can do nothing with.
 - The no-permission screen answers 200: it is checked by what is seen, not by the code.
 - Testing a permission takes both halves: that the role that can sees the thing and that the one that
   cannot does not see it (`no-ver`).

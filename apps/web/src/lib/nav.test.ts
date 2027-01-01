@@ -4,35 +4,30 @@ import {
   isActive,
   isPhoneActive,
   phoneNav,
-  SETTINGS_PERMISSIONS,
-  settingsTabs,
+  settingsLinks,
   workspaceHref,
   workspaceSlugFromPath,
 } from "./nav";
 
 describe("navegación según permisos", () => {
-  it("todo miembro ve el inicio; ajustes solo con un permiso de ajustes", () => {
-    expect(buildNav("huerto", () => false).map((i) => i.id)).toEqual(["home"]);
-    for (const permission of SETTINGS_PERMISSIONS) {
-      const ids = buildNav("huerto", (p) => p === permission).map((i) => i.id);
-      expect(ids).toEqual(["home", "settings"]);
-    }
+  it("every member has the home and Settings: what is theirs is there (ADR 0382)", () => {
+    expect(buildNav("huerto", () => false).map((i) => i.id)).toEqual(["home", "settings"]);
   });
 
   it("los datasets los ven quienes pueden editar consultas", () => {
     const ids = (allowed: (p: string) => boolean) => buildNav("huerto", allowed).map((i) => i.id);
-    expect(ids((p) => p === "query.edit")).toEqual(["home", "datasets", "models"]);
-    expect(ids(() => false)).toEqual(["home"]);
+    expect(ids((p) => p === "query.edit")).toEqual(["home", "datasets", "models", "settings"]);
+    expect(ids(() => false)).toEqual(["home", "settings"]);
   });
 
   it("las páginas las ve quien puede ver páginas", () => {
     const ids = buildNav("huerto", (p) => p === "page.view").map((i) => i.id);
-    expect(ids).toEqual(["home", "pages"]);
+    expect(ids).toEqual(["home", "pages", "settings"]);
   });
 
   it("las conexiones solo las ve quien puede administrarlas", () => {
     const ids = (allowed: (p: string) => boolean) => buildNav("huerto", allowed).map((i) => i.id);
-    expect(ids((p) => p === "connection.manage")).toEqual(["home", "connections"]);
+    expect(ids((p) => p === "connection.manage")).toEqual(["home", "connections", "settings"]);
     expect(ids((p) => p === "member.manage")).toEqual(["home", "settings"]);
     expect(ids(() => true)).toEqual([
       "home",
@@ -83,12 +78,30 @@ describe("navegación según permisos", () => {
   });
 });
 
-describe("pestaña de auditoría", () => {
-  it("solo la ven quienes pueden ver la auditoría", () => {
-    const ids = (allowed: (p: string) => boolean) =>
-      settingsTabs("huerto", allowed).map((x) => x.id);
-    expect(ids((p) => p === "audit.view")).toEqual(["audit"]);
-    expect(ids((p) => p === "member.manage")).toEqual(["members"]);
+describe("the sections of Settings (ADR 0382)", () => {
+  const ids = (allowed: (p: string) => boolean) => {
+    const { person, workspace } = settingsLinks("huerto", allowed);
+    return [person.map((link) => link.id), workspace.map((link) => link.id)];
+  };
+  const OWN = ["account", "preferences", "sessions"];
+
+  it("the person's are for everybody, and the workspace's go by the permission of each one", () => {
+    expect(ids(() => false)).toEqual([OWN, []]);
+    expect(ids((p) => p === "audit.view")).toEqual([OWN, ["audit"]]);
+    expect(ids((p) => p === "member.manage")).toEqual([OWN, ["members"]]);
+    expect(ids((p) => p === "agent.configure")).toEqual([OWN, ["agents", "analyst"]]);
+    expect(ids(() => true)).toEqual([
+      OWN,
+      ["general", "members", "appearance", "agents", "analyst", "audit"],
+    ]);
+  });
+
+  it("the addresses of the workspace's are the ones they already had", () => {
+    expect(settingsLinks("huerto", () => true).workspace.map((link) => link.href)).toEqual(
+      ["general", "members", "appearance", "agents", "analyst", "audit"].map(
+        (id) => `/w/huerto/settings/${id}`,
+      ),
+    );
   });
 });
 
@@ -98,12 +111,12 @@ describe("the phone's bottom bar", () => {
       entry.kind === "link" ? entry.item.id : [entry.id, ...entry.items.map((item) => item.id)],
     );
 
-  it("puts the data sections together and the rest under more", () => {
+  it("puts the data sections together and goes straight to Settings", () => {
     expect(places(() => true)).toEqual([
       "home",
       "pages",
       ["data", "connections", "datasets", "models"],
-      ["more", "settings"],
+      "settings",
     ]);
   });
 
@@ -111,8 +124,9 @@ describe("the phone's bottom bar", () => {
     expect(places((permission) => permission === "connection.manage")).toEqual([
       "home",
       "connections",
+      "settings",
     ]);
-    expect(places(() => false)).toEqual(["home"]);
+    expect(places(() => false)).toEqual(["home", "settings"]);
   });
 
   it("marks «Pages» while looking at a published page", () => {

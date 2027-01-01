@@ -1,10 +1,14 @@
 "use client";
 
+import { buttonClass } from "@mixto/ui";
 import { Check, Copy } from "lucide-react";
 import { useMessages, useTranslations } from "next-intl";
 import { useActionState, useEffect, useOptimistic, useRef, useState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
 import { KeptSelect } from "@/components/forms/kept-select";
+import { OpenRow } from "@/components/settings/open-row";
+import { SettingsRow } from "@/components/settings/section";
+import { Initial } from "@/components/shell/menu-parts";
 import { buttonDanger, buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import type { CloseSessionsState, FormState, InviteState, ResetLinkState } from "../actions";
 
@@ -17,24 +21,23 @@ function useRoleName() {
   return (role: string) => (Object.hasOwn(known, role) ? t(role as keyof typeof known) : role);
 }
 
-export function RoleLabel({ role, inline = false }: { role: string; inline?: boolean }) {
-  const name = useRoleName()(role);
-  if (inline) return <span>{name}</span>;
-  return (
-    <span className="inline-flex h-8 items-center rounded-theme border px-3 text-body">{name}</span>
-  );
+export function RoleLabel({ role }: { role: string }) {
+  return <span>{useRoleName()(role)}</span>;
 }
 
 /**
- * Change the role, remove a member and close their sessions. Removing and closing sessions ask for
- * a second confirmation on screen.
+ * A person of the workspace: who they are and their role, and behind «Cambiar» what can be done with
+ * them: change the role, close their sessions, give them a link for another password and remove
+ * them. Removing and closing sessions ask for a second confirmation on screen.
  */
-export function MemberActions({
+export function MemberRow({
   userId,
   name,
+  email,
+  self,
+  joined,
   role,
   roleOptions,
-  canChangeRole,
   canRemove,
   canReset,
   canCloseSessions,
@@ -45,9 +48,14 @@ export function MemberActions({
 }: {
   userId: string;
   name: string;
+  email: string;
+  /** It is whoever is looking. */
+  self: boolean;
+  /** Since when they are in the workspace, already written. */
+  joined: string;
   role: string;
+  /** The roles it can be given. With one or none, the role is only said. */
   roleOptions: string[];
-  canChangeRole: boolean;
   canRemove: boolean;
   canReset: boolean;
   canCloseSessions: boolean;
@@ -58,25 +66,42 @@ export function MemberActions({
 }) {
   const t = useTranslations("settings.members");
   const roleName = useRoleName();
+  const [open, setOpen] = useState(false);
   const [roleState, roleAction, rolePending] = useActionState(changeRole, { errors: {} });
   const [removeState, removeAction, removePending] = useActionState(remove, { errors: {} });
   const [resetState, resetAction, resetPending] = useActionState(resetLink, { errors: {} });
   const [closeState, closeAction, closePending] = useActionState(closeSessions, { errors: {} });
-  const [confirming, setConfirming] = useState(false);
-  const [confirmingClose, setConfirmingClose] = useState(false);
+  const [confirming, setConfirming] = useState<"remove" | "sessions" | null>(null);
   // The closing done, the button comes back: the person is still on the list and one reads how many
   // were closed.
   useEffect(() => {
-    if (closeState.closed !== undefined) setConfirmingClose(false);
+    if (closeState.closed !== undefined) setConfirming(null);
   }, [closeState]);
   // The one just chosen while it is being saved. Afterwards, the one the server says.
   const [shownRole, showRole] = useOptimistic(role);
   const roleForm = useRef<HTMLFormElement>(null);
-  const selectId = `role-${userId}`;
-
+  const shownName = name || email;
+  const canChangeRole = roleOptions.length > 1;
+  const row = {
+    icon: <Initial text={shownName} small person />,
+    name: (
+      <>
+        {shownName}
+        {self ? <span className="font-regular text-muted-foreground"> ({t("you")})</span> : null}
+      </>
+    ),
+  };
+  const roleNote = <span className="text-muted-foreground">{roleName(shownRole)}</span>;
+  if (!canChangeRole && !canRemove && !canReset && !canCloseSessions) {
+    return (
+      <SettingsRow {...row} action={roleNote}>
+        {email}
+      </SettingsRow>
+    );
+  }
   return (
-    <div className="flex flex-col gap-2 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
+    <OpenRow {...row} value={email} note={roleNote} open={open} onOpenChange={setOpen}>
+      <div className="flex flex-col items-start gap-4">
         {canChangeRole ? (
           <form
             ref={roleForm}
@@ -84,105 +109,102 @@ export function MemberActions({
               showRole(String(form.get("role")));
               roleAction(form);
             }}
+            className="w-full max-w-sm"
           >
             <input type="hidden" name="userId" value={userId} />
-            <label htmlFor={selectId} className="sr-only">
-              {t("changeRole", { name })}
-            </label>
-            <KeptSelect
-              id={selectId}
-              name="role"
-              value={shownRole}
-              disabled={rolePending}
-              onChange={() => roleForm.current?.requestSubmit()}
-              className={`${inputClass} w-auto`}
-            >
-              {roleOptions.map((r) => (
-                <option key={r} value={r}>
-                  {roleName(r)}
-                </option>
-              ))}
-            </KeptSelect>
+            <Field id={`role-${userId}`} label={t("changeRole", { name: shownName })}>
+              <KeptSelect
+                id={`role-${userId}`}
+                name="role"
+                value={shownRole}
+                disabled={rolePending}
+                onChange={() => roleForm.current?.requestSubmit()}
+                className={inputClass}
+              >
+                {roleOptions.map((r) => (
+                  <option key={r} value={r}>
+                    {roleName(r)}
+                  </option>
+                ))}
+              </KeptSelect>
+            </Field>
           </form>
+        ) : null}
+        {confirming === null ? (
+          <div className="flex flex-wrap gap-2">
+            {canCloseSessions ? (
+              <button
+                type="button"
+                onClick={() => setConfirming("sessions")}
+                aria-label={t("closeSessionsFor", { name: shownName })}
+                className={buttonSecondary}
+              >
+                {t("closeSessions")}
+              </button>
+            ) : null}
+            {canReset ? (
+              <form action={resetAction}>
+                <input type="hidden" name="userId" value={userId} />
+                <button
+                  type="submit"
+                  disabled={resetPending}
+                  aria-label={t("resetLinkFor", { name: shownName })}
+                  className={buttonSecondary}
+                >
+                  {resetPending ? t("resetLinkCreating") : t("resetLink")}
+                </button>
+              </form>
+            ) : null}
+            {canRemove ? (
+              <button
+                type="button"
+                onClick={() => setConfirming("remove")}
+                aria-label={t("removeFor", { name: shownName })}
+                className={buttonSecondary}
+              >
+                {t("remove")}
+              </button>
+            ) : null}
+          </div>
         ) : (
-          <RoleLabel role={role} />
-        )}
-        {canRemove ? (
-          confirming ? (
-            <form action={removeAction} className="flex gap-2">
-              <input type="hidden" name="userId" value={userId} />
-              <button type="submit" disabled={removePending} className={buttonDanger}>
-                {t("removeConfirm", { name })}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className={buttonSecondary}
-              >
-                {t("cancel")}
-              </button>
-            </form>
-          ) : (
-            <button type="button" onClick={() => setConfirming(true)} className={buttonSecondary}>
-              {t("remove")}
-            </button>
-          )
-        ) : null}
-        {canCloseSessions ? (
-          confirmingClose ? (
-            <form action={closeAction} className="flex flex-wrap gap-2">
-              <input type="hidden" name="userId" value={userId} />
-              <button type="submit" disabled={closePending} className={buttonDanger}>
-                {t("closeSessionsConfirm", { name })}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingClose(false)}
-                className={buttonSecondary}
-              >
-                {t("cancel")}
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmingClose(true)}
-              aria-label={t("closeSessionsFor", { name })}
-              className={buttonSecondary}
-            >
-              {t("closeSessions")}
-            </button>
-          )
-        ) : null}
-        {canReset ? (
-          <form action={resetAction}>
+          <form
+            action={confirming === "remove" ? removeAction : closeAction}
+            className="flex flex-wrap gap-2"
+          >
             <input type="hidden" name="userId" value={userId} />
             <button
               type="submit"
-              disabled={resetPending}
-              aria-label={t("resetLinkFor", { name })}
-              className={buttonSecondary}
+              disabled={confirming === "remove" ? removePending : closePending}
+              className={buttonDanger}
             >
-              {resetPending ? t("resetLinkCreating") : t("resetLink")}
+              {t(confirming === "remove" ? "removeConfirm" : "closeSessionsConfirm", {
+                name: shownName,
+              })}
+            </button>
+            <button type="button" onClick={() => setConfirming(null)} className={buttonSecondary}>
+              {t("cancel")}
             </button>
           </form>
+        )}
+        <FormError
+          error={
+            roleState.errors.form ??
+            removeState.errors.form ??
+            resetState.errors.form ??
+            closeState.errors.form
+          }
+        />
+        {closeState.closed !== undefined ? (
+          <p role="status" className="text-body">
+            {t("sessionsClosed", { count: closeState.closed, name: shownName })}
+          </p>
         ) : null}
+        {resetState.created ? (
+          <ResetLinkResult userId={userId} created={resetState.created} />
+        ) : null}
+        <p className="text-caption text-muted-foreground">{joined}</p>
       </div>
-      <FormError
-        error={
-          roleState.errors.form ??
-          removeState.errors.form ??
-          resetState.errors.form ??
-          closeState.errors.form
-        }
-      />
-      {closeState.closed !== undefined ? (
-        <p role="status" className="text-body">
-          {t("sessionsClosed", { count: closeState.closed, name })}
-        </p>
-      ) : null}
-      {resetState.created ? <ResetLinkResult userId={userId} created={resetState.created} /> : null}
-    </div>
+    </OpenRow>
   );
 }
 
@@ -323,9 +345,11 @@ export function InviteForm({ roles, action }: { roles: string[]; action: Action<
 
 export function RevokeButton({
   invitationId,
+  email,
   action,
 }: {
   invitationId: string;
+  email: string;
   action: Action<FormState>;
 }) {
   const t = useTranslations("settings.invitations");
@@ -333,7 +357,12 @@ export function RevokeButton({
   return (
     <form action={formAction} className="flex flex-col gap-2 sm:items-end">
       <input type="hidden" name="invitationId" value={invitationId} />
-      <button type="submit" disabled={pending} className={buttonSecondary}>
+      <button
+        type="submit"
+        disabled={pending}
+        aria-label={t("revokeFor", { email })}
+        className={`${buttonClass("secondary", "small")} max-md:h-touch`}
+      >
         {t("revoke")}
       </button>
       <FormError error={state.errors.form} />

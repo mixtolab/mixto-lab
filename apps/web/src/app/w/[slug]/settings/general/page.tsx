@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
+import { SettingsSection } from "@/components/settings/section";
 import { getWorkspaceContext } from "@/server/access";
 import { updateGeneralAction } from "../actions";
 import { GeneralForm } from "./general-form";
@@ -11,8 +12,7 @@ export default async function GeneralSettings({ params }: { params: Promise<{ sl
     return <Forbidden ctx={ctx} permission="workspace.configure" />;
   const w = ctx.workspace;
   return (
-    <section className="flex flex-col gap-4">
-      <p className="text-body text-muted-foreground">{t("general.intro")}</p>
+    <SettingsSection title={t("general.title")}>
       <GeneralForm
         action={updateGeneralAction.bind(null, w.slug)}
         initial={{
@@ -25,6 +25,6 @@ export default async function GeneralSettings({ params }: { params: Promise<{ sl
           weekStart: w.weekStart,
         }}
       />
-    </section>
+    </SettingsSection>
   );
 }

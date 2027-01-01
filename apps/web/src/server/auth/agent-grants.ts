@@ -220,6 +220,20 @@ export async function listWorkspaceAgentGrants(
     .orderBy(desc(agentGrant.createdAt), desc(agentGrant.id));
 }
 
+/** How many keys let an agent come in today. Asks for `agent.configure`, as the list does. */
+export async function countLiveAgentGrants(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+): Promise<number> {
+  assertCan(actor, "agent.configure", { type: "workspace", workspaceId });
+  const [row] = await db
+    .select({ total: count() })
+    .from(agentGrant)
+    .where(and(eq(agentGrant.workspaceId, workspaceId), isLive));
+  return row?.total ?? 0;
+}
+
 /**
  * Revokes a key. Its owner can, even if they can no longer use the agent, and whoever configures
  * the workspace agent. The others are answered the same as if it did not exist. It does not ask to

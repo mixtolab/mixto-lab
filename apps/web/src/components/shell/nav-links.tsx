@@ -1,7 +1,7 @@
 "use client";
 
 import type { PageIcon } from "@mixto/core";
-import { Database, Ellipsis, type LucideIcon } from "lucide-react";
+import { Database, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -225,7 +225,7 @@ export function BottomNavLinks({ items }: { items: NavItem[] }) {
             </li>
           );
         }
-        const label = entry.id === "data" ? shell("groups.data") : shell("more");
+        const label = shell("groups.data");
         const active = entry.items.some((item) => isActive(item, pathname));
         return (
           <li key={entry.id} className="flex flex-1">
@@ -237,7 +237,7 @@ export function BottomNavLinks({ items }: { items: NavItem[] }) {
               trigger={{
                 "aria-label": label,
                 className: placeClass(active),
-                children: <Place icon={entry.id === "data" ? Database : Ellipsis} label={label} />,
+                children: <Place icon={Database} label={label} />,
               }}
             />
           </li>

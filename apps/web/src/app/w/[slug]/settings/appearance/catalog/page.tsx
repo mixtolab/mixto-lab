@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { TokenCatalog } from "@/components/catalog/token-catalog";
 import { Forbidden } from "@/components/forbidden";
-import { workspaceHref } from "@/lib/nav";
+import { PageHeader } from "@/components/page-header";
+import { settingsHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
 import { CATALOG_GROUPS, type CatalogGroupId } from "@/lib/token-catalog";
 import { getWorkspaceContext } from "@/server/access";
@@ -24,16 +24,11 @@ export default async function TokenCatalogPage({ params }: { params: Promise<{ s
   ) as Record<CatalogGroupId, string>;
   return (
     <section className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h2 className="text-subtitle font-strong">{t("catalog.title")}</h2>
-        <p className="text-body text-muted-foreground">{t("catalog.intro")}</p>
-        <Link
-          href={workspaceHref(ctx.workspace.slug, "/settings/appearance")}
-          className="self-start text-body text-primary underline"
-        >
-          {t("catalog.back")}
-        </Link>
-      </div>
+      <PageHeader
+        back={{ href: settingsHref(ctx.workspace.slug, "appearance"), label: t("catalog.back") }}
+        title={t("catalog.title")}
+        subtitle={t("catalog.intro")}
+      />
       <TokenCatalog
         tokens={tokens}
         labels={{

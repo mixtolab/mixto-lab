@@ -1,8 +1,7 @@
 {
   "sinRecorrido": {
     "/invite/[token]": "el enlace lo arma la app en marcha y el recorrido lo abre desde una variable: invitar-y-aceptar.spec.ts",
-    "/reset-password/[token]": "el enlace lo arma la app en marcha y el recorrido lo abre desde una variable: recuperar-sin-correo.spec.ts y recuperar-por-correo.spec.ts",
-    "/w/[slug]/settings": "no pinta nada propio: redirige a la primera sección que el rol permite, o dice que falta el permiso; ningún recorrido la abre"
+    "/reset-password/[token]": "el enlace lo arma la app en marcha y el recorrido lo abre desde una variable: recuperar-sin-correo.spec.ts y recuperar-por-correo.spec.ts"
   },
   "sinTelefono": {
     "/": "falta su recorrido en teléfono (menor de K4)",

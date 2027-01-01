@@ -7,7 +7,7 @@ import { getDb } from "@/server/db";
 import { installationCompiledThemeOrFactory } from "@/server/theme";
 
 /**
- * The account is outside the workspaces: it is a single one for the whole installation. It uses the
+ * The account of whoever is in no workspace: for the rest it is in Settings (ADR 0382). It uses the
  * installation theme, like the other screens that do not belong to a workspace (ADR 0008). Without
  * a session, to sign in; on returning, the person arrives here again.
  */
@@ -20,7 +20,7 @@ export default async function AccountLayout({ children }: { children: ReactNode 
       <ThemeStyle theme={theme} />
       <main
         id="content"
-        className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 md:px-7 md:py-7"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 py-6 md:px-7 md:py-7"
       >
         {children}
       </main>

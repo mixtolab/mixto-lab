@@ -1,6 +1,6 @@
 /**
- * The account of whoever has a session (ADR 0060): changing their password by typing the current
- * one, seeing their open sessions and closing the others or a single one. The caller passes the
+ * The account of whoever has a session (ADR 0060): changing their name, changing their password by
+ * typing the current one, seeing their open sessions and closing the others or a single one. The caller passes the
  * person and their session as read from the cookie (`getSession`), never what the form says.
  *
  * - Seeing and closing sessions asks that the asking session has identified itself again recently
@@ -54,6 +54,7 @@ import {
 } from "./session-lifecycle";
 import { sessionProofKey } from "./throttle";
 import {
+  assertNameAllowed,
   assertPasswordAllowed,
   CREDENTIAL_PROVIDER,
   closeSessions,
@@ -491,7 +492,7 @@ export async function closeOwnSessions(
     }
     if (closed > 0) {
       await auditOwnAccount(tx, input.userId, "account.sessions_closed", {
-        sessionsClosed: closed,
+        after: { sessionsClosed: closed },
         address: input.address,
       });
     }
@@ -675,7 +676,7 @@ async function replacePassword(
       );
     }
     const owner = await auditOwnAccount(tx, input.userId, "account.password_changed", {
-      sessionsClosed: closed,
+      after: { sessionsClosed: closed },
       address: input.address,
     });
     logger.info("auth.password_changed", { userId: input.userId, sessionsClosed: closed });
@@ -692,18 +693,55 @@ async function replacePassword(
   });
 }
 
+// ── Changing the name ──────────────────────────────────────────────────────────────────
+
+export type ChangeNameResult = { ok: true; name: string } | { ok: false; reason: "gone" };
+
+/**
+ * Changes the name the person is seen with (ADR 0382). It is one for all their workspaces, where the
+ * others read it: each one keeps in its audit how it was and how it was left. It opens nothing and
+ * closes nothing, so it does not ask to identify again. Throws `validation_failed` if it is empty or
+ * too long. The same name again leaves no row.
+ */
+export async function changeOwnName(
+  db: Database,
+  input: { userId: string; name: string; address: string | null },
+): Promise<ChangeNameResult> {
+  const name = assertNameAllowed(input.name);
+  return db.transaction(async (tx): Promise<ChangeNameResult> => {
+    const [before] = await tx
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .for("update");
+    if (!before) return { ok: false, reason: "gone" };
+    if (before.name === name) return { ok: true, name };
+    await tx.update(user).set({ name, updatedAt: sql`now()` }).where(eq(user.id, input.userId));
+    await auditOwnAccount(tx, input.userId, "account.name_changed", {
+      before: { name: before.name },
+      after: { name },
+      address: input.address,
+    });
+    return { ok: true, name };
+  });
+}
+
 // ── Audit ──────────────────────────────────────────────────────────────────────────
 
 /**
  * Leaves the row of a change to the account in each workspace of the person: there is a single
- * account for all. Who acts is the person themselves. The row carries their email and how many
- * sessions were closed; never a token, a session identifier or a password.
+ * account for all. Who acts is the person themselves. The row carries their email and what changed
+ * (how many sessions were closed, or the name); never a token, a session identifier or a password.
  */
 async function auditOwnAccount(
   tx: DatabaseExecutor,
   userId: string,
-  action: "account.password_changed" | "account.sessions_closed",
-  detail: { sessionsClosed: number; address: string | null },
+  action: "account.name_changed" | "account.password_changed" | "account.sessions_closed",
+  detail: {
+    before?: { name: string };
+    after: { name: string } | { sessionsClosed: number };
+    address: string | null;
+  },
 ): Promise<{ email: string; name: string; locale: string | null }> {
   const [owner] = await tx
     .select({ email: user.email, name: user.name, locale: user.locale })
@@ -718,8 +756,8 @@ async function auditOwnAccount(
       action,
       entityType: "user",
       entityId: userId,
-      before: null,
-      after: { email: owner.email, sessionsClosed: detail.sessionsClosed },
+      before: detail.before ? { email: owner.email, ...detail.before } : null,
+      after: { email: owner.email, ...detail.after },
       ip: detail.address,
     });
   }

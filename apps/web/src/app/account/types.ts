@@ -1,5 +1,12 @@
 import type { FieldErrors } from "@/lib/workspace-settings";
 
+/** State of the form of the name. */
+export interface NameState {
+  errors: FieldErrors;
+  /** It changed: how it was left. */
+  saved?: string;
+}
+
 /** State of the change-password form. No password goes back to the screen. */
 export interface PasswordState {
   errors: FieldErrors;

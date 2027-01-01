@@ -44,7 +44,7 @@ const drawnInRequest = new WeakMap<object, Set<string>>();
  */
 export async function registerPageDenied(
   who: Required<DeniedWho>,
-  action: Permission | "settings.open",
+  action: Permission,
 ): Promise<void> {
   const requestHeaders = await headers();
   const key = JSON.stringify([who.userId, who.workspaceId, action]);

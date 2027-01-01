@@ -58,6 +58,14 @@ export async function listMembers(db: DatabaseExecutor, workspaceId: string): Pr
     .orderBy(asc(user.name), asc(user.email));
 }
 
+export async function countMembers(db: DatabaseExecutor, workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(member)
+    .where(eq(member.workspaceId, workspaceId));
+  return row?.total ?? 0;
+}
+
 /**
  * Locks the workspace members until the end of the transaction and returns the target, how many
  * owners there are and the actor read again with the lock on. It is decided with that actor and not

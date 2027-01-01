@@ -170,11 +170,8 @@ test("entrar con el proveedor sin JavaScript", async ({ browser }) => {
  * others. Signing in with the provider does not count. It goes in this file because the fake
  * provider is only one for the whole run.
  */
-const sesiones = (page: Page) =>
-  page
-    .getByRole("heading", { name: "Sesiones abiertas" })
-    .locator("xpath=../..")
-    .getByRole("listitem");
+const sesiones = (page: Page) => page.getByRole("list", { name: "Sesiones" }).getByRole("listitem");
+const SESIONES = `/w/${ESPACIO.direccion}/settings/sessions`;
 const CONFIRMAR_CON_EL_PROVEEDOR = "Confirmar con la cuenta de tu organización";
 const HAY_QUE_CONFIRMAR = "Para ver y cerrar tus sesiones, primero confirma que eres tú.";
 
@@ -207,7 +204,7 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
 
   // Just signed in with the provider, and even so does not see their sessions: signing in does not
   // count. The screen leaves the button to confirm with the provider, and no password field.
-  await page.goto("/account");
+  await page.goto(SESIONES);
   await expect(page.getByText(HAY_QUE_CONFIRMAR)).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
   await expect(page.getByLabel("Tu contraseña", { exact: true })).toHaveCount(0);
@@ -225,7 +222,7 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
     authenticatedAt: Math.floor(Date.now() / 1000) - 11 * 60,
   });
   await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
-  await page.waitForURL("**/account?reauth=failed");
+  await page.waitForURL(`**${SESIONES}?reauth=failed`);
   await expect(page.getByText("Tu proveedor de identidad no confirmó que eres tú.")).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
   await sinDesbordeHorizontal(page, "cuenta con el aviso del proveedor");
@@ -237,7 +234,7 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   const antes = (await page.context().cookies()).filter((c) => c.name.endsWith("session_token"));
   expect(antes).toHaveLength(1);
   await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
-  await page.waitForURL((url) => url.pathname === "/account" && url.search === "");
+  await page.waitForURL((url) => url.pathname === SESIONES && url.search === "");
   await expect(sesiones(page)).toHaveCount(2);
   await expect(sesiones(page).first()).toContainText("Esta sesión");
   const copia = await browser.newContext({ locale: "es-ES", baseURL: FLOWS_WITH_OIDC.url });

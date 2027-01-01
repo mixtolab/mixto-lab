@@ -1,22 +1,96 @@
 "use client";
 
+import { Building2, KeyRound, Mail, Monitor, Moon, Smartphone, Sun, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useActionState, useTransition } from "react";
+import {
+  type ReactNode,
+  useActionState,
+  useEffect,
+  useOptimistic,
+  useState,
+  useTransition,
+} from "react";
 import { useFormStatus } from "react-dom";
-import { setLocaleAction } from "@/app/actions/preferences";
+import { setLocaleAction, setModeAction } from "@/app/actions/preferences";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
+import { PasswordInput } from "@/components/forms/password-input";
+import { Segmented } from "@/components/pages/segmented";
+import { OpenRow } from "@/components/settings/open-row";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
-import { LOCALES } from "@/i18n/locales";
-import type { IdentifyState, PasswordState, SessionsState } from "./types";
+import { LOCALES, type Locale } from "@/i18n/locales";
+import { MODES, type Mode } from "@/lib/mode";
+import type { IdentifyState, NameState, PasswordState, SessionsState } from "./types";
 
 type Action<S> = (state: S, form: FormData) => Promise<S>;
 
 /**
- * Change the password: first the current one, then the new one twice so as not to make a mistake
- * typing it. Passwords never come back from the action: the form is left empty.
+ * The icons of the account. They are drawn here and not in the sections: one written on the server
+ * can arrive in parts, with an inline style that the content policy blocks (ADR 0147).
  */
-export function PasswordForm({
+const ICONS = {
+  mail: Mail,
+  provider: Building2,
+  password: KeyRound,
+  computer: Monitor,
+  phone: Smartphone,
+} as const;
+
+export function AccountIcon({ name }: { name: keyof typeof ICONS }) {
+  const Icon = ICONS[name];
+  return <Icon aria-hidden className="size-4.5" />;
+}
+
+/** The name the others see, changed in its own row. */
+export function NameRow({ name, action }: { name: string; action: Action<NameState> }) {
+  const t = useTranslations("account");
+  const forms = useTranslations("forms");
+  const [state, formAction, pending] = useActionState(action, { errors: {} });
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (state.saved !== undefined) setOpen(false);
+  }, [state]);
+  return (
+    <OpenRow
+      icon={<UserRound aria-hidden className="size-4.5" />}
+      name={t("profile.name")}
+      value={name}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <form action={formAction} className="flex max-w-sm flex-col gap-3.5" noValidate>
+        <FormError error={state.errors.form} />
+        <Field
+          id="account-name"
+          label={t("profile.yourName")}
+          hint={t("profile.nameHint")}
+          error={state.errors.name}
+        >
+          <input
+            id="account-name"
+            name="name"
+            defaultValue={name}
+            required
+            autoComplete="name"
+            className={inputClass}
+            {...describedBy("account-name", state.errors.name, t("profile.nameHint"))}
+          />
+        </Field>
+        <div>
+          <button type="submit" disabled={pending} className={buttonPrimary}>
+            {pending ? forms("saving") : forms("save")}
+          </button>
+        </div>
+      </form>
+    </OpenRow>
+  );
+}
+
+/**
+ * The password, changed in its own row: first the current one, then the new one. Passwords never
+ * come back from the action: the form is left empty.
+ */
+export function PasswordRow({
   action,
   passwordMin,
 }: {
@@ -25,64 +99,62 @@ export function PasswordForm({
 }) {
   const t = useTranslations("account.password");
   const [state, formAction, pending] = useActionState(action, { errors: {} });
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (state.sessionsClosed !== undefined) setOpen(false);
+  }, [state]);
   const errors = state.errors;
   const hint = t("newHint", { min: passwordMin });
   return (
-    <form action={formAction} className="flex max-w-md flex-col gap-4" noValidate>
-      <FormError error={errors.form} />
-      {state.blockedMinutes !== undefined ? (
-        <p
-          role="alert"
-          className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
-        >
-          {t("blocked", { minutes: state.blockedMinutes })}
-        </p>
-      ) : null}
-      {state.sessionsClosed !== undefined ? (
-        <p role="status" className="rounded-theme border bg-muted px-3 py-2 text-body">
-          {t("done", { count: state.sessionsClosed })}
-        </p>
-      ) : null}
-      <Field id="account-current" label={t("current")} error={errors.currentPassword}>
-        <input
-          id="account-current"
-          name="currentPassword"
-          type="password"
-          required
-          autoComplete="current-password"
-          className={inputClass}
-          {...describedBy("account-current", errors.currentPassword)}
-        />
-      </Field>
-      <Field id="account-new" label={t("new")} hint={hint} error={errors.password}>
-        <input
-          id="account-new"
-          name="password"
-          type="password"
-          required
-          minLength={passwordMin}
-          autoComplete="new-password"
-          className={inputClass}
-          {...describedBy("account-new", errors.password, hint)}
-        />
-      </Field>
-      <Field id="account-new2" label={t("confirm")} error={errors.passwordConfirm}>
-        <input
-          id="account-new2"
-          name="passwordConfirm"
-          type="password"
-          required
-          autoComplete="new-password"
-          className={inputClass}
-          {...describedBy("account-new2", errors.passwordConfirm)}
-        />
-      </Field>
-      <div>
-        <button type="submit" disabled={pending} className={buttonPrimary}>
-          {pending ? t("submitting") : t("submit")}
-        </button>
-      </div>
-    </form>
+    <OpenRow
+      icon={<KeyRound aria-hidden className="size-4.5" />}
+      name={t("title")}
+      value={
+        state.sessionsClosed !== undefined && !open ? (
+          <span role="status">{t("done", { count: state.sessionsClosed })}</span>
+        ) : (
+          t("set")
+        )
+      }
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <form action={formAction} className="flex max-w-sm flex-col gap-3.5" noValidate>
+        <FormError error={errors.form} />
+        {state.blockedMinutes !== undefined ? (
+          <p
+            role="alert"
+            className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
+          >
+            {t("blocked", { minutes: state.blockedMinutes })}
+          </p>
+        ) : null}
+        <Field id="account-current" label={t("current")} error={errors.currentPassword}>
+          <PasswordInput
+            id="account-current"
+            name="currentPassword"
+            required
+            autoComplete="current-password"
+            {...describedBy("account-current", errors.currentPassword)}
+          />
+        </Field>
+        <Field id="account-new" label={t("new")} hint={hint} error={errors.password}>
+          <PasswordInput
+            id="account-new"
+            name="password"
+            required
+            minLength={passwordMin}
+            autoComplete="new-password"
+            {...describedBy("account-new", errors.password, hint)}
+          />
+        </Field>
+        <div>
+          <button type="submit" disabled={pending} className={buttonPrimary}>
+            {pending ? t("submitting") : t("submit")}
+          </button>
+        </div>
+      </form>
+    </OpenRow>
   );
 }
 
@@ -109,13 +181,11 @@ export function IdentifyForm({ action }: { action: Action<IdentifyState> }) {
         label={t("identifyPassword")}
         error={state.errors.currentPassword}
       >
-        <input
+        <PasswordInput
           id="account-identify-password"
           name="currentPassword"
-          type="password"
           required
           autoComplete="current-password"
-          className={inputClass}
           {...describedBy("account-identify-password", state.errors.currentPassword)}
         />
       </Field>
@@ -146,6 +216,12 @@ export function SessionsForm({
   return (
     <form action={formAction} className="flex flex-col gap-4">
       <FormError error={state.errors.form} />
+      {children}
+      {state.closed !== undefined ? (
+        <p role="status" className="text-body">
+          {t("closed", { count: state.closed })}
+        </p>
+      ) : null}
       {hasOthers ? (
         <div>
           <CloseOthersButton />
@@ -153,12 +229,6 @@ export function SessionsForm({
       ) : (
         <p className="text-body text-muted-foreground">{t("onlyThis")}</p>
       )}
-      {state.closed !== undefined ? (
-        <p role="status" className="text-body">
-          {t("closed", { count: state.closed })}
-        </p>
-      ) : null}
-      {children}
     </form>
   );
 }
@@ -201,39 +271,56 @@ export function CloseSessionButton({
   );
 }
 
-/**
- * The interface language in this browser. It is the same preference as that of the account menu
- * (the language cookie, `setLocaleAction`): here it is shown, not saved anywhere else.
- */
-export function LocalePicker() {
+/** The language of the screen, in this browser. It is changed at once. */
+export function LanguagePicker() {
   const t = useTranslations("locale");
   const locale = useLocale();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [shown, show] = useOptimistic(locale);
+  const [, startTransition] = useTransition();
   return (
-    <div className="flex max-w-xs flex-col gap-1.5">
-      <label htmlFor="account-locale" className="text-body font-emphasis">
-        {t("label")}
-      </label>
-      <select
-        id="account-locale"
-        value={locale}
-        disabled={pending}
-        onChange={(event) => {
-          const next = event.currentTarget.value;
-          startTransition(async () => {
-            await setLocaleAction(next);
-            router.refresh();
-          });
-        }}
-        className={inputClass}
-      >
-        {LOCALES.map((l) => (
-          <option key={l} value={l} lang={l}>
-            {t(l)}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Segmented<Locale>
+      label={t("label")}
+      value={shown}
+      options={LOCALES.map((value) => ({ value, label: t(value), lang: value }))}
+      onChange={(next) => {
+        if (next === shown) return;
+        startTransition(async () => {
+          show(next);
+          await setLocaleAction(next);
+          router.refresh();
+        });
+      }}
+    />
+  );
+}
+
+const MODE_ICONS = { light: Sun, dark: Moon, system: Monitor } as const;
+
+/** Light, dark or as the computer or the phone is set, in this browser. */
+export function ModePicker({ mode }: { mode: Mode }) {
+  const t = useTranslations("mode");
+  const router = useRouter();
+  const [shown, show] = useOptimistic(mode);
+  const [, startTransition] = useTransition();
+  return (
+    <Segmented<Mode>
+      label={t("label")}
+      value={shown}
+      options={MODES.map((value) => {
+        const Icon = MODE_ICONS[value];
+        return { value, label: t(value), icon: <Icon aria-hidden className="size-3.5" /> };
+      })}
+      onChange={(next) => {
+        if (next === shown) return;
+        // It is applied at once; the cookie makes the server's next paint come out the same.
+        document.documentElement.dataset.mode = next;
+        startTransition(async () => {
+          show(next);
+          await setModeAction(next);
+          router.refresh();
+        });
+      }}
+    />
   );
 }

@@ -13,26 +13,27 @@ chooses.
 - `charts`: sample charts, with made-up data, with that theme and with the workspace's numbers and
   currency. One is a time chart: its marks fall on the midnights of the workspace's time zone.
 - `components`: the base pieces in their variants and states, and the catalog of data states.
-- `mode`: light, dark or following the system, from the account menu.
+- `mode`: light, dark or following the system, from Settings.
 
 ## How to get there
 
 - Settings, section `@settings.appearance.title`: `screen:/w/[slug]/settings/appearance`.
-- From there, the link to all the values: `screen:/w/[slug]/settings/appearance/catalog`.
-- From Appearance, the link to the sample charts:
+- From there, unfolding `@settings.appearance.developers`, the link to all the values: `screen:/w/[slug]/settings/appearance/catalog`.
+- From the same place, the link to the sample charts:
   `screen:/w/[slug]/settings/appearance/charts`.
-- From Appearance, the link to the base pieces:
+- From the same place, the link to the base pieces:
   `screen:/w/[slug]/settings/appearance/components`.
-- The mode, from the account menu, on any screen of the workspace.
+- The mode, in Settings, section `@account.preferences.title`:
+  `screen:/w/[slug]/settings/preferences`.
 
 ## How to drive it
 
-- **See the theme and the catalog.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + ver rol=heading nombre=@settings.appearance.light + clic rol=link nombre=@settings.appearance.catalog.open + ver rol=heading nombre=@settings.appearance.catalog.title`
-- **See the charts.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + clic rol=link nombre=@settings.appearance.charts.open + ver rol=heading nombre=@settings.appearance.charts.title + ver rol=figure nombre=@settings.appearance.charts.bars + captura nombre-de-archivo=graficos`
-- **See and use the components.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + clic rol=link nombre=@settings.appearance.components.open + ver rol=heading nombre=@uiCatalog.title + clic rol=button nombre=@uiCatalog.sample.openDialog + ver rol=dialog nombre=@uiCatalog.sample.dialogTitle + captura nombre-de-archivo=dialogo + tecla tecla=Escape + no-ver rol=dialog nombre=@uiCatalog.sample.dialogTitle + captura nombre-de-archivo=componentes`
-- **Dark mode.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@shell.userMenu + clic rol=menuitemradio nombre=@mode.dark + captura nombre-de-archivo=oscuro`
+- **See the theme and the catalog.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + ver rol=heading nombre=@settings.appearance.title + clic texto=@settings.appearance.developers + clic rol=link nombre=@settings.appearance.catalog.open + ver rol=heading nombre=@settings.appearance.catalog.title`
+- **See the charts.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + clic texto=@settings.appearance.developers + clic rol=link nombre=@settings.appearance.charts.open + ver rol=heading nombre=@settings.appearance.charts.title + ver rol=figure nombre=@settings.appearance.charts.bars + captura nombre-de-archivo=graficos`
+- **See and use the components.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/appearance + clic texto=@settings.appearance.developers + clic rol=link nombre=@settings.appearance.components.open + ver rol=heading nombre=@uiCatalog.title + clic rol=button nombre=@uiCatalog.sample.openDialog + ver rol=dialog nombre=@uiCatalog.sample.dialogTitle + captura nombre-de-archivo=dialogo + tecla tecla=Escape + no-ver rol=dialog nombre=@uiCatalog.sample.dialogTitle + captura nombre-de-archivo=componentes`
+- **Dark mode.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/preferences + clic rol=button nombre=@mode.dark + captura nombre-de-archivo=oscuro`
   and then `recargar` with another `captura`: the mode stays.
-- **Back to light.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@shell.userMenu + clic rol=menuitemradio nombre=@mode.light`
+- **Back to light.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/preferences + clic rol=button nombre=@mode.light`
 
 ## Pitfalls
 

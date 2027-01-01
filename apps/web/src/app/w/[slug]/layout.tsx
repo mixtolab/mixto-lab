@@ -8,16 +8,16 @@ import { AppShell } from "@/components/shell/app-shell";
 import { SIGN_OUT_FORM_ID } from "@/components/shell/constants";
 import { ThemeStyle } from "@/components/theme-style";
 import { dataLocale } from "@/lib/format";
-import { buildNav, workspaceHref } from "@/lib/nav";
+import { buildNav, settingsHref, workspaceHref } from "@/lib/nav";
 import { pageStatus } from "@/lib/page-status";
 import { FormatRegionProvider } from "@/lib/use-format";
 import { getWorkspaceContext } from "@/server/access";
-import { ACCOUNT_PATH, SIGN_OUT_PATH } from "@/server/auth/paths";
+import { SIGN_OUT_PATH } from "@/server/auth/paths";
 import { servedOverHttps } from "@/server/config";
 import { getDb } from "@/server/db";
 import { favoritePageIds } from "@/server/page-favorites";
 import { listPages } from "@/server/pages";
-import { currentMode, sidebarCollapsed } from "@/server/preferences";
+import { sidebarCollapsed } from "@/server/preferences";
 import { workspaceCompiledTheme } from "@/server/theme";
 import { workspacesOfUser } from "@/server/workspaces";
 
@@ -35,10 +35,9 @@ export default async function WorkspaceLayout({
   const { slug } = await params;
   const ctx = await getWorkspaceContext(slug);
   const db = getDb();
-  const [theme, workspaces, mode, collapsed, pages, favorites] = await Promise.all([
+  const [theme, workspaces, collapsed, pages, favorites] = await Promise.all([
     workspaceCompiledTheme(db, ctx.workspace.id),
     workspacesOfUser(db, ctx.viewer.id),
-    currentMode(),
     sidebarCollapsed(),
     ctx.allowed("page.view") ? listPages({ db }, ctx.actor, ctx.workspace.id) : [],
     favoritePageIds(db, ctx.actor, ctx.workspace.id),
@@ -76,10 +75,9 @@ export default async function WorkspaceLayout({
               changed: pageStatus(p) === "changes",
             }))}
           createActions={createActions}
-          mode={mode}
           initiallyCollapsed={collapsed}
           secureCookies={servedOverHttps()}
-          accountHref={`${ACCOUNT_PATH}?from=${encodeURIComponent(workspaceHref(ctx.workspace.slug))}`}
+          accountHref={settingsHref(ctx.workspace.slug, "account")}
         >
           <ChartThemeProvider tokens={theme.tokens}>
             <ChartFormatProvider

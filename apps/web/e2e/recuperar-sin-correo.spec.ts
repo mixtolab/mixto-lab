@@ -1,6 +1,7 @@
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import {
+  abrirPersona,
   aceptarInvitacion,
   completarPrimerArranque,
   ESPACIO,
@@ -40,13 +41,14 @@ test("recuperar la contraseña sin correo: quien administra genera el enlace, si
   ).toBeVisible();
   await expect(paginaOlvido.getByLabel("Correo")).toHaveCount(0);
 
-  // The owner generates the link from Settings, Members. For herself there is no button.
+  // The owner generates the link from Settings, People. For herself there is no button.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await expect(
     page.getByRole("button", {
       name: `Generar un enlace para que ${PROPIETARIO.nombre} elija otra contraseña`,
     }),
   ).toHaveCount(0);
+  await abrirPersona(page, INVITADO);
   await page
     .getByRole("button", {
       name: `Generar un enlace para que ${INVITADO.nombre} elija otra contraseña`,

@@ -15,7 +15,6 @@
     "name": "Mixto Lab"
   },
   "shell": {
-    "more": "Más",
     "mainNav": "Navegación principal",
     "collapse": "Plegar la barra lateral",
     "expand": "Desplegar la barra lateral",
@@ -35,7 +34,6 @@
       "safe": "Toma unos segundos. Tus datos quedan igual."
     },
     "reload": "Recargar la página",
-    "account": "Cuenta",
     "breadcrumb": "Dónde estás",
     "groups": {
       "data": "Datos",
@@ -77,7 +75,7 @@
     "label": "Apariencia",
     "light": "Claro",
     "dark": "Oscuro",
-    "system": "Según el sistema"
+    "system": "Según el equipo"
   },
   "locale": {
     "label": "Idioma",
@@ -267,6 +265,11 @@
       "ownSessions": "Tus propias sesiones se cierran desde tu cuenta.",
       "theme_changed": "El tema cambió mientras lo mirabas. Recarga la página y revísalo de nuevo.",
       "tooManyKeys": "Ya tienes el máximo de claves vigentes en este espacio. Revoca una primero."
+    },
+    "password": {
+      "show": "Ver",
+      "hide": "Ocultar",
+      "typed": "lo que escribes"
     }
   },
   "connections": {
@@ -536,24 +539,17 @@
   },
   "settings": {
     "title": "Ajustes",
-    "tabs": "Secciones de ajustes",
     "general": {
-      "title": "General",
-      "intro": "Nombre, dirección y formato del espacio de trabajo."
+      "title": "General"
     },
     "members": {
-      "title": "Miembros",
-      "intro": "Quién está en este espacio y con qué rol.",
-      "name": "Persona",
-      "role": "Rol",
-      "joined": "Desde",
-      "actions": "Acciones",
+      "title": "Personas",
+      "joined": "En el espacio desde el {date}",
       "you": "tú",
       "changeRole": "Cambiar el rol de {name}",
       "remove": "Quitar",
       "removeConfirm": "Confirmar: quitar a {name}",
       "cancel": "Cancelar",
-      "empty": "Todavía no hay miembros.",
       "resetLink": "Generar enlace de contraseña",
       "resetLinkFor": "Generar un enlace para que {name} elija otra contraseña",
       "resetLinkCreating": "Generando…",
@@ -564,7 +560,8 @@
       "closeSessions": "Cerrar sesiones",
       "closeSessionsFor": "Cerrar las sesiones abiertas de {name}",
       "closeSessionsConfirm": "Confirmar: cerrar las sesiones de {name}",
-      "sessionsClosed": "{count, plural, =0 {{name} no tenía sesiones abiertas.} one {Se cerró # sesión de {name}.} other {Se cerraron # sesiones de {name}.}} Sigue siendo miembro del espacio."
+      "sessionsClosed": "{count, plural, =0 {{name} no tenía sesiones abiertas.} one {Se cerró # sesión de {name}.} other {Se cerraron # sesiones de {name}.}} Sigue en el espacio.",
+      "removeFor": "Quitar a {name}"
     },
     "invitations": {
       "title": "Invitar",
@@ -578,27 +575,26 @@
       "copy": "Copiar enlace",
       "copied": "Copiado",
       "pendingTitle": "Invitaciones pendientes",
-      "pendingEmpty": "No hay invitaciones pendientes.",
-      "expires": "Vence",
+      "expires": "Vence el {when}",
       "revoke": "Anular",
-      "noRoles": "Tu rol no te permite invitar a nadie."
+      "noRoles": "Tu rol no te permite invitar a nadie.",
+      "revokeFor": "Anular la invitación de {email}"
     },
     "appearance": {
-      "title": "Apariencia",
-      "intro": "El tema del espacio. Se podrá editar más adelante; por ahora es de solo lectura.",
+      "title": "Tema",
+      "intro": "Los colores y la letra de todo el espacio, en claro y en oscuro.",
       "light": "Claro",
       "dark": "Oscuro",
-      "radius": "Radio de las esquinas",
-      "fontSans": "Tipografía",
-      "fontMono": "Tipografía de ancho fijo",
+      "radius": "Esquinas",
+      "fontSans": "Letra",
       "components": {
-        "open": "Ver los componentes"
+        "open": "Componentes"
       },
       "charts": {
-        "open": "Ver gráficos de muestra",
+        "open": "Gráficos de muestra",
         "title": "Gráficos de muestra",
         "intro": "Así se ven los gráficos con el tema del espacio y tu modo de color. Los datos son inventados.",
-        "back": "Volver a Apariencia",
+        "back": "Tema",
         "bars": "Dos series por período",
         "heat": "Intensidad por período",
         "time": "Una serie en el tiempo",
@@ -656,10 +652,10 @@
         "sidebarActiveBorder": "Borde de la sección elegida"
       },
       "catalog": {
-        "open": "Ver todos los tokens",
+        "open": "Todos los valores",
         "title": "Catálogo de tokens",
         "intro": "Todos los valores del sistema de diseño con el tema de este espacio, en claro y en oscuro.",
-        "back": "Volver a apariencia",
+        "back": "Tema",
         "follows": "sigue a",
         "groups": {
           "interfaceColors": "Colores de la interfaz",
@@ -734,7 +730,11 @@
           "chartFont": "Tipografía de los gráficos",
           "chartFontSize": "Tamaño del texto de los gráficos"
         }
-      }
+      },
+      "pixels": "{value} px",
+      "sampleButton": "Guardar",
+      "colors": "Ver los {count} colores",
+      "developers": "Para quien desarrolla con Mixto Lab"
     },
     "audit": {
       "title": "Auditoría",
@@ -815,7 +815,8 @@
         "dataset_saved_refreshed": "Copia guardada de un dataset refrescada",
         "theme_factory_accepted": "Tema de fábrica nuevo aceptado",
         "agent_settings_changed": "Interruptor o tope de los agentes cambiado",
-        "analyst_settings_changed": "Modelo o clave del analista cambiados"
+        "analyst_settings_changed": "Modelo o clave del analista cambiados",
+        "account_name_changed": "Nombre cambiado desde la cuenta"
       }
     },
     "agents": {
@@ -1023,7 +1024,6 @@
     },
     "analyst": {
       "title": "Analista",
-      "heading": "Analista en las páginas",
       "intro": "Cuenta lo que nota en una página y responde preguntas sobre ella, con los permisos de quien la mira. Usa el modelo de la empresa que elijas, con tu clave, y ella te lo cobra.",
       "stateOn": "Las páginas publicadas muestran el analista.",
       "stateOff": "Sin una clave guardada, las páginas no muestran el analista.",
@@ -1039,6 +1039,13 @@
       "remove": "Quitar la clave",
       "on": "Con una clave guardada",
       "off": "Sin clave"
+    },
+    "sections": "Secciones de ajustes",
+    "change": "Cambiar",
+    "close": "Cerrar",
+    "values": {
+      "on": "Encendido",
+      "off": "Apagado"
     }
   },
   "invite": {
@@ -1118,7 +1125,7 @@
       "sentTitle": "Revisa tu correo",
       "sentBody": "Si hay una cuenta con ese correo, le enviamos un enlace para elegir una contraseña nueva. Sirve una sola vez y vence en {minutes} minutos.",
       "noMailTitle": "Pide un enlace a quien administra tu espacio",
-      "noMailBody": "Esta instalación no envía correos. Quien administra tu espacio puede generarte un enlace para elegir una contraseña nueva, desde Ajustes, Miembros.",
+      "noMailBody": "Esta instalación no envía correos. Quien administra tu espacio puede generarte un enlace para elegir una contraseña nueva, desde Ajustes, Personas.",
       "back": "Volver a entrar"
     },
     "reset": {
@@ -1138,30 +1145,26 @@
     "title": "Tu cuenta",
     "back": "Volver",
     "profile": {
-      "title": "Tus datos",
       "name": "Nombre",
-      "email": "Correo"
-    },
-    "locale": {
-      "title": "Idioma",
-      "intro": "Es el idioma de la interfaz en este navegador, el mismo que eliges en el menú de la cuenta."
+      "email": "Correo",
+      "yourName": "Tu nombre",
+      "nameHint": "Así te ven las demás personas de tus espacios."
     },
     "password": {
       "title": "Contraseña",
-      "intro": "Para cambiarla, escribe primero la actual. Al cambiarla se cierran tus otras sesiones abiertas; esta sigue abierta.",
       "current": "Contraseña actual",
       "new": "Contraseña nueva",
-      "newHint": "Al menos {min} caracteres.",
-      "confirm": "Repite la contraseña nueva",
+      "newHint": "Al menos {min} caracteres. Al cambiarla se cierran tus otras sesiones.",
       "submit": "Cambiar la contraseña",
       "submitting": "Cambiando…",
       "done": "Tu contraseña cambió. {count, plural, =0 {No tenías otras sesiones abiertas.} one {Se cerró # sesión más.} other {Se cerraron # sesiones más.}}",
       "blocked": "Demasiados intentos fallidos. Prueba de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
-      "providerOnly": "Entras con el proveedor de identidad de tu organización, así que tu cuenta no tiene una contraseña aquí. La contraseña se cambia en ese proveedor."
+      "providerOnly": "Entras con el proveedor de identidad de tu organización, así que tu cuenta no tiene una contraseña aquí. Se cambia en ese proveedor.",
+      "set": "Activa"
     },
     "sessions": {
-      "title": "Sesiones abiertas",
-      "intro": "Los navegadores donde tu cuenta está abierta ahora. Si no reconoces uno, cierra esa sesión y cambia tu contraseña.",
+      "title": "Sesiones",
+      "intro": "Dónde está abierta tu cuenta. Si no reconoces una, ciérrala y cambia tu contraseña.",
       "current": "Esta sesión",
       "unknownBrowser": "Navegador sin identificar",
       "started": "Abierta {when}",
@@ -1174,7 +1177,6 @@
       "closing": "Cerrando…",
       "closed": "{count, plural, =0 {No había nada que cerrar.} one {Se cerró # sesión.} other {Se cerraron # sesiones.}}",
       "onlyThis": "No tienes otras sesiones abiertas.",
-      "signOutHint": "Para cerrar esta sesión, sal de tu cuenta.",
       "blocked": "Demasiados intentos fallidos. Prueba de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
       "identifyIntro": "Para ver y cerrar tus sesiones, primero confirma que eres tú. La confirmación vale {minutes, plural, one {# minuto} other {# minutos}}.",
       "identifyPassword": "Tu contraseña",
@@ -1183,7 +1185,18 @@
       "identifyWithProvider": "Confirmar con {name}",
       "identifyWithProviderGeneric": "Confirmar con la cuenta de tu organización",
       "identifyProviderFailed": "Tu proveedor de identidad no confirmó que eres tú. Inténtalo de nuevo. Si vuelve a pasar, pide a quien administra tu espacio que cierre tus sesiones.",
-      "identifyNone": "Desde aquí no tienes cómo confirmar que eres tú. Si necesitas cerrar tus sesiones, pide a quien administra tu espacio que las cierre."
+      "identifyNone": "Desde aquí no tienes cómo confirmar que eres tú. Si necesitas cerrar tus sesiones, pide a quien administra tu espacio que las cierre.",
+      "browserOn": "{browser} en {system}",
+      "appOn": "Una app en {system}"
+    },
+    "signIn": {
+      "title": "Con qué entras",
+      "provider": "La cuenta de tu organización",
+      "linked": "Conectada"
+    },
+    "preferences": {
+      "title": "Idioma y apariencia",
+      "intro": "Solo para ti, en este navegador."
     }
   },
   "mail": {
@@ -2363,7 +2376,7 @@
   "uiCatalog": {
     "title": "Catálogo de componentes",
     "intro": "Cada pieza base en sus variantes y estados, con el tema de este espacio. Cambia de tema o de modo y cambia entero. Los datos son inventados.",
-    "back": "Volver a Apariencia",
+    "back": "Tema",
     "index": "Componentes",
     "names": {
       "button": "Botón",

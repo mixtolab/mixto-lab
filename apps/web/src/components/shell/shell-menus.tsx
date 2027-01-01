@@ -5,23 +5,10 @@
  * of this module travels in the initial load (ADR 0166).
  */
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import {
-  Check,
-  Database,
-  Languages,
-  LayoutDashboard,
-  Monitor,
-  Moon,
-  Plug,
-  Sun,
-} from "lucide-react";
+import { Check, Database, LayoutDashboard, Plug } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
-import { useTransition } from "react";
-import { setLocaleAction, setModeAction } from "@/app/actions/preferences";
-import { LOCALES } from "@/i18n/locales";
-import { MODES, type Mode } from "@/lib/mode";
+import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { isActive, type NavItem, workspaceHref } from "@/lib/nav";
 import { AccountItem } from "./account-item";
 import { NAV_ICONS } from "./icons";
@@ -31,11 +18,8 @@ import { SignOutItem } from "./sign-out-item";
 import type { Viewer } from "./user-menu";
 import type { WorkspaceSummary } from "./workspace-switcher";
 
-const MODE_ICONS = { light: Sun, dark: Moon, system: Monitor } as const;
-
 export interface UserMenuPanelProps {
   viewer: Viewer;
-  mode: Mode;
   /** Which way it opens: up from the foot of the sidebar, down from the top bar. */
   side: "top" | "bottom";
   accountHref: string;
@@ -43,34 +27,10 @@ export interface UserMenuPanelProps {
 
 export function UserMenuPanel({
   viewer,
-  mode,
   side,
   accountHref,
   trigger,
 }: UserMenuPanelProps & { trigger: MenuTriggerProps }) {
-  const t = useTranslations();
-  const locale = useLocale();
-  const router = useRouter();
-  const [, startTransition] = useTransition();
-
-  function changeMode(next: string) {
-    if (next === mode) return;
-    // It is applied at once; the cookie makes the server's next paint come out the same.
-    document.documentElement.dataset.mode = next;
-    startTransition(async () => {
-      await setModeAction(next);
-      router.refresh();
-    });
-  }
-
-  function changeLocale(next: string) {
-    if (next === locale) return;
-    startTransition(async () => {
-      await setLocaleAction(next);
-      router.refresh();
-    });
-  }
-
   return (
     <Menu.Root defaultOpen>
       <Menu.Trigger {...trigger} />
@@ -80,35 +40,6 @@ export function UserMenuPanel({
             <p className="truncate text-body font-emphasis">{viewer.name}</p>
             <p className="truncate text-caption text-muted-foreground">{viewer.email}</p>
           </div>
-          <Menu.Separator className={menuSeparator} />
-          <Menu.Label className={menuLabel}>{t("mode.label")}</Menu.Label>
-          <Menu.RadioGroup value={mode} onValueChange={changeMode}>
-            {MODES.map((m) => {
-              const Icon = MODE_ICONS[m];
-              return (
-                <Menu.RadioItem key={m} value={m} className={menuItem}>
-                  <Icon aria-hidden className="size-4" />
-                  <span className="flex-1">{t(`mode.${m}`)}</span>
-                  <Menu.ItemIndicator>
-                    <Check aria-hidden className="size-4" />
-                  </Menu.ItemIndicator>
-                </Menu.RadioItem>
-              );
-            })}
-          </Menu.RadioGroup>
-          <Menu.Separator className={menuSeparator} />
-          <Menu.Label className={menuLabel}>{t("locale.label")}</Menu.Label>
-          <Menu.RadioGroup value={locale} onValueChange={changeLocale}>
-            {LOCALES.map((l) => (
-              <Menu.RadioItem key={l} value={l} lang={l} className={menuItem}>
-                <Languages aria-hidden className="size-4" />
-                <span className="flex-1">{t(`locale.${l}`)}</span>
-                <Menu.ItemIndicator>
-                  <Check aria-hidden className="size-4" />
-                </Menu.ItemIndicator>
-              </Menu.RadioItem>
-            ))}
-          </Menu.RadioGroup>
           <Menu.Separator className={menuSeparator} />
           <AccountItem href={accountHref} />
           <SignOutItem />

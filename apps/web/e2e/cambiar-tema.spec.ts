@@ -1,7 +1,7 @@
 import { CURRENT_FACTORY_THEME, factoryTheme } from "@mixto/core";
 import { resetInstallation, withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO, enElInicio, PROPIETARIO } from "./helpers";
+import { abrirSeccion, completarPrimerArranque, ESPACIO, enElInicio, PROPIETARIO } from "./helpers";
 import { rgb } from "./temas";
 
 test.beforeEach(async () => {
@@ -43,7 +43,7 @@ function fondoDelCuerpo(page: Page): Promise<string> {
 }
 
 /**
- * Waits for the chosen mode to be saved. The menu applies it on the screen instantly and saves it
+ * Waits for the chosen mode to be saved. The button applies it on the screen instantly and saves it
  * afterwards, with a request to the server: reloading before that request finishes cuts it, and the
  * page comes back with the previous mode.
  */
@@ -71,12 +71,13 @@ test("cambiar el tema: un color nuevo en la base se ve en la petición siguiente
 
   // The appearance screen shows the saved value.
   await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
+  await page.getByText(/^Ver los \d+ colores$/).click();
   await expect(page.getByText(FONDO_CLARO)).toBeVisible();
 
   // Going to dark uses the other half of the theme, which also comes from the database.
   await pintarTema("dark", "background", FONDO_OSCURO);
-  await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-  await page.getByRole("menuitemradio", { name: "Oscuro" }).click();
+  await abrirSeccion(page, "Idioma y apariencia");
+  await page.getByRole("button", { name: "Oscuro", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
   await modoGuardado(page, "dark");
   await page.reload();
@@ -85,8 +86,7 @@ test("cambiar el tema: un color nuevo en la base se ve en la petición siguiente
   expect(await fondoDelCuerpo(page)).toBe("rgb(30, 41, 59)");
 
   // The mode is saved: on going back to light the light background of the database is seen.
-  await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-  await page.getByRole("menuitemradio", { name: "Claro" }).click();
+  await page.getByRole("button", { name: "Claro", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
   await modoGuardado(page, "light");
   await page.reload();
@@ -97,8 +97,10 @@ test("cambiar el tema: la interfaz se ve en español e inglés", async ({ page }
   await completarPrimerArranque(page);
   await enElInicio(page, PROPIETARIO);
 
-  await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-  await page.getByRole("menuitemradio", { name: "English" }).click();
+  await abrirSeccion(page, "Idioma y apariencia");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Language and appearance" })).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).first().click();
   await expect(
     page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening), / }),
   ).toBeVisible();
