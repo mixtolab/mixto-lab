@@ -47,6 +47,7 @@ import {
   deleteConnection,
   getConnection,
   listConnections,
+  listDeletingConnections,
   sweepDeletingConnections,
 } from "./connections";
 import { createDataset, listConnectionChoices } from "./datasets";
@@ -1210,5 +1211,69 @@ describe("lo que se rechaza antes de marcar no deja marca", () => {
     expect(await marked()).toBe(false);
     expect(await getConnection(deps, owner, target)).toBeTruthy();
     expect(await tableRows()).toHaveLength(2);
+  });
+});
+
+describe("las conexiones en borrado, a la vista de quien las administra", () => {
+  const listed = () => listDeletingConnections(deps, owner, workspaceId);
+  const brokenStore = (part: "dropTable" | "dropConnection"): MaterializationStore => ({
+    ...store,
+    [part]: () => Promise.reject(new Error("store unavailable")),
+  });
+  const brokenFiles = (): FileStore => ({
+    ...files,
+    delete: () => Promise.reject(new Error("files unavailable")),
+  });
+
+  it("una que no terminó aparece ahí, no en la lista de siempre, y dice que fallaron las tablas", async () => {
+    await populate();
+    expect(await listed()).toEqual([]);
+    await failure(deleteConnection({ ...deps, store: brokenStore("dropTable") }, owner, target));
+    expect(await listConnections(deps, owner, workspaceId)).toEqual([]);
+    expect(await listed()).toEqual([
+      expect.objectContaining({
+        id: target.connectionId,
+        name: "Archivos de ventas",
+        connectorId: "files",
+        failure: "tables",
+      }),
+    ]);
+  });
+
+  it("dice que fallaron los archivos cuando las tablas ya salieron, y reintentar la termina", async () => {
+    await populate();
+    await failure(deleteConnection({ ...deps, files: brokenFiles() }, owner, target));
+    expect(await tableRows()).toEqual([]);
+    expect((await listed()).map((c) => c.failure)).toEqual(["files"]);
+    await deleteConnection(deps, owner, target);
+    expect(await listed()).toEqual([]);
+    expect(await connectionRows()).toEqual([]);
+  });
+
+  it("si solo falta el lugar en el almacén, también lo dice; lo anota la cola", async () => {
+    const broken = { ...deps, store: brokenStore("dropConnection") };
+    await failure(deleteConnection(broken, owner, target));
+    await db.update(connection).set({ deletionFailure: null });
+    expect((await listed()).map((c) => c.failure)).toEqual([null]);
+    await sweepDeletingConnections(broken);
+    expect((await listed()).map((c) => c.failure)).toEqual(["tables"]);
+  });
+
+  it("no enseña las de otro espacio ni responde a quien no administra conexiones", async () => {
+    await failure(
+      deleteConnection({ ...deps, store: brokenStore("dropConnection") }, owner, target),
+    );
+    const other = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+    const eva = await insertUser(db, `eva-${uuidv7()}@ejemplo.test`, "Eva");
+    const elsewhere = await addMember(db, other, eva.id, OWNER_ROLE);
+    expect(await listDeletingConnections(deps, elsewhere, other)).toEqual([]);
+    expect((await appFailure(listDeletingConnections(deps, elsewhere, workspaceId))).code).not.toBe(
+      "internal",
+    );
+    const leo = await insertUser(db, `leo-${uuidv7()}@ejemplo.test`, "Leo");
+    const viewer = await addMember(db, workspaceId, leo.id, "viewer");
+    expect((await appFailure(listDeletingConnections(deps, viewer, workspaceId))).code).toBe(
+      "forbidden",
+    );
   });
 });

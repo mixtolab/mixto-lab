@@ -1,0 +1,3 @@
+ALTER TABLE "connection" DROP CONSTRAINT "connection_deleting_check";--> statement-breakpoint
+ALTER TABLE "connection" ADD COLUMN "deletion_failure" text;--> statement-breakpoint
+ALTER TABLE "connection" ADD CONSTRAINT "connection_deleting_check" CHECK ("connection"."deleting_at" is not null or ("connection"."deleting_by" is null and "connection"."deletion_tried_at" is null and "connection"."deletion_failure" is null));

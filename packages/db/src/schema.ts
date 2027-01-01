@@ -730,6 +730,10 @@ const cachePolicyCheck = (
 /** Maximum length of a connection's name. */
 export const CONNECTION_NAME_MAX_LENGTH = 100;
 
+/** Which storage a pass of a connection's deletion could not clean. */
+export const CONNECTION_DELETION_FAILURES = ["tables", "files"] as const;
+export type ConnectionDeletionFailure = (typeof CONNECTION_DELETION_FAILURES)[number];
+
 /**
  * A connection to a data source: which connector serves it and its readable data, in the version of
  * what the connector stored (`settings_version`). Secrets do not go here: they go sealed in
@@ -793,6 +797,11 @@ export const connection = pgTable(
      * others.
      */
     deletionTriedAt: timestamp("deletion_tried_at", { withTimezone: true }),
+    /**
+     * What the last pass that failed could not remove, so that the list can say why the deletion
+     * has not finished. Only the kind of storage, never the text of the error.
+     */
+    deletionFailure: text("deletion_failure", { enum: CONNECTION_DELETION_FAILURES }),
     createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -805,7 +814,7 @@ export const connection = pgTable(
     index("connection_deleting_idx").on(t.deletingAt).where(sql`${t.deletingAt} is not null`),
     check(
       "connection_deleting_check",
-      sql`${t.deletingAt} is not null or (${t.deletingBy} is null and ${t.deletionTriedAt} is null)`,
+      sql`${t.deletingAt} is not null or (${t.deletingBy} is null and ${t.deletionTriedAt} is null and ${t.deletionFailure} is null)`,
     ),
     // Lets connection_secret point to the connection along with its workspace.
     unique("connection_workspace_id_unique").on(t.workspaceId, t.id),

@@ -218,6 +218,7 @@ export type ApiProblem =
   | { kind: "name_taken" }
   /** A table of the connection is loading: one waits for it to finish. */
   | { kind: "loading" }
+  | { kind: "in_progress" }
   /** It cannot be deleted: datasets use it. `datasets` is how many, or `null` if not counted. */
   | { kind: "in_use"; datasets: number | null }
   /** The connection test limit (ADR 0125). `retryAfterSeconds`: when it fits again. */
@@ -273,6 +274,7 @@ export function parseApiProblem(body: unknown): ApiProblem {
     }
     case "conflict":
       if (details.reason === "loading") return { kind: "loading" };
+      if (details.reason === "in_progress") return { kind: "in_progress" };
       return details.reason === "in_use"
         ? {
             kind: "in_use",
