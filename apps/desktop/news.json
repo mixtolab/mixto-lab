@@ -1,4 +1,27 @@
 {
+  "0.4.7": {
+    "en": [
+      {
+        "title": "Data beside the page",
+        "text": "your tables and measures stay next to what you build"
+      },
+      {
+        "title": "Tables column by column",
+        "text": "name, total and rules of each one, without code"
+      },
+      { "title": "Continue with Google", "text": "sign in to the app with your Google account" },
+      { "title": "Page usage", "text": "see which pages nobody has opened in a while" }
+    ],
+    "es": [
+      {
+        "title": "Datos junto a la página",
+        "text": "tus tablas y medidas quedan al lado de lo que armas"
+      },
+      { "title": "Tablas por columna", "text": "nombre, total y reglas de cada una, sin código" },
+      { "title": "Continuar con Google", "text": "entra a la app con tu cuenta de Google" },
+      { "title": "Uso de las páginas", "text": "mira cuáles llevan tiempo sin que nadie las abra" }
+    ]
+  },
   "0.4.6": {
     "en": [
       {
