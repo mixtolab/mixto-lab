@@ -817,6 +817,7 @@ export function modelColumn(
     ...(column.decimals === undefined ? {} : { decimals: column.decimals }),
     ...(column.currency === undefined ? {} : { currency: column.currency }),
     ...(column.unit === undefined ? {} : { unit: column.unit }),
+    ...(column.ordered === undefined ? {} : { ordered: column.ordered }),
   };
 }
 

@@ -161,6 +161,15 @@ describe("what a model loses", () => {
     expect(lostInQuestion(withSet, cold, question(["rain"]))).toEqual([]);
   });
 
+  it("nothing when what is missing is only the column a cut goes by", () => {
+    const ordered = read({
+      schemaVersion: 3,
+      dimensions: { ...model.dimensions, zone: { ...model.dimensions.zone, orderBy: "place" } },
+    });
+    const losses = dataModelLosses(ordered, datasets());
+    expect([losses.measures.size, losses.dimensions.size]).toEqual([0, 0]);
+  });
+
   it("a column that changed type is lost without being missing", () => {
     const changed = datasets();
     changed.set(

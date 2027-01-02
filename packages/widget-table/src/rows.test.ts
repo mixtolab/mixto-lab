@@ -31,6 +31,23 @@ const sorted = (
 };
 
 describe("el orden de las filas", () => {
+  it("goes by what its model says of a column, also when it is a number (ADR 0462)", () => {
+    const by = (
+      values: readonly unknown[],
+      ordered: readonly unknown[],
+      direction: "ascending" | "descending",
+    ) => {
+      const rows = single(values);
+      const said = { ...column(typeof ordered[0] === "number" ? "integer" : "text"), ordered };
+      return [...sortRows(rows, said, { column: 0, direction }, "es")].map((i) => rows[i]?.[0]);
+    };
+    const week = ["lunes", "martes", "domingo"];
+    const came = ["domingo", null, "martes", "lunes"];
+    expect(by(came, week, "ascending")).toEqual([...week, null]);
+    expect(by(came, week, "descending")).toEqual(["domingo", "martes", "lunes", null]);
+    expect(by([1, 7, 4], [7, 1, 4], "ascending")).toEqual([7, 1, 4]);
+  });
+
   it("ordena los números por su valor, lleguen como número o como texto decimal", () => {
     expect(sorted(["10", "9", "-2.5", 3, "100.0"], "decimal")).toEqual([
       "-2.5",

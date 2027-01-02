@@ -46,6 +46,59 @@ export function partKey(value: unknown): string {
   return value === null || value === undefined ? "null" : `${typeof value}:${String(value)}`;
 }
 
+/**
+ * Where each value of a column goes, if its model says an order for them (ADR 0462): Monday before Friday.
+ * `null` if it says none. A value it does not name goes last.
+ */
+export function placeIn(column: WidgetColumn | undefined): ((value: unknown) => number) | null {
+  const { ordered } = column ?? {};
+  if (ordered === undefined) return null;
+  const places = new Map(ordered.map((value, at) => [partKey(value), at]));
+  return (value) => places.get(partKey(value)) ?? places.size;
+}
+
+/**
+ * The values of one of the two dimensions of a result, each once, as they come. The rows go by one of the
+ * two, and for the other the first to appear says nothing of its order: what opens first on a Sunday would
+ * go ahead of the Monday. Its model says it, unless the rows were asked for in another way.
+ */
+export function valuesAsTheyGo(
+  { rows }: WidgetResult,
+  at: SlotColumn,
+  beside: SlotColumn,
+): ReadonlyMap<string, unknown> {
+  const place = placeIn(at.column);
+  const found = new Map<string, unknown>();
+  const others = new Set<string>();
+  /** Each value comes in one go: the rows may go by it. */
+  let [own, other] = [true, true];
+  let [up, down] = [false, false];
+  let before: { readonly key: string; readonly other: string; readonly place: number } | null =
+    null;
+  for (const row of rows) {
+    const value = cell(row, at);
+    const now = {
+      key: partKey(value),
+      other: partKey(cell(row, beside)),
+      place: place?.(value) ?? 0,
+    };
+    if (!found.has(now.key)) found.set(now.key, value);
+    else if (before?.key !== now.key) own = false;
+    if (!others.has(now.other)) others.add(now.other);
+    else if (before?.other !== now.other) other = false;
+    if (before?.other === now.other) {
+      if (now.place > before.place) up = true;
+      if (now.place < before.place) down = true;
+    }
+    before = now;
+  }
+  // They go by this one: it comes as it was asked for. Or they go by something else, neither way.
+  if (place === null || (own && !other) || (up && down)) return found;
+  if (own && !up && !down) return found;
+  const turn = down ? -1 : 1;
+  return new Map([...found].sort(([, a], [, b]) => (place(a) - place(b)) * turn));
+}
+
 export interface Capped<T> {
   /** What is drawn as is, in the order it arrived. */
   readonly kept: readonly T[];

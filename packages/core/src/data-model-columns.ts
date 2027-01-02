@@ -24,6 +24,11 @@ export function withOwnColumns(
   const own = Object.entries(columns ?? {});
   if (own.length === 0) return model;
   const kindOf = dataModelDateKinds(model);
+  // So is by which one it goes: whoever brings the column does not have to say it again.
+  const orderOf = (table: string, column: string) =>
+    Object.values(model.dimensions).find(
+      (cut) => cut.table === table && cut.column === column && cut.orderBy !== undefined,
+    )?.orderBy;
   const dimensions = { ...model.dimensions };
   const measures = { ...model.measures };
   for (const [name, one] of own) {
@@ -37,7 +42,14 @@ export function withOwnColumns(
       const { column, label = column } = one;
       // How a date is read is of the column, not of who draws it: what the model says holds.
       const said = kindOf(table, column) ?? (moments.has(ownDateKey(one)) ? "instant" : "local");
-      dimensions[name] = { label, table, column, ...(one.date === true ? { date: said } : {}) };
+      const order = one.date === true ? undefined : orderOf(table, column);
+      dimensions[name] = {
+        label,
+        table,
+        column,
+        ...(one.date === true ? { date: said } : {}),
+        ...(order === undefined ? {} : { orderBy: order }),
+      };
       continue;
     }
     const { overTime } = one;

@@ -26,6 +26,22 @@ describe("the cells", () => {
     expect(read.low).toMatchObject({ x: 1, y: 0, value: 7 });
   });
 
+  it("go by what their model says when the first row of each one does not tell it", () => {
+    const rows = [
+      ["09", "Sunday", 1],
+      ["10", "Monday", 2],
+      ["10", "Sunday", 3],
+    ];
+    const main = mapOf(rows);
+    const columns = main.columns.map((column) =>
+      column.name === "where" ? { ...column, ordered: ["Monday", "Sunday"] } : column,
+    );
+    const read = readMap({ ...main, columns }, {}, ALL);
+    expect(keys(read.rows)).toEqual(["Monday", "Sunday"]);
+    expect(read.at(1, 0)).toMatchObject({ value: 2, row: 1 });
+    expect(keys(readMap(main, {}, ALL).rows)).toEqual(["Sunday", "Monday"]);
+  });
+
   it("tell a crossing without a value from one that did not come", () => {
     const read = readMap(mapOf([...ROWS_OF, ["Wed", "Morning", 4]]), {}, ALL);
     expect(read.at(1, 1)).toBeNull();

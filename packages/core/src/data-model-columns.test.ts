@@ -24,6 +24,23 @@ const problems = (question: object) => {
   return result.ok ? [] : result.problems.map((p) => `${p.path} ${p.reason}`);
 };
 
+describe("a column a question brings goes by what the model says of it (ADR 0462)", () => {
+  const [named, cut] =
+    Object.entries(model.dimensions).find(([, one]) => one.date === undefined) ?? [];
+  if (named === undefined || cut === undefined) throw new Error("The example has no plain cut");
+  const ordered = {
+    ...model,
+    dimensions: { ...model.dimensions, [named]: { ...cut, orderBy: "place" } },
+  };
+  const brought = (column: string) =>
+    withOwnColumns(ordered, { _x: { kind: "dimension", table: cut.table, column } }).dimensions._x;
+
+  it("and only that one", () => {
+    expect(brought(cut.column)).toMatchObject({ orderBy: "place" });
+    expect(brought("another")).not.toHaveProperty("orderBy");
+  });
+});
+
 describe("the measures of the page a question brings (ADR 0390)", () => {
   const formula = (text: string) => {
     const parsed = parseFormula(text, { kind: "model" });

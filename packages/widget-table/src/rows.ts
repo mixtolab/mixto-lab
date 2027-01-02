@@ -4,7 +4,7 @@
  * over the rows as they arrived: with 100,000 rows none is copied and no object is built per row.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { partKey } from "@mixto/widgets-kit/parts";
+import { partKey, placeIn } from "@mixto/widgets-kit/parts";
 import type { ColumnOptions, MarkIcon, MarkTone, Rule, RuleTone } from "./options";
 
 export type SortDirection = "ascending" | "descending";
@@ -81,7 +81,8 @@ export function sortLocaleOf(environment: {
  * The order of the rows `among` by a column, as indexes. What is missing always goes at the end,
  * whether the order goes up or down; two equal rows stay as they arrived. Numbers are sorted by
  * their value (and, if `Number` does not tell them apart, by their decimal text); dates arrive in
- * ISO and are sorted as text; text, with the rules of the workspace language.
+ * ISO and are sorted as text; text, with the rules of the workspace language, unless its model says in
+ * which order its values go.
  */
 export function sortRows(
   rows: readonly (readonly unknown[])[],
@@ -95,8 +96,10 @@ export function sortRows(
   const sign = sort.direction === "ascending" ? 1 : -1;
   const missing = new Uint8Array(rows.length);
   for (const i of order) missing[i] = isMissing(rows[i]?.[at]) ? 1 : 0;
+  /** What its model says of the order of its values rules over how they are written. */
+  const place = placeIn(column);
   let compare: (a: number, b: number) => number;
-  if (isNumeric(column)) {
+  if (place === null && isNumeric(column)) {
     const keys = new Float64Array(rows.length);
     for (const i of order) {
       keys[i] = numeric(rows[i]?.[at]);
@@ -111,6 +114,8 @@ export function sortRows(
         ? compareDecimalText(x, y)
         : 0;
     };
+  } else if (place !== null) {
+    compare = (a, b) => place(rows[a]?.[at]) - place(rows[b]?.[at]);
   } else if (column?.type === "text") {
     const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
     compare = (a, b) => collator.compare(String(rows[a]?.[at]), String(rows[b]?.[at]));

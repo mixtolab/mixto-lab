@@ -14,7 +14,14 @@
  */
 import type { WidgetColumn, WidgetData } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
-import { capParts, cell, partKey, slotColumn, slotSize } from "@mixto/widgets-kit/parts";
+import {
+  capParts,
+  cell,
+  partKey,
+  slotColumn,
+  slotSize,
+  valuesAsTheyGo,
+} from "@mixto/widgets-kit/parts";
 import { wholeOf } from "@mixto/widgets-kit/wholes";
 
 export interface Category {
@@ -161,7 +168,11 @@ export function readPercentBars(
       const rows = !slot.rest && key !== undefined ? sums.rowsByCategory.get(key) : undefined;
       return rows?.length === 1 ? (rows[0] ?? null) : null;
     });
-  const stacked = capParts([...series.values()], maxSeries);
+  const order = divided ? [...valuesAsTheyGo(main, split, category).keys()] : [...series.keys()];
+  const stacked = capParts(
+    order.flatMap((key) => series.get(key) ?? []),
+    maxSeries,
+  );
   const drawn: Series[] = stacked.kept.map((sums) => ({
     name: sums.name,
     fromMeasure: sums.fromMeasure,

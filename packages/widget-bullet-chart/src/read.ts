@@ -6,6 +6,7 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { type DateStep, evenDates, isDay, numberOf } from "@mixto/widgets-kit/date-steps";
 import { slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
+import { placeIn } from "@mixto/widgets-kit/parts";
 import type { BulletOptions } from "./options";
 import { type Judged, judge, type Zone, type ZoneNames, zonesBetween, zonesByHand } from "./zones";
 
@@ -272,15 +273,17 @@ export function farthestOf(places: readonly Placed[]): number | null {
   return found;
 }
 
-/** The names in the order asked for, and only those asked for. */
+/** The names in the order asked for, and only those asked for. By name is as their model says, if it does. */
 export function listOf(
-  rows: readonly Listed[],
+  { rows, label }: Pick<Extract<Reading, { kind: "names" }>, "rows" | "label">,
   { order, shown }: Pick<BulletOptions, "order" | "shown">,
   nameOf: (row: Listed) => string,
   locale: string,
 ): readonly Listed[] {
   const some = shown === "out" ? rows.filter(({ judged }) => judged?.off) : rows;
   if (order === "name") {
+    const place = placeIn(label);
+    if (place !== null) return [...some].sort((a, b) => place(a.name) - place(b.name));
     const { compare } = new Intl.Collator(locale, { numeric: true });
     return [...some].sort((a, b) => compare(nameOf(a), nameOf(b)));
   }

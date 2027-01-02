@@ -50,6 +50,8 @@ export interface Prepared {
   readonly brokenRelations: ReadonlySet<string>;
   readonly brokenMeasures: ReadonlySet<string>;
   readonly brokenDimensions: ReadonlySet<string>;
+  /** Those whose column to go by is no longer there, or no longer works for that. */
+  readonly unorderedDimensions: ReadonlySet<string>;
   readonly brokenCalendar: boolean;
   readonly brokenRates: boolean;
   /** The user attributes some row policy of the model uses. */
@@ -163,6 +165,7 @@ export function prepare(
     measures: new Set<string>(),
     dimensions: new Set<string>(),
   };
+  const unordered = new Set<string>();
   let brokenCalendar = false;
   let brokenRates = false;
   const checked = checkDataModelDatasets(model, definitions, input.workspace.currency);
@@ -172,7 +175,11 @@ export function prepare(
     else if (kind === "rates") brokenRates = true;
     else if (kind === "tables" || kind === "relations" || kind === "measures") {
       broken[kind].add(name);
-    } else if (kind === "dimensions") broken.dimensions.add(name);
+    } else if (kind === "dimensions") {
+      // Without the column it goes by, a cut goes by its own values: its figures are the same.
+      if (problem.path.endsWith("/orderBy")) unordered.add(name);
+      else broken.dimensions.add(name);
+    }
   }
 
   const tables = new Map<string, PreparedTable>();
@@ -205,6 +212,7 @@ export function prepare(
     brokenRelations: broken.relations,
     brokenMeasures: broken.measures,
     brokenDimensions: broken.dimensions,
+    unorderedDimensions: unordered,
     brokenCalendar,
     brokenRates,
     attributes: [...attributes].sort(),

@@ -44,6 +44,25 @@ const shape = (model: Model) =>
 
 const alone = (main: WidgetResult): WidgetData => ({ main, extra: {} });
 
+describe("the order of what each bar is made of (ADR 0462)", () => {
+  it("is the one its model says, whichever comes first", () => {
+    const main = long([
+      ["A", "Large", "1"],
+      ["B", "Large", "1"],
+      ["B", "Small", "1"],
+    ]);
+    const columns = main.columns.map((column) =>
+      column.name === "canal" ? { ...column, ordered: ["Small", "Large"] } : column,
+    );
+    const names = (one: WidgetResult) =>
+      readPercentBars(alone(one), 9, 9).series.map(({ name }) => name);
+    // Within the second bar «Large» comes first: whoever asked for it so gets it so.
+    expect(names({ ...main, columns })).toEqual(["Large", "Small"]);
+    const asked = { ...main, columns, rows: [main.rows[0], main.rows[2], main.rows[1]] };
+    expect(names(asked as WidgetResult)).toEqual(["Small", "Large"]);
+  });
+});
+
 describe("lo que dibujan las barras al 100 %", () => {
   it("con una dimensión de series, cada valor suyo es un tramo y cada barra suma 1", () => {
     const model = readPercentBars(

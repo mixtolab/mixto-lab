@@ -154,7 +154,10 @@ function namedColumns(
       add(from, validity.at.column);
     }
   }
-  for (const { table, column } of Object.values(model.dimensions)) add(table, column);
+  for (const { table, column, orderBy } of Object.values(model.dimensions)) {
+    add(table, column);
+    if (orderBy !== undefined) add(table, orderBy);
+  }
   for (const { table, column } of pages.flatMap((one) => one.reads ?? [])) {
     if (column !== null && model.tables[table] !== undefined) add(table, column);
   }

@@ -1538,6 +1538,128 @@ describe("the columns a question brings, that the model does not declare (ADR 03
   });
 });
 
+describe("a cut that goes by another column (ADR 0462)", () => {
+  const PLACE: DatasetColumn = {
+    name: "puesto",
+    type: "integer",
+    label: null,
+    format: null,
+    decimals: null,
+    currency: null,
+    unit: null,
+    role: "dimension",
+  };
+  /** The brands with a place of their own: three share each one, and one has none. */
+  const setup: Setup = {
+    queries: {
+      marcas: "select *, nullif(marca_id % 3, 0) * 10 as puesto from ref.marcas",
+    },
+    extra: { marcas: [PLACE] },
+  };
+  const placed = model(A, (one) => {
+    must(one.dimensions.marca).orderBy = "puesto";
+  });
+  const byName = new Intl.Collator(LOCALE);
+  const places = () =>
+    new Map(
+      data
+        .records("marcas")
+        .map((row) => [
+          String(row.nombre),
+          ((Number(row.marca_id) % 3) * 10 || null) as number | null,
+        ]),
+    );
+  /** By hand: by their place, those without one at the end, and by name where it ties. */
+  const inPlace = (names: readonly string[], turn = 1) => {
+    const known = places();
+    return [...names].sort((a, b) => {
+      const [one, other] = [known.get(a) ?? null, known.get(b) ?? null];
+      if (one !== other) {
+        if (one === null || other === null) return one === null ? 1 : -1;
+        return (one - other) * turn;
+      }
+      return byName.compare(a, b) * turn;
+    });
+  };
+  const names = (answer: DataModelAnswer, at = 0) => answer.rows.map((row) => String(row[at]));
+  const question = { measures: ["venta"], by: [{ dimension: "marca" }] };
+
+  it("comes in that order, and turned around when it is asked so", async () => {
+    const answer = await ask(question, { model: placed, setup });
+    const wanted = inPlace(names(answer));
+    expect(names(answer)).toEqual(wanted);
+    // The order says something: it is not that of the names.
+    expect(wanted).not.toEqual([...wanted].sort(byName.compare));
+    expect(answer.columns[0]?.ordered).toEqual(wanted);
+
+    const turned = await ask(
+      { ...question, sort: [{ field: "marca", direction: "desc" }] },
+      { model: placed, setup },
+    );
+    expect(names(turned)).toEqual(inPlace(wanted, -1));
+    // What the values go by is the same, whichever way they were asked for.
+    expect(turned.columns[0]?.ordered).toEqual(wanted);
+  });
+
+  it("gives the same figures as without it, and the first ones by a figure are the same", async () => {
+    const plain = await ask(question, { setup });
+    const answer = await ask(question, { model: placed, setup });
+    expect(new Map(answer.rows.map(([name, sum]) => [name, sum]))).toEqual(
+      new Map(plain.rows.map(([name, sum]) => [name, sum])),
+    );
+    expect(plain.columns[0]).not.toHaveProperty("ordered");
+
+    const first = {
+      ...question,
+      sort: [{ field: "venta", direction: "desc" }],
+      limit: { count: 4, rest: false },
+    };
+    const [with_, without] = [
+      await ask(first, { model: placed, setup }),
+      await ask(first, { setup }),
+    ];
+    expect(with_.rows).toEqual(without.rows);
+    expect(with_.columns[0]?.ordered).toEqual(inPlace(names(with_)));
+  });
+
+  it("is said of the second of two cuts, whose rows do not tell it", async () => {
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "tienda" }, { dimension: "marca" }] },
+      { model: placed, setup },
+    );
+    expect(answer.columns[0]).not.toHaveProperty("ordered");
+    expect(answer.columns[1]?.ordered).toEqual(inPlace([...new Set(names(answer, 1))]));
+  });
+
+  it("holds for the column a question brings", async () => {
+    const brought = await ask(
+      {
+        columns: { _brand: { kind: "dimension", table: "marcas", column: "nombre" } },
+        measures: ["venta"],
+        by: [{ dimension: "_brand" }],
+      },
+      { model: placed, setup },
+    );
+    expect(names(brought)).toEqual(inPlace(names(brought)));
+  });
+
+  it("goes by its own values for whoever cannot see that column, without telling it", async () => {
+    const closed: Setup = {
+      ...setup,
+      policies: { marcas: { rows: [], columns: [{ column: "puesto", class: "sensitive" }] } },
+    };
+    const subject: AccessSubject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask(question, { model: placed, setup: closed, subject });
+    expect(names(answer)).toEqual([...names(answer)].sort(byName.compare));
+    expect(answer.columns[0]).not.toHaveProperty("ordered");
+  });
+
+  it("goes by its own values when the column is no longer there: no figure is lost", async () => {
+    const answer = await ask(question, { model: placed });
+    expect(answer.rows).toEqual((await ask(question)).rows);
+  });
+});
+
 describe("permisos", () => {
   it("un permiso por número sobre un `oid` deja las mismas filas que sobre un entero", async () => {
     const by = (column: string): Setup => ({

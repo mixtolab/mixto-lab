@@ -80,6 +80,12 @@ export interface WidgetColumn {
    * together. Several rows may be photos of several dates, so they are not gathered here.
    */
   readonly perDate?: (typeof AGGREGATIONS)[number] | undefined;
+  /**
+   * The values of this column in the order the model says they go (the days of the week, the sizes), each
+   * once (ADR 0462). Where a widget puts names «as they come» or by name, this is it. Without the key, no
+   * one said an order.
+   */
+  readonly ordered?: readonly unknown[] | undefined;
 }
 
 /**
