@@ -16,7 +16,7 @@ import {
 import { writers } from "@mixto/widgets-kit/numbers";
 import { type PlotRoom, saidOnce } from "@mixto/widgets-kit/plot-columns";
 import { describe, expect, it } from "vitest";
-import { linePlan } from "./component";
+import { linePlan, wordsOf } from "./component";
 import { readOptions } from "./options";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
@@ -487,6 +487,17 @@ describe("the figures in the columns that fit", () => {
       figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.split.start;
     expect(start([])).toBe(64);
     expect(start(["$1,250,000"])).toBe(112);
+  });
+
+  it("leaves room for each word that says where the values begin: none of them is cut", () => {
+    const room = roomOf(900);
+    for (const words of [wordsOf("Empieza en "), wordsOf("Starts at "), wordsOf("Anfangswert")]) {
+      const view = figuresView(askedOf(few), room, write, environment, texts, words);
+      // What the layer writes them in: from the padding of the cell to where the plot starts.
+      const width = (view?.split.start ?? 0) - room.inset;
+      for (const word of words) expect(room.widthOf(word), word).toBeLessThanOrEqual(width);
+    }
+    expect(wordsOf("Empieza en ")).toEqual(["Empieza", "en"]);
   });
 
   it("between percentages the difference goes in points, and is said once", () => {

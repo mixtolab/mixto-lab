@@ -126,6 +126,9 @@ export function planWith(plan: SeriesPlan, parts: readonly SeriesPart[]): Series
   };
 }
 
+/** The words of a text, each of which has to fit by itself. */
+export const wordsOf = (text: string): readonly string[] => text.split(/\s+/).filter(Boolean);
+
 /**
  * Line and area (ADR 0192). The figures go in columns, each one over its point, with what it is
  * compared with under it (ADR 0339); without room for them, or if whoever builds the page prefers
@@ -260,10 +263,16 @@ export default function LineChart({
       write,
       environment,
       texts,
-      chosen.figures === "both" ? marksOf(shown, chosen.form, chosen.axes, write) : [],
+      // What else goes where the names do: the marks of the scale or, without one, where it begins. That
+      // one goes down word by word, and a word is never cut.
+      chosen.figures === "both"
+        ? marksOf(shown, chosen.form, chosen.axes, write)
+        : chosen.showStart
+          ? wordsOf(t("begins", { value: "" }))
+          : [],
     );
     return view && { ...view, shown };
-  }, [main, seen, keys, room, inTable, chosen, margins, goodWhen, write, environment, texts]);
+  }, [main, seen, keys, room, inTable, chosen, margins, goodWhen, write, environment, texts, t]);
 
   const inColumns = figures !== null;
   /** The stroke of something the line is compared with. */
