@@ -35,6 +35,13 @@ describe("the treemap on the page", () => {
     expect(drawn(GENRES, WIDE)).toContain('aria-label="Novel, Central, 3,000, +300"');
   });
 
+  it("what is not there any more is heard too, and is not a button", () => {
+    const html = drawn({ ...LIBRARIES, whole: [10_000, 10_500] }, WIDE);
+    const gone = /<g[^>]*data-part="gone"[^>]*>/.exec(html)?.[0];
+    expect(gone).toContain('role="img"');
+    expect(gone).toMatch(/aria-label="No longer there, 0, -875"/);
+  });
+
   it("says the titles of its parts, and that they can be seen closer", () => {
     const html = drawn(GENRES, WIDE);
     expect(textOf(html)).toMatch(/Central 5,000 \+8\.7% Harbor 2,600 -10\.3% Hill 700 \+66\.7%/);

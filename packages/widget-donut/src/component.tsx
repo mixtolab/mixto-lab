@@ -126,6 +126,11 @@ export function Parts({
     const narrow = room ? factsIn(facts, hoop.width, room.letters) : [];
     const half = hoop.form === "half";
     const placeOf = (part: Part) => pieces.get(part.key)?.at ?? 1;
+    /** A part as it is heard without the table: what it is called and each of its figures. */
+    const spoken = (part: Part) =>
+      [say.name(part), ...HEARD.map((says) => say.cell(says, part).text)]
+        .filter((text) => text !== "")
+        .join(", ");
     const mark = (part: Part) => (
       <PartMark
         piece={pieces.get(part.key)}
@@ -193,6 +198,7 @@ export function Parts({
               full={chosen.says === "none" && chosen.strength === "full"}
               told={lit}
               chosen={now?.key ?? null}
+              nameOf={mode === "alone" ? spoken : null}
               onPick={pick}
             />
             {center === null ? null : (
@@ -254,6 +260,8 @@ export function Parts({
   }
 }
 
+/** What is heard of a part without the table: what that one says is chosen with it. */
+const HEARD = ["value", "share", "change", "percent"] as const;
 const TONES = {
   up: "text-trend-up",
   down: "text-trend-down",

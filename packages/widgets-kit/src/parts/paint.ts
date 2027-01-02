@@ -16,6 +16,27 @@ export interface Shades {
   readonly faint: string;
 }
 
+/** What decides how strong the color of a part is. */
+export interface Strength {
+  /** Each part has the whole of its color. */
+  readonly full: boolean;
+  /** The strength says which parts make half of the whole. */
+  readonly halves: boolean;
+  /** This one is of that half. */
+  readonly strong: boolean;
+  readonly chosen: boolean;
+}
+
+/**
+ * The color of what was already there, which is what is seen the most of a part. Where all of them have
+ * the whole of their color, what is chosen has it too: with less it would be told apart by being paler.
+ */
+export function coverOf(shades: Shades, { full, halves, strong, chosen }: Strength): string {
+  if (full) return shades.full;
+  if (chosen) return shades.strong;
+  return halves ? (strong ? shades.strong : shades.pale) : shades.soft;
+}
+
 /** How much of its color each shade has, over a light surface and over a dark one. */
 const LIGHT = { soft: 0.24, strong: 0.42, pale: 0.17, faint: 0.1 } as const;
 const DARK = { soft: 0.36, strong: 0.62, pale: 0.28, faint: 0.18 } as const;

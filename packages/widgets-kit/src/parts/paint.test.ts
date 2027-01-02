@@ -1,7 +1,7 @@
 import { chartTheme, factoryTheme } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { PARTS_DEFAULTS } from "./options";
-import { paintOf } from "./paint";
+import { coverOf, paintOf } from "./paint";
 import type { Part } from "./reading";
 
 const NOTHING = { raw: null, value: null };
@@ -37,6 +37,19 @@ describe("the colors of some parts", () => {
     expect(colors.slice(0, 6)).toEqual(theme.categorical.slice(0, 6));
     // Several together are of nobody: they are gray.
     expect(many(part(1, { kind: "rest" })).full).toBe(theme.axisLabel);
+  });
+
+  it("make stronger what is chosen, and never paler than the rest", () => {
+    const shades = paint({})(part(0));
+    const plain = { full: false, halves: false, strong: false, chosen: false };
+    const cover = (more: Partial<typeof plain>) => coverOf(shades, { ...plain, ...more });
+    expect(cover({})).toBe(shades.soft);
+    expect(cover({ chosen: true })).toBe(shades.strong);
+    expect(cover({ halves: true })).toBe(shades.pale);
+    expect(cover({ halves: true, strong: true })).toBe(shades.strong);
+    expect(cover({ halves: true, chosen: true })).toBe(shades.strong);
+    expect(cover({ full: true })).toBe(shades.full);
+    expect(cover({ full: true, chosen: true })).toBe(shades.full);
   });
 
   it("are the one somebody gave to a name, wherever it goes", () => {

@@ -130,9 +130,7 @@ export function One({
                 full={chosen.says === "none" && chosen.strength === "full"}
                 told={lit}
                 chosen={now?.key ?? null}
-                nameOf={(part) =>
-                  listed.has(part.key) || part.kind === "gone" ? null : spoken(part)
-                }
+                nameOf={(part) => (listed.has(part.key) ? null : spoken(part))}
                 onPick={pick}
               />
             </div>

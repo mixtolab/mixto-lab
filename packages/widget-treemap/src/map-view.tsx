@@ -1,7 +1,7 @@
 /** The map on the page: each rectangle with what moved it, the titles over some of them and the outlines. */
 import type { ChartTheme } from "@mixto/core";
 import { block, coordinate } from "@mixto/widgets-kit/outline";
-import { Ink, inksOver, Lost, Outline } from "@mixto/widgets-kit/parts/ink";
+import { Ink, inksOver, Lost, Outline, useFocused } from "@mixto/widgets-kit/parts/ink";
 import type { Shades } from "@mixto/widgets-kit/parts/paint";
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import type { Item, MapLayout, Region, Tile } from "./layout";
@@ -29,6 +29,9 @@ function toNext({ key, currentTarget }: KeyboardEvent<SVGGElement>): boolean {
 const BACK_TO = "back";
 
 const isPress = ({ key }: KeyboardEvent) => key === "Enter" || key === " ";
+
+/** What a title is known by: what it is the title of may also be a rectangle. */
+const titleOf = (region: Region): string => `title ${region.part.key}`;
 
 /** The line a title takes, to touch it. */
 const lineIn = ({ box }: Region): string => block(0, box.width, 0, 18);
@@ -80,6 +83,10 @@ export function MapView({
     node.focus();
   };
   const { tiles, regions, head } = layout;
+  const focused = useFocused();
+  const held =
+    tiles.find(({ item }) => item.key === focused.key) ??
+    regions.find((region) => titleOf(region) === focused.key);
   const inks = inksOver(theme, theme.background, theme.text);
   // With the keyboard it is entered once, by what is chosen or by the first one.
   const chosen = tiles.find(({ item }) => isChosen(item));
@@ -110,7 +117,9 @@ export function MapView({
             landing.current = head.part.key;
             back.onBack();
           }}
-          className="cursor-pointer"
+          onFocus={focused.onFocus(BACK_TO)}
+          onBlur={focused.onBlur}
+          className="cursor-pointer outline-none"
         >
           <At box={head.box}>
             <path d={lineIn(head)} fill="transparent" />
@@ -144,7 +153,9 @@ export function MapView({
               landing.current = BACK_TO;
               onOpen(region);
             }}
-            className="cursor-pointer"
+            onFocus={focused.onFocus(titleOf(region))}
+            onBlur={focused.onBlur}
+            className="cursor-pointer outline-none"
           >
             <At box={region.box}>
               <path d={lineIn(region)} fill="transparent" />
@@ -171,9 +182,9 @@ export function MapView({
             data-tile={isPicked ? "" : undefined}
             data-enter="column"
             data-enter-at={coordinate((box.x + wide / 2) / Math.max(across, 1))}
-            role={isPicked ? "button" : undefined}
+            role={isPicked ? "button" : "img"}
             tabIndex={isPicked ? (item.key === stop ? 0 : -1) : undefined}
-            aria-label={isPicked ? spoken(item) : undefined}
+            aria-label={spoken(item)}
             aria-current={isPicked && isChosen(item) ? true : undefined}
             onClick={() => onPick(item)}
             onKeyDown={(event) => {
@@ -182,7 +193,9 @@ export function MapView({
               else if (!toNext(event)) return;
               event.preventDefault();
             }}
-            className={isPicked ? "cursor-pointer" : undefined}
+            onFocus={focused.onFocus(item.key)}
+            onBlur={focused.onBlur}
+            className={isPicked ? "cursor-pointer outline-none" : undefined}
           >
             <At box={box}>
               {had === "" ? null : <path data-stretch="had" d={had} fill={cover} />}
@@ -215,6 +228,16 @@ export function MapView({
             <Outline d={outline} surface={theme.background} />
           </At>
         ))}
+      {held ? (
+        <At box={held.box}>
+          <Outline d={held.outline} surface={theme.background} says="focus" />
+        </At>
+      ) : null}
+      {head && focused.key === BACK_TO ? (
+        <At box={head.box}>
+          <Outline d={lineIn(head)} surface={theme.background} says="focus" />
+        </At>
+      ) : null}
     </svg>
   );
 }
