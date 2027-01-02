@@ -93,4 +93,26 @@ describe("the rows as they are drawn", () => {
     expect(Number(gatherBase(summed, own, ["10", "20", null], { from: 0, to: 1 }))).toBe(30);
     expect(gatherBase(averaged, own, ["10", "20", "30"], { from: 0, to: 1 })).toBeNull();
   });
+
+  it("with both periods settled, have all there was before, also of a day it is closed now (ADR 0471)", () => {
+    const week = { from: 0, to: 2 };
+    expect(Number(gatherBase(summed, ["1", null, "3"], ["10", "20", null], week, true))).toBe(30);
+    expect(gatherBase(summed, ["1", "2", "3"], [null, null, null], week, true)).toBeNull();
+    const against = (complete: boolean | undefined) => {
+      const periods = {
+        current: { from: "2031-03-01", to: "2031-03-03" },
+        comparison: { from: "2030-03-01", to: "2030-03-03" },
+        inProgress: false,
+      };
+      const given = {
+        ...main,
+        rows: main.rows.map((row, at) => (at === 1 ? [row[0], null] : row)),
+      };
+      const comparison = { ...main.comparison, periods, complete, values: [["10"], ["20"], ["5"]] };
+      const drawn = gatherRows({ ...given, comparison } as WidgetResult, [week]);
+      const found = drawn?.comparison;
+      return found && !("failed" in found) ? Number(found.values[0]?.[0]) : null;
+    };
+    expect([against(true), against(undefined)]).toEqual([35, 15]);
+  });
 });

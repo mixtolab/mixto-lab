@@ -200,11 +200,11 @@ export function gatherPair(
 ): { readonly value: unknown; readonly base: unknown } {
   if (settled) {
     const [one, other] = [gather(column, values, group), gather(column, base, group)];
-    const nothing = canTotal(column) ? 0 : null;
-    return {
-      value: one ?? (other === null ? null : nothing),
-      base: other ?? (one === null ? null : nothing),
-    };
+    // A side without a single figure in any row is not one that had nothing: nobody knows.
+    const nothing = (side: readonly unknown[]) =>
+      canTotal(column) && side.some((value) => toNumber(value) !== null) ? 0 : null;
+    if (one === null && other === null) return { value: null, base: null };
+    return { value: one ?? nothing(values), base: other ?? nothing(base) };
   }
   const both = values.map((value, row) => toNumber(value) !== null && toNumber(base[row]) !== null);
   const only = (given: readonly unknown[]) => given.map((value, row) => (both[row] ? value : null));

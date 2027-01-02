@@ -222,7 +222,8 @@ export function summaryOf(
   const all = { from: 0, to: values.length - 1 };
   const settled = contrast?.settled === true;
   const pair = contrast ? gatherPair(column, values, contrast.values, all, settled) : null;
-  const both = pair !== null && toNumber(pair.value) !== null ? pair : null;
+  const both =
+    pair !== null && toNumber(pair.value) !== null && toNumber(pair.base) !== null ? pair : null;
   return {
     value: gather(column, values, all),
     row: null,

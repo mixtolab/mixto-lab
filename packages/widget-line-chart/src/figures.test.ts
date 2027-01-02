@@ -121,6 +121,13 @@ describe("what sums up a line", () => {
       pair: { value: 40, base: 45 },
       partial: false,
     });
+    // Of something new there is nothing to say, and not that it grew from zero.
+    const none = { column: summed("a"), values: [null, null, null], settled: true };
+    expect(summaryOf(measure, none, "total")).toMatchObject({
+      value: 40,
+      pair: null,
+      partial: false,
+    });
     // With a part of the other period in no row, the change is of those that have both, and it is said.
     const even = { column: summed("a"), values: [5, 40, 6], short: true };
     expect(summaryOf(measure, even, "total")).toMatchObject({

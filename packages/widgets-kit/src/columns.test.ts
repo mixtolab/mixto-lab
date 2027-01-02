@@ -112,6 +112,9 @@ describe("the figure of several rows", () => {
       value: null,
       base: null,
     });
+    // With nothing in the whole period, it is not known: a figure of the source says it has no value.
+    expect(pair("sum", [null, null, null], ["5", null, "50"])).toEqual({ value: null, base: 55 });
+    expect(pair("sum", ["10", "20", null], [null, null, null]).base).toBeNull();
     // The highest of nothing is nothing, and an average is not put together.
     expect(pair("max", ["10", "20", null], ["5", null, "50"])).toEqual({ value: 20, base: 50 });
     expect(pair("max", ["10", "20", null], ["5", null, "50"], closed).value).toBeNull();
