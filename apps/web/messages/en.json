@@ -2749,6 +2749,7 @@
       "set_not_available": "It could not be known who is in the set this figure uses: it goes empty.",
       "set_too_large": "The set this figure uses gathers too many: it goes empty."
     },
+    "emptyFigures": "Empty where a value was missing: {names}.",
     "photoOf": "Snapshot of {dates}",
     "emptyVariables": "Nothing chosen for: {names}. Calculations that use it are left empty.",
     "formulas": "How it is calculated",

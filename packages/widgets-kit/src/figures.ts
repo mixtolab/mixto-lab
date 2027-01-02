@@ -71,6 +71,8 @@ export interface Contrast extends Measure {
   readonly whole?: boolean | undefined;
   /** Its name is that of its dates, all of them. */
   readonly dated?: boolean | undefined;
+  /** How it is called where its dates do not fit. */
+  readonly brief?: string | undefined;
   /** The place of its measure in `values`; `null`, the comparison of the query. */
   readonly position: number | null;
 }
@@ -635,6 +637,27 @@ export function figuresView(
   return { ...table, ...rows };
 }
 
+/**
+ * The same with what does not fit even in the widest place for the names called in a shorter way, if it
+ * has one: some dates cut in half do not say which ones they are.
+ */
+function briefly(
+  strip: StripAsked,
+  margins: TableAsked["margins"],
+  room: PlotRoom,
+  t: FigureTexts,
+): StripAsked {
+  const shorter = (contrast: Contrast): Contrast => {
+    const { brief } = contrast;
+    if (brief === undefined) return contrast;
+    const name = t.versus(contrast.name);
+    const fits = room.widthOf(name) <= splitOf(room, [name], margins).start - room.inset;
+    return fits ? contrast : { ...contrast, name: brief, dated: false };
+  };
+  const { contrasts, chosen } = strip;
+  return { ...strip, contrasts: contrasts.map(shorter), chosen: chosen && shorter(chosen) };
+}
+
 const rowsIn = (strips: readonly StripRows[]): readonly PlotRow[] =>
   strips.flatMap(({ above, below }) => [...above, ...below]);
 
@@ -644,7 +667,7 @@ const rowsIn = (strips: readonly StripRows[]): readonly PlotRow[] =>
  */
 export function stripsView(
   table: TableAsked,
-  asked: readonly StripAsked[],
+  given: readonly StripAsked[],
   room: PlotRoom,
   write: Writers,
   environment: FormatEnvironment,
@@ -652,6 +675,7 @@ export function stripsView(
   beside: readonly string[] = [],
 ): StripsView | null {
   const { keys, axis } = table;
+  const asked = given.map((strip) => briefly(strip, table.margins, room, t));
   const lines = asked.flatMap((strip) => strip.lines);
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;

@@ -1155,7 +1155,10 @@ function partsOf(
 /** What is said of a widget's formulas next to its figures (ADR 0274, point 5). */
 function remarksOf(
   shaped: readonly { readonly request: ShapeRequest | undefined; readonly result: ShapedResult }[],
-): Pick<Extract<WidgetDataPart, { status: "ok" }>, "notices" | "formulas" | "emptyVariables"> {
+): Pick<
+  Extract<WidgetDataPart, { status: "ok" }>,
+  "notices" | "emptyFigures" | "formulas" | "emptyVariables"
+> {
   const formulas = widgetFormulas(shaped.flatMap(({ request }) => request ?? []));
   const said = shaped.flatMap(({ result }) => result.notices ?? []);
   const emptyVariables = said.flatMap((one) =>
@@ -1164,8 +1167,10 @@ function remarksOf(
   const notices = (["empty_operands", "comparison_required"] as const).filter((code) =>
     said.some((one) => one.code === code),
   );
+  const emptyFigures = said.flatMap((one) => (one.code === "empty_operands" ? [one.field] : []));
   return {
     ...(notices.length === 0 ? {} : { notices }),
+    ...(emptyFigures.length === 0 ? {} : { emptyFigures: [...new Set(emptyFigures)] }),
     ...(formulas.length === 0 ? {} : { formulas }),
     ...(emptyVariables.length === 0 ? {} : { emptyVariables: [...new Set(emptyVariables)] }),
   };
@@ -1486,6 +1491,9 @@ async function* serve(
       );
       const notices = [...new Set(own.map(saidAs))];
       const photos = photosOf(own);
+      const emptyFigures = [
+        ...new Set(own.flatMap((one) => (one.code === "empty_operands" ? [one.measure] : []))),
+      ];
       return group.asks.map((ask) => {
         const own = found.get(ask);
         try {
@@ -1504,6 +1512,7 @@ async function* serve(
             ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
             ...(notices.length === 0 ? {} : { notices }),
             ...(photos.length === 0 ? {} : { photos }),
+            ...(emptyFigures.length === 0 ? {} : { emptyFigures }),
           };
         } catch (error) {
           if (!isAppError(error)) throw error;

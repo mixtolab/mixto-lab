@@ -2749,6 +2749,7 @@
       "set_not_available": "No se pudo saber quiénes están en el conjunto que usa esta cifra: va vacía.",
       "set_too_large": "El conjunto que usa esta cifra reúne a demasiados: va vacía."
     },
+    "emptyFigures": "Va vacío donde faltaba un dato: {names}.",
     "photoOf": "Foto del {dates}",
     "emptyVariables": "Falta elegir: {names}. Las cuentas que lo usan van vacías.",
     "formulas": "Cómo se calcula",

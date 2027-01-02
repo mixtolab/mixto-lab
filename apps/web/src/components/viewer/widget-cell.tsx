@@ -10,6 +10,7 @@ import type { DataModelErrorCode, DataModelNoticeCode } from "@mixto/core/data-m
 import { tolerantFormatter } from "@mixto/core/format";
 import { Skeleton } from "@mixto/ui";
 import type {
+  WidgetData,
   WidgetEventDetail,
   WidgetFormat,
   WidgetImages,
@@ -21,6 +22,7 @@ import type {
 import { CellHeadProvider } from "@mixto/widgets-kit/cell-head";
 import { ChartSurfaceContext, ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
 import { EntranceStage, useEntranceMemory } from "@mixto/widgets-kit/entrance-stage";
+import { columnLabel } from "@mixto/widgets-kit/name";
 import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentType,
@@ -70,6 +72,20 @@ function writtenDates(dates: readonly string[], format: WidgetFormat): string {
       const written = write(date);
       return written.ok ? written.text : date;
     })
+    .join(", ");
+}
+
+/** What those columns are called, of the ones the widget has and somebody gave a name to. */
+function calledIn(data: WidgetData | null, names: readonly string[]): string {
+  const columns = data?.main?.columns ?? [];
+  return names
+    .flatMap(
+      (name) =>
+        columnLabel(
+          columns.find((one) => one.name === name),
+          null,
+        ) ?? [],
+    )
     .join(", ");
 }
 
@@ -373,14 +389,19 @@ function WidgetBody({
     />
   );
 
-  // What a figure has in particular (ADR 0246 and 0274) is said next to it.
+  // What a figure has in particular (ADR 0246 and 0274) is said next to it. Of those left empty, which ones,
+  // as the widget calls them: one that it does not draw is not a name for whoever looks.
+  const empty = calledIn(data?.kind === "ready" ? data.data : null, view?.emptyFigures ?? []);
+  const saidOf = (code: (typeof DATA_NOTICES)[number]): string => {
+    if (code === "photo_date" && view?.photos?.length) {
+      return t("photoOf", { dates: writtenDates(view.photos, format) });
+    }
+    return code === "empty_operands" && empty !== ""
+      ? t("emptyFigures", { names: empty })
+      : t(`notices.${code}`);
+  };
   const said = DATA_NOTICES.filter((code) => view?.notices?.includes(code)).map(
-    (code): [string, string] => [
-      code,
-      code === "photo_date" && view?.photos?.length
-        ? t("photoOf", { dates: writtenDates(view.photos, format) })
-        : t(`notices.${code}`),
-    ],
+    (code): [string, string] => [code, saidOf(code)],
   );
   if (view?.emptyVariables?.length) {
     const names = view.emptyVariables

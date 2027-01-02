@@ -2009,6 +2009,48 @@ describe("un widget de una página que pregunta al modelo", () => {
       expect(data.wholes?.all?.columns).toMatchObject([{ name: "top", agg: "max" }]);
     });
 
+    it("says which figures were left empty because a value was missing", async () => {
+      const rows = "select * from (values ('a', 1, 2), ('b', 1, null)) as t (place, done, planned)";
+      const goals = await publishedDataset("Goals", rows, {
+        parameters: [],
+        columns: [
+          plainColumn("place", "text"),
+          plainColumn("done", "integer"),
+          plainColumn("planned", "integer"),
+        ],
+        references: [],
+        summaryOf: null,
+      });
+      const reached = parseFormula("SUM([goals].[done]) / SUM([goals].[planned])", {
+        kind: "model",
+      });
+      if (!reached.ok) throw new Error(JSON.stringify(reached.problem));
+      const model = await publishedModelOf("Goals", {
+        ...emptyDataModel(),
+        schemaVersion: 3,
+        tables: { goals: { kind: "rows", datasetId: goals } },
+        dimensions: { place: { table: "goals", column: "place" } },
+        measures: {
+          done: { table: "goals", value: { kind: "aggregate", agg: "sum", column: "done" } },
+          reached: {
+            label: "Reached",
+            value: { kind: "formula", formula: reached.formula },
+          },
+        },
+      });
+      const shown = (...values: string[]) =>
+        answered(
+          { measures: values, by: [{ dimension: "place" }], slots: { rows: ["place"], values } },
+          ana,
+          model,
+        );
+      expect(await shown("done", "reached")).toMatchObject({
+        notices: ["empty_operands"],
+        emptyFigures: ["reached"],
+      });
+      expect(await shown("done")).not.toHaveProperty("emptyFigures");
+    });
+
     it("says of which day the photo is, unless each date shows its own (ADR 0464)", async () => {
       const photos = await publishedDataset("Photos", "select * from ref.inventario", {
         parameters: [],

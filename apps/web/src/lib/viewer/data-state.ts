@@ -15,14 +15,23 @@ interface DataRemarks {
   readonly notices?: readonly string[] | undefined;
   /** The days of the photos they were read from (ADR 0464). */
   readonly photos?: readonly string[] | undefined;
+  /** The columns left empty somewhere because a value was missing. */
+  readonly emptyFigures?: readonly string[] | undefined;
   readonly formulas?: readonly WidgetFormula[] | undefined;
   readonly emptyVariables?: readonly string[] | undefined;
 }
 
 /** Only those that come. */
-const remarksOf = ({ notices, photos, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
+const remarksOf = ({
+  notices,
+  photos,
+  emptyFigures,
+  formulas,
+  emptyVariables,
+}: DataRemarks): DataRemarks => ({
   ...(notices === undefined ? {} : { notices }),
   ...(photos === undefined ? {} : { photos }),
+  ...(emptyFigures === undefined ? {} : { emptyFigures }),
   ...(formulas === undefined ? {} : { formulas }),
   ...(emptyVariables === undefined ? {} : { emptyVariables }),
 });
