@@ -732,6 +732,65 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       }
     });
 
+    it("a text or a figure that the table calculates is told apart, added up and ordered as in the app", async () => {
+      // What a formula gives is read as it is, without looking at it again: it has to come out of the formula already
+      // as the connector would deliver it. Here, what a source likes to take as the same.
+      const columns = [
+        ...real.map(({ name, type }) => plainColumn(name, type)),
+        {
+          ...plainColumn("letra", "text"),
+          formula: read(
+            'IF([unidades] > 8, "AB", IF([unidades] > 6, "ab", IF([unidades] > 4, "ab ", IF([unidades] > 2, "áb", ""))))',
+          ),
+        },
+        { ...plainColumn("parte", "float"), formula: read("[monto] / [unidades]") },
+        { ...plainColumn("doble", "decimal"), formula: read("[monto] * 2") },
+      ];
+      const settings = { timezone: "America/Santiago", weekStart: 3, today: "2031-06-15" };
+      const byText: PageShape = {
+        groupBy: ["letra"],
+        measures: [
+          { name: "filas", agg: "count_rows" },
+          { name: "total", agg: "sum", field: "doble" },
+          { name: "mayor", agg: "max", field: "doble" },
+        ],
+        sort: [{ field: "letra", direction: "asc" }],
+      };
+      const whole: PageShape = {
+        measures: [
+          { name: "letras", agg: "count_distinct", field: "letra" },
+          // Where the source rounds an approximate number on writing it, the app adds it up with the rows.
+          ...(source.dialect.grouping?.textRoundsFloats
+            ? []
+            : ([
+                { name: "partes", agg: "count", field: "parte" },
+                { name: "alta", agg: "max", field: "parte" },
+              ] as const)),
+        ],
+      };
+      const only = (value: string): PageShape => ({
+        ...byText,
+        filters: [{ field: "letra", op: "eq", value: { kind: "value", value } }],
+      });
+      const seen: unknown[] = [];
+      for (const shape of [byText, whole, only("ab"), only("ab "), only("AB"), only("")]) {
+        const campos = [
+          ...(shape.groupBy ? ["letra"] : []),
+          ...(shape.measures ?? []).map(({ name }) => name),
+        ];
+        const found = await both({ shape, slots: { campos } }, OPEN, 50, { columns, settings });
+        if (!("result" in found.engine)) throw new Error(JSON.stringify(found.engine));
+        if (!("result" in found.source)) throw new Error(JSON.stringify(found.source));
+        expect(difference(found.engine.result, found.source.result)).toBeNull();
+        seen.push(found.source.result.rows.map(([value]) => value));
+      }
+      const [letters, [count] = [], ...each] = seen as unknown[][];
+      expect(letters?.length).toBeGreaterThan(3);
+      // Each text is only itself, and the source counts as many as there are.
+      expect(count).toBe(letters?.filter((one) => one !== null).length);
+      for (const one of each) expect(one.length).toBeLessThanOrEqual(1);
+    });
+
     it("con formas al azar", { timeout: 240_000 }, async () => {
       const random = seededRandom(274);
       const pick = <T>(items: readonly T[]): T => {

@@ -413,11 +413,11 @@ class Writer {
   constructor(
     readonly dialect: SqlDialect,
     private readonly access: Access,
-    inner: readonly QueryParam[],
-    /** What the query the columns come from is called. */
+    /** The query the columns come from, and what it is called. */
+    private readonly from: Pick<CompiledQuery, "params" | "clean">,
     private readonly source = "d",
   ) {
-    this.params = [...inner];
+    this.params = [...from.params];
   }
 
   get values(): readonly QueryParam[] {
@@ -466,7 +466,12 @@ class Writer {
   private read(column: SourceColumnRef): string {
     if (column.period !== undefined) return this.period(column, column.period);
     const quoted = this.quoted(column);
-    return column.clean === true ? quoted : columnValueSql(this.dialect, column.type, quoted);
+    return this.isClean(column) ? quoted : columnValueSql(this.dialect, column.type, quoted);
+  }
+
+  /** Whether it already comes as the connector would deliver it. */
+  private isClean(column: SourceColumnRef): boolean {
+    return column.clean === true || this.from.clean?.has(column.name) === true;
   }
 
   private quoted(column: SourceColumnRef): string {
@@ -480,7 +485,7 @@ class Writer {
   private period(column: SourceColumnRef, { from, zone, stretches }: SourcePeriod): string {
     const quoted = this.quoted(column);
     const empty = [`${quoted} IS NULL`];
-    if (column.clean !== true && this.dialect.grouping?.plainValues !== true) {
+    if (!this.isClean(column) && this.dialect.grouping?.plainValues !== true) {
       const { first, last } = dateBoundsSql(this.dialect, from === "date" ? "date" : "datetime");
       empty.push(`${quoted} < ${first}`, `${quoted} > ${last}`);
     }
@@ -581,7 +586,7 @@ class Writer {
   private plainDate(
     column: SourceColumnRef,
   ): { readonly quoted: string; readonly first: string; readonly last: string } | null {
-    if (column.period !== undefined || column.clean === true) return null;
+    if (column.period !== undefined || this.isClean(column)) return null;
     if (column.type !== "date" && column.type !== "datetime") return null;
     if (this.isMasked(column)) throw shapeError("field_masked", { field: column.name });
     return { quoted: this.quoted(column), ...dateBoundsSql(this.dialect, column.type) };
@@ -708,7 +713,7 @@ export function conditionsSql(
   params: QueryParam[],
   dialect: SqlDialect,
 ): string {
-  const writer = new Writer(dialect, { masked: new Set(), hidden: new Set() }, params, from);
+  const writer = new Writer(dialect, { masked: new Set(), hidden: new Set() }, { params }, from);
   const written = filters.map((node) => writer.condition(node)).join(" AND ");
   params.push(...writer.values.slice(params.length));
   return written;
@@ -733,7 +738,7 @@ export function accessibleRows(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const conditions = [
     ...(access === null ? [] : accessConditions(access)).map((node) =>
@@ -745,6 +750,7 @@ export function accessibleRows(
   return {
     sql: rowsWhere(source, dialect, conditions.join(" AND ")),
     params: writer.values,
+    clean: source.clean,
   };
 }
 
@@ -761,11 +767,15 @@ export function rowsThatMeet(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const conditions = filters.map((node) => writer.condition(node));
   if (conditions.length === 0) return source;
-  return { sql: rowsWhere(source, dialect, conditions.join(" AND ")), params: writer.values };
+  return {
+    sql: rowsWhere(source, dialect, conditions.join(" AND ")),
+    params: writer.values,
+    clean: source.clean,
+  };
 }
 
 // ── The row policy in the first read ──────────────────────────────────────────
@@ -944,7 +954,7 @@ function writePushdown(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const { select, keepOrder } = query;
   // Numbering the rows does not follow the query's order in all sources: there, a response that
