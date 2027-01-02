@@ -1,6 +1,17 @@
+/** A measure that was already thought out somewhere else, with its formula as the model writes it. */
+export interface NewMeasure {
+  readonly name: string;
+  readonly formula: string;
+  readonly percent: boolean;
+}
+
 /** What of a model an address opens (ADR 0360): the map says the rest. */
 export type ModelPlace =
-  | { readonly kind: "new-measure" }
+  | {
+      readonly kind: "new-measure";
+      /** What it starts with: whoever comes from a table already said it there. */
+      readonly measure?: NewMeasure;
+    }
   | { readonly kind: "measure"; readonly name: string }
   /** Without a column, the table. */
   | { readonly kind: "table"; readonly table: string; readonly column: string | null }
@@ -13,7 +24,14 @@ export function modelPath(id: string, place: ModelPlace | null = null): string {
   else if (place?.kind === "table") {
     asked.set("table", place.table);
     if (place.column !== null) asked.set("column", place.column);
-  } else if (place !== null) asked.set("open", place.kind);
+  } else if (place !== null) {
+    asked.set("open", place.kind);
+    if (place.kind === "new-measure" && place.measure !== undefined) {
+      asked.set("name", place.measure.name);
+      asked.set("formula", place.measure.formula);
+      if (place.measure.percent) asked.set("as", "percent");
+    }
+  }
   const search = asked.toString();
   return `/models/${encodeURIComponent(id)}${search === "" ? "" : `?${search}`}`;
 }
@@ -43,5 +61,11 @@ export function modelPlaceOf(
   if (measure !== null) return { kind: "measure", name: measure };
   const table = said("table");
   if (table !== null) return { kind: "table", table, column: said("column") };
-  return own(OPENS, said("open")) ?? own(TABS, said("tab"));
+  const found = own(OPENS, said("open")) ?? own(TABS, said("tab"));
+  const formula = said("formula");
+  if (found?.kind !== "new-measure" || formula === null) return found;
+  return {
+    ...found,
+    measure: { name: said("name") ?? "", formula, percent: said("as") === "percent" },
+  };
 }

@@ -1379,7 +1379,8 @@
       "unpublished": "Sin versión publicada",
       "unsaved": "Sin guardar",
       "draftAhead": "Cambios sin publicar",
-      "saved": "Guardado"
+      "saved": "Guardado",
+      "unadded": "Falta agregar la columna"
     },
     "actions": {
       "saveDraft": "Guardar",
@@ -1395,12 +1396,14 @@
       "restored": "La versión {number} está en tu borrador.",
       "detailsSaved": "Datos guardados.",
       "definitionInvalid": "Hay valores con errores. Corrígelos en «Valores» para guardar.",
+      "calculatedInvalid": "{count, plural, one {{names} no se puede calcular. Corrígela o quítala para guardar.} other {{names} no se pueden calcular. Corrígelas o quítalas para guardar.}}",
       "missingParameters": "Falta el valor de: {names}.",
       "invalidParameters": "El valor no se entiende en: {names}.",
       "runUnavailable": "Todavía no se pueden ejecutar consultas en esta instalación. El texto y las versiones se guardan igual.",
       "rowsKept": "La tabla quedó con {rows, plural, one {una fila} other {{written} filas}}.",
       "onlyThoseKept": "La tabla quedó solo con esas filas.",
-      "cannotKeep": "Esta condición no se puede agregar sola a la consulta. Escríbela en SQL."
+      "cannotKeep": "Esta condición no se puede agregar sola a la consulta. Escríbela en SQL.",
+      "columnsRemoved": "{count, plural, one {Se quitó {names}.} other {Se quitaron {names}.}}"
     },
     "errors": {
       "network": "No se pudo hablar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
@@ -1594,7 +1597,165 @@
         "time": "hora",
         "json": "json",
         "binary": "binario"
-      }
+      },
+      "add": "Agregar una columna",
+      "notYet": "todavía sin calcular",
+      "unmade": "No se puede calcular"
+    },
+    "calculated": {
+      "making": "La columna que estás haciendo",
+      "name": "Nombre de la columna",
+      "new": "Nueva columna",
+      "auto": "automático",
+      "cancel": "Cancelar",
+      "add": "Agregar",
+      "remove": "Quitar",
+      "discard": "Descartar",
+      "removeWith": "{count, plural, one {La usa {names}. Sin ella no se puede calcular.} other {La usan {names}. Sin ella no se pueden calcular.}}",
+      "removeAll": "Quitar las {count}",
+      "with": "Hazla con",
+      "how": "Cómo se hace",
+      "operation": "Operación",
+      "part": "Qué se saca de la fecha",
+      "kinds": {
+        "math": "Una cuenta",
+        "bands": "Por tramos",
+        "texts": "Juntar textos",
+        "date": "Día, mes o año",
+        "fill": "Rellenar vacíos",
+        "formula": "Escribir la fórmula"
+      },
+      "operators": {
+        "subtract": "menos",
+        "add": "más",
+        "multiply": "por",
+        "divide": "dividido por",
+        "share": "como % de"
+      },
+      "parts": {
+        "weekday": "Día de la semana",
+        "day": "Día del mes",
+        "month": "Mes",
+        "quarter": "Trimestre",
+        "year": "Año",
+        "hour": "Hora"
+      },
+      "slots": {
+        "left": "De la que partes",
+        "right": "La otra",
+        "of": "La columna",
+        "first": "La primera",
+        "second": "La segunda"
+      },
+      "touch": "toca una columna",
+      "noneFits": "En esta tabla no hay una columna que sirva aquí.",
+      "orNumber": "o un número",
+      "number": "Un número",
+      "putNumber": "Poner",
+      "and": "y",
+      "between": "Lo que va entre los dos",
+      "of": "de",
+      "ifEmpty": "y si está vacío,",
+      "filling": "Qué poner si está vacío",
+      "under": "menor que",
+      "rest": "el resto →",
+      "limit": "Límite {at}",
+      "bandName": "Nombre del tramo {at}",
+      "restName": "Nombre del resto",
+      "addBand": "Agregar un tramo",
+      "removeBand": "Quitar el tramo {name}",
+      "band": "Tramo {at}",
+      "bands": {
+        "low": "Bajo",
+        "middle": "Medio",
+        "high": "Alto"
+      },
+      "byHand": "Seguir escribiendo la fórmula",
+      "formula": "Fórmula",
+      "placeholder": "toca columnas o escribe: {example}",
+      "names": {
+        "subtract": "{a} menos {b}",
+        "add": "{a} más {b}",
+        "multiply": "{a} por {b}",
+        "divide": "{a} dividido por {b}",
+        "share": "{a} como % de {b}",
+        "texts": "{a} y {b}",
+        "bands": "{a} por tramos",
+        "fill": "{a} sin vacíos"
+      },
+      "asks": {
+        "start": "Se calcula en cada fila, con los datos de esa misma fila.",
+        "left": "Toca en la tabla la columna de la que partes",
+        "right": "Ahora toca la otra, o escribe un número",
+        "bands": "Toca en la tabla la columna que quieres separar",
+        "limits": "Escribe hasta dónde llega el primer tramo",
+        "first": "Toca en la tabla la primera columna",
+        "second": "Ahora la segunda",
+        "date": "Toca en la tabla la fecha",
+        "fill": "Toca en la tabla la columna con vacíos",
+        "fillWith": "Escribe qué poner donde está vacío",
+        "fillDay": "Elige la fecha que va donde está vacío",
+        "formula": "Toca una columna para ponerla en la fórmula, o escribe"
+      },
+      "looking": "Calculando…",
+      "noRows": "No hay filas para probarla.",
+      "full": "Calculada en {rows, plural, one {la única fila} other {las <b>{total}</b> filas}}, sin vacías",
+      "fullFirst": "Calculada en las primeras <b>{total}</b> filas, sin vacías",
+      "emptyIn": "Vacía en <b>{written}</b> de {total} filas",
+      "emptyInFirst": "Vacía en <b>{written}</b> de las primeras {total} filas",
+      "because": ", porque {reason}",
+      "mostlyBecause": ", casi siempre porque {reason}",
+      "why": {
+        "column": "{name} viene vacío",
+        "zero": "se divide por cero",
+        "zeroOf": "{name} es cero",
+        "unmatched": "ninguna condición se cumple"
+      },
+      "seeEmpty": "Ver esas filas",
+      "onlyEmpty": "Mirando <b>{written}</b> de {total} filas",
+      "seeAll": "Ver todas",
+      "below": "Bajo cero en <b>{written}</b>",
+      "closed": {
+        "masked": "Usa una columna que no puedes ver, así que su resultado tampoco se muestra.",
+        "unmade": "Le falta una columna que la tabla ya no trae. Cámbiala o quítala."
+      },
+      "weekday": "1 es lunes y 7 es domingo",
+      "ratio": "Un resultado por fila como este no se suma. Para el total, hazlo medida.",
+      "measure": {
+        "title": "Una medida para el total",
+        "create": "Crear la medida",
+        "named": "Medida: {name}",
+        "why": "Suma primero y divide después: así el total sale bien.",
+        "noModel": "Las medidas viven en un modelo. Agrega esta tabla a uno y créala ahí.",
+        "in": "Crearla en {model}"
+      },
+      "changeFor": "Cambiar por «{name}»",
+      "types": {
+        "number": "un número",
+        "text": "un texto",
+        "boolean": "un sí o no",
+        "date": "una fecha",
+        "datetime": "una fecha con hora",
+        "time": "una hora",
+        "other": "otra cosa"
+      },
+      "problems": {
+        "unfinished": "Falta el final de la fórmula",
+        "syntax": "La fórmula no se entiende",
+        "tooLarge": "La fórmula es demasiado larga",
+        "unknownFunction": "No existe la función {name}",
+        "wrongArguments": "A {name} le faltan o le sobran datos: lleva {count} como mínimo",
+        "wrongType": "Aquí va {expected}, y es {actual}",
+        "notConstant": "Ahí va un valor fijo, no una columna",
+        "notAllowed": "Ese valor no es uno de los posibles",
+        "unknownName": "No hay una columna «{name}»",
+        "ambiguous": "Hay dos columnas que se llaman «{name}»",
+        "summary": "Aquí se calcula fila a fila. Lo que junta varias filas va en una medida",
+        "mixedUnits": "Junta cosas que no están en la misma unidad",
+        "mixedTwo": "No se puede juntar {one} con {other}",
+        "cycle": "Esta columna terminaría usándose a sí misma"
+      },
+      "see": "Ver {name}"
     },
     "dateUnit": {
       "check": "Revisar todas las fechas una vez para sugerir qué representa cada fila",
@@ -1669,6 +1830,7 @@
         "added": "agregada por nombre",
         "byPosition": "se reconoce por su lugar en el resultado",
         "repeated": "{count, plural, other {aparece # veces: vale para todas}}",
+        "inherited": "{count, plural, one {como {columns}, con la que se calcula} other {como {columns}, con las que se calcula}}",
         "unsaved": "sin guardar"
       },
       "add": {

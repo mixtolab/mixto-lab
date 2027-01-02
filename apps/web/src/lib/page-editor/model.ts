@@ -313,6 +313,8 @@ export interface EditorDataset {
     readonly unit?: string | null;
     readonly currency?: string | null;
     readonly dateUnit?: DatasetColumn["dateUnit"];
+    /** It is calculated in each row with a formula (ADR 0520). */
+    readonly calculated?: boolean;
     /** It is kept from everyone (ADR 0032): it is named, and nothing can be made with it. */
     readonly hidden?: boolean;
   }[];

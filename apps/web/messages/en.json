@@ -1379,7 +1379,8 @@
       "unpublished": "No published version",
       "unsaved": "Not saved",
       "draftAhead": "Changes not published",
-      "saved": "Saved"
+      "saved": "Saved",
+      "unadded": "The column is not added yet"
     },
     "actions": {
       "saveDraft": "Save",
@@ -1395,12 +1396,14 @@
       "restored": "Version {number} is in your draft.",
       "detailsSaved": "Details saved.",
       "definitionInvalid": "Some values have errors. Fix them in “Values” to save.",
+      "calculatedInvalid": "{count, plural, one {{names} cannot be calculated. Fix it or remove it to save.} other {{names} cannot be calculated. Fix them or remove them to save.}}",
       "missingParameters": "Missing value for: {names}.",
       "invalidParameters": "The value can't be read for: {names}.",
       "runUnavailable": "Queries can't be run in this installation yet. The text and the versions are saved all the same.",
       "rowsKept": "The table now has {rows, plural, one {one row} other {{written} rows}}.",
       "onlyThoseKept": "The table now has only those rows.",
-      "cannotKeep": "This condition cannot be added to the query on its own. Write it in SQL."
+      "cannotKeep": "This condition cannot be added to the query on its own. Write it in SQL.",
+      "columnsRemoved": "{count, plural, one {{names} was removed.} other {{names} were removed.}}"
     },
     "errors": {
       "network": "Couldn't reach the server. Check your connection and try again.",
@@ -1594,7 +1597,165 @@
         "time": "time",
         "json": "json",
         "binary": "binary"
-      }
+      },
+      "add": "Add a column",
+      "notYet": "not calculated yet",
+      "unmade": "Cannot be calculated"
+    },
+    "calculated": {
+      "making": "The column you are making",
+      "name": "Column name",
+      "new": "New column",
+      "auto": "automatic",
+      "cancel": "Cancel",
+      "add": "Add",
+      "remove": "Remove",
+      "discard": "Discard",
+      "removeWith": "{count, plural, one {{names} uses it, and cannot be calculated without it.} other {{names} use it, and cannot be calculated without it.}}",
+      "removeAll": "Remove all {count}",
+      "with": "Make it with",
+      "how": "How it is made",
+      "operation": "Operation",
+      "part": "What is taken from the date",
+      "kinds": {
+        "math": "A calculation",
+        "bands": "Bands",
+        "texts": "Joined texts",
+        "date": "Day, month or year",
+        "fill": "Filled blanks",
+        "formula": "A written formula"
+      },
+      "operators": {
+        "subtract": "minus",
+        "add": "plus",
+        "multiply": "times",
+        "divide": "divided by",
+        "share": "as % of"
+      },
+      "parts": {
+        "weekday": "Day of the week",
+        "day": "Day of the month",
+        "month": "Month",
+        "quarter": "Quarter",
+        "year": "Year",
+        "hour": "Hour"
+      },
+      "slots": {
+        "left": "The one you start from",
+        "right": "The other one",
+        "of": "The column",
+        "first": "The first one",
+        "second": "The second one"
+      },
+      "touch": "touch a column",
+      "noneFits": "No column of this table fits here.",
+      "orNumber": "or a number",
+      "number": "A number",
+      "putNumber": "Use it",
+      "and": "and",
+      "between": "What goes between them",
+      "of": "of",
+      "ifEmpty": "and if it is empty,",
+      "filling": "What goes where it is empty",
+      "under": "under",
+      "rest": "the rest →",
+      "limit": "Limit {at}",
+      "bandName": "Name of band {at}",
+      "restName": "Name of the rest",
+      "addBand": "Add a band",
+      "removeBand": "Remove the band {name}",
+      "band": "Band {at}",
+      "bands": {
+        "low": "Low",
+        "middle": "Medium",
+        "high": "High"
+      },
+      "byHand": "Keep writing the formula",
+      "formula": "Formula",
+      "placeholder": "touch columns or type: {example}",
+      "names": {
+        "subtract": "{a} minus {b}",
+        "add": "{a} plus {b}",
+        "multiply": "{a} times {b}",
+        "divide": "{a} divided by {b}",
+        "share": "{a} as % of {b}",
+        "texts": "{a} and {b}",
+        "bands": "{a} in bands",
+        "fill": "{a} without blanks"
+      },
+      "asks": {
+        "start": "It is calculated in each row, with the data of that same row.",
+        "left": "Touch in the table the column you start from",
+        "right": "Now touch the other one, or type a number",
+        "bands": "Touch in the table the column you want to split",
+        "limits": "Type where the first band ends",
+        "first": "Touch the first column in the table",
+        "second": "Now the second one",
+        "date": "Touch the date in the table",
+        "fill": "Touch in the table the column with blanks",
+        "fillWith": "Type what goes where it is empty",
+        "fillDay": "Choose the date that goes where it is empty",
+        "formula": "Touch a column to put it in the formula, or type"
+      },
+      "looking": "Calculating…",
+      "noRows": "There are no rows to try it on.",
+      "full": "Calculated in {rows, plural, one {the only row} other {all <b>{total}</b> rows}}, none empty",
+      "fullFirst": "Calculated in the first <b>{total}</b> rows, none empty",
+      "emptyIn": "Empty in <b>{written}</b> of {total} rows",
+      "emptyInFirst": "Empty in <b>{written}</b> of the first {total} rows",
+      "because": ", because {reason}",
+      "mostlyBecause": ", mostly because {reason}",
+      "why": {
+        "column": "{name} is empty",
+        "zero": "it is divided by zero",
+        "zeroOf": "{name} is zero",
+        "unmatched": "no condition is met"
+      },
+      "seeEmpty": "See those rows",
+      "onlyEmpty": "Looking at <b>{written}</b> of {total} rows",
+      "seeAll": "See all",
+      "below": "Below zero in <b>{written}</b>",
+      "closed": {
+        "masked": "It uses a column you cannot see, so its result is not shown either.",
+        "unmade": "It needs a column the table no longer brings. Change it or remove it."
+      },
+      "weekday": "1 is Monday and 7 is Sunday",
+      "ratio": "A result per row like this one does not add up. For the total, make it a measure.",
+      "measure": {
+        "title": "A measure for the total",
+        "create": "Create the measure",
+        "named": "Measure: {name}",
+        "why": "Add first and divide after: that way the total is right.",
+        "noModel": "Measures live in a model. Add this table to one and create it there.",
+        "in": "Create it in {model}"
+      },
+      "changeFor": "Change to “{name}”",
+      "types": {
+        "number": "a number",
+        "text": "a text",
+        "boolean": "a yes or no",
+        "date": "a date",
+        "datetime": "a date with time",
+        "time": "a time",
+        "other": "something else"
+      },
+      "problems": {
+        "unfinished": "The end of the formula is missing",
+        "syntax": "The formula is not understood",
+        "tooLarge": "The formula is too long",
+        "unknownFunction": "There is no function {name}",
+        "wrongArguments": "{name} has too few or too many values: it takes at least {count}",
+        "wrongType": "This should be {expected}, and it is {actual}",
+        "notConstant": "A fixed value goes there, not a column",
+        "notAllowed": "That value is not one of the possible ones",
+        "unknownName": "There is no column “{name}”",
+        "ambiguous": "Two columns are called “{name}”",
+        "summary": "This is calculated row by row. What joins many rows goes in a measure",
+        "mixedUnits": "It joins things that are not in the same unit",
+        "mixedTwo": "{one} cannot be joined with {other}",
+        "cycle": "This column would end up using itself"
+      },
+      "see": "Go to {name}"
     },
     "dateUnit": {
       "check": "Check all dates once to suggest what each row covers",
@@ -1669,6 +1830,7 @@
         "added": "added by name",
         "byPosition": "recognized by its place in the result",
         "repeated": "{count, plural, other {appears # times: it holds for all}}",
+        "inherited": "like {columns}, which it is calculated with",
         "unsaved": "not saved"
       },
       "add": {

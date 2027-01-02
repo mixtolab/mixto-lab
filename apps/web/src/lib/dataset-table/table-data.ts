@@ -28,6 +28,7 @@ export function withOpenTable(
     parameters: known?.parameters ?? [],
     columns: open.columns.map((column) => ({
       ...column,
+      ...(column.formula === undefined ? {} : { calculated: true }),
       ...(kept.has(column.name) ? { hidden: true } : {}),
     })),
   };
@@ -49,7 +50,34 @@ export function shownColumns(
   drafted: readonly DatasetColumn[],
 ): readonly DatasetColumn[] {
   if (result === null) return drafted;
-  return measuredColumns(result, drafted)?.columns ?? drafted;
+  const columns = measuredColumns(result, drafted)?.columns ?? drafted;
+  // A calculated one that could not be worked out does not come with the rows: each one goes by its place.
+  const came = new Set(result.flatMap((one) => (one.calculated === true ? [one.name] : [])));
+  return columns.filter(({ name, formula }) => formula === undefined || came.has(name));
+}
+
+/** The columns of the draft with one more at the end, where the calculated ones go. */
+export function withAddedColumn(
+  drafted: readonly DatasetColumn[],
+  shown: readonly DatasetColumn[],
+  added: DatasetColumn,
+): DatasetColumn[] {
+  const known = new Set(drafted.map(({ name }) => name));
+  // The draft may not know yet the columns its query brings.
+  const from = shown.every(({ name }) => known.has(name)) ? drafted : shown;
+  return [...from, added];
+}
+
+/** The columns of the draft with those that were taken out back in their places. */
+export function withColumnsBack(
+  drafted: readonly DatasetColumn[],
+  removed: readonly (readonly [number, DatasetColumn])[],
+): DatasetColumn[] {
+  const out = [...drafted];
+  for (const [at, column] of removed) {
+    if (!out.some(({ name }) => name === column.name)) out.splice(at, 0, column);
+  }
+  return out;
 }
 
 /** The columns of the draft after changing one of those that are seen. */

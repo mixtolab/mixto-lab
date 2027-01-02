@@ -19,6 +19,17 @@ describe("the address of a part of a model", () => {
     expect(modelPath("m1")).toBe("/models/m1");
   });
 
+  it("brings a measure that was already thought out in a table", () => {
+    const measure = { name: "Rain & a half", formula: "SUM([rain] + [snow]) / 2", percent: true };
+    for (const one of [measure, { ...measure, percent: false }]) {
+      const place = { kind: "new-measure" as const, measure: one };
+      expect(read(modelPath("m1", place))).toEqual(place);
+    }
+    // Without its formula there is nothing to start with.
+    expect(modelPlaceOf({ open: "new-measure", name: "x" })).toEqual({ kind: "new-measure" });
+    expect(modelPlaceOf({ open: "history", formula: "1" })).toEqual({ kind: "history" });
+  });
+
   it("still leads somewhere from the tabs there were, and to the map with anything else", () => {
     expect(modelPlaceOf({ tab: "measures" })).toEqual({ kind: "new-measure" });
     expect(modelPlaceOf({ tab: "versions" })).toEqual({ kind: "history" });

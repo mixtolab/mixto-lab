@@ -21,6 +21,8 @@ import {
   columnsToConfirm,
   confirmationOf,
   fitsClassLimit,
+  inheritedClass,
+  isMoreClosed,
   type KnownColumn,
 } from "@/lib/data-access-form";
 import { datasetPageHref, type ErrorKey, errorKey } from "@/lib/dataset-client";
@@ -281,6 +283,14 @@ export function AccessForm({
   const ask = confirmationOf(sheet, rows);
   const fits = fitsClassLimit(rows);
   const names = (list: readonly string[]) => format.list(list);
+  const chosenOf = new Map(rows.map((row) => [row.name, row.chosen]));
+  const labels = new Map(rows.map((row) => [row.name, row.label ?? row.name]));
+  const labelOf = (name: string) => labels.get(name) ?? name;
+  const formulaOf = (name: string) => draftColumns.find((one) => one.name === name)?.formula;
+  const list = rows.map((row) => ({
+    row,
+    inherited: inheritedClass(row.name, draftColumns, (name) => chosenOf.get(name) ?? "normal"),
+  }));
 
   const touch = () => {
     setConfirming(false);
@@ -440,7 +450,7 @@ export function AccessForm({
           <p className="text-body text-muted-foreground">{t("noColumns")}</p>
         ) : (
           <ul aria-label={t("columnsLabel")} className="-mx-2 flex flex-col">
-            {rows.map((row) => (
+            {list.map(({ row, inherited }) => (
               <li
                 key={row.name}
                 className={`flex items-center gap-3 rounded-theme px-2 py-1 ${row.name === chosen ? "bg-primary/10" : ""}`}
@@ -448,7 +458,11 @@ export function AccessForm({
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex min-w-0 items-center gap-2" title={row.name}>
                     {row.type === null ? null : (
-                      <DataGlyph type={row.type} className="text-muted-foreground" />
+                      <DataGlyph
+                        type={row.type}
+                        calculated={formulaOf(row.name) !== undefined}
+                        className="text-muted-foreground"
+                      />
                     )}
                     <span className="min-w-0 truncate">{row.label ?? row.name}</span>
                   </span>
@@ -470,6 +484,14 @@ export function AccessForm({
                         {t("flags.repeated", { count: row.times })}
                       </StatusChip>
                     ) : null}
+                    {inherited.from.length === 0 ? null : (
+                      <StatusChip tone="neutral">
+                        {t("flags.inherited", {
+                          count: inherited.from.length,
+                          columns: names(inherited.from.map(labelOf)),
+                        })}
+                      </StatusChip>
+                    )}
                     {row.chosen !== row.stored ? (
                       <StatusChip tone="neutral">{t("flags.unsaved")}</StatusChip>
                     ) : null}
@@ -478,7 +500,7 @@ export function AccessForm({
                 <div className="w-44 shrink-0">
                   <select
                     aria-label={t("classFor", { column: row.name })}
-                    value={row.chosen}
+                    value={isMoreClosed(inherited.class, row.chosen) ? inherited.class : row.chosen}
                     disabled={saving}
                     onChange={(event) => {
                       const chosen = COLUMN_CLASSES.find((kind) => kind === event.target.value);
@@ -487,7 +509,11 @@ export function AccessForm({
                     className={inputClass}
                   >
                     {COLUMN_CLASSES.map((kind) => (
-                      <option key={kind} value={kind}>
+                      <option
+                        key={kind}
+                        value={kind}
+                        disabled={isMoreClosed(inherited.class, kind)}
+                      >
                         {t(`classes.${kind}`)}
                       </option>
                     ))}

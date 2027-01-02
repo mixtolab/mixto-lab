@@ -397,7 +397,7 @@ function Rows({
   const t = useTranslations("bring");
   const own = useTranslations("bring.errors");
   const errors = useTranslations("datasets.errors");
-  const { seen, join, looks } = bring;
+  const { seen, read, join, looks } = bring;
   const { value, failure } = seen;
   if (failure !== null) {
     if (failure.confirm !== undefined) {
@@ -430,7 +430,7 @@ function Rows({
     );
   }
   if (value === null) return <ReadingRows label={t("readingRows")} />;
-  if (value.rows === null) {
+  if (read === null) {
     return (
       <div className="flex h-full flex-col items-start gap-4 overflow-y-auto p-4 text-body">
         <div className="flex flex-wrap items-center gap-3">
@@ -453,10 +453,9 @@ function Rows({
   return (
     <div className={`h-full ${looks.seeking ? "opacity-50" : ""}`}>
       <ResultsGrid
-        columns={looks.base?.columns ?? value.columns}
+        table={looks.base ?? read}
         shown={shown}
-        rows={looks.base?.rows ?? value.rows}
-        sample={value.rows}
+        sample={read}
         environment={environment}
         selected={join?.own.name ?? null}
         looks={looks}

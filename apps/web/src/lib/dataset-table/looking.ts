@@ -7,6 +7,7 @@ import type { DatasetColumnType } from "@mixto/core";
 import { isLess, type PieceUnit, placeOf } from "./column-pieces";
 import type { ColumnSketch } from "./column-sketch";
 import { LOOKED_TEXT_MAX, type RowLookDto } from "./looks-api";
+import { cellsOf, type TableRows } from "./table-rows";
 
 /** What was chosen of one column, by its place: its name may repeat. */
 export interface Look {
@@ -15,7 +16,6 @@ export interface Look {
   readonly of: RowLookDto;
 }
 
-type Rows = readonly (readonly unknown[])[];
 type Stretch = Extract<RowLookDto, { kind: "stretch" }>;
 
 const isOrdered = (type: DatasetColumnType): type is Stretch["type"] =>
@@ -93,16 +93,37 @@ export function barsOf({ of }: Look, sketch: ColumnSketch): readonly number[] {
   return starts.flatMap((start, bar) => (inside(start) ? [bar] : []));
 }
 
+/**
+ * What each date with time brings in the rows that are seen: an instant or the time of a clock. Looking for some of
+ * them in the whole table is asked with it, because its columns alone do not say it. One without a value is left out.
+ */
+export function datetimesSeen(
+  table: Pick<TableRows, "columns" | "rows" | "own">,
+): Record<string, "instant" | "wall"> {
+  return Object.fromEntries(
+    table.columns.flatMap(({ name, type }, at) => {
+      if (type !== "datetime") return [];
+      const cells = cellsOf(table, at);
+      const first = table.rows.findIndex((_, row) => typeof cells(row) === "string");
+      if (first < 0) return [];
+      return [[name, String(cells(first)).endsWith("Z") ? "instant" : "wall"] as const];
+    }),
+  );
+}
+
 /** The place of each row that meets everything that was chosen. */
-export function rowsLooked(rows: Rows, looks: readonly Look[]): Uint32Array {
-  const tests = looks.map(({ at, of }) => ({ at, inside: meets(of) }));
-  const found = new Uint32Array(rows.length);
+export function rowsLooked(
+  table: Pick<TableRows, "columns" | "rows" | "own">,
+  looks: readonly Look[],
+): Uint32Array {
+  const tests = looks.map(({ at, of }) => ({ cells: cellsOf(table, at), inside: meets(of) }));
+  const found = new Uint32Array(table.rows.length);
   let count = 0;
-  rows.forEach((row, index) => {
-    if (!tests.every(({ at, inside }) => inside(row[at]))) return;
-    found[count] = index;
+  for (let row = 0; row < table.rows.length; row += 1) {
+    if (!tests.every(({ cells, inside }) => inside(cells(row)))) continue;
+    found[count] = row;
     count += 1;
-  });
+  }
   return found.subarray(0, count);
 }
 

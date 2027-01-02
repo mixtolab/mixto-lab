@@ -12,6 +12,7 @@ import {
   piecesOf,
   placeOf,
 } from "./column-pieces";
+import type { Cells } from "./table-rows";
 
 export type ColumnSketch =
   /** Something with an order: how many rows fall in each piece from the lowest to the highest. */
@@ -58,17 +59,18 @@ const ORDERED: ReadonlySet<DatasetColumnType> = new Set([
   "time",
 ]);
 
-type Rows = readonly (readonly unknown[])[];
-
+/** `rows`: how many there are; `cells`: what the column brings in each one. */
 export function sketchColumn(
-  rows: Rows,
-  index: number,
+  rows: number,
+  cells: Cells,
   type: DatasetColumnType,
   rules: PieceRules = {},
 ): SketchedColumn {
-  if (ORDERED.has(type)) return rangeOf(rows, index, type, rules);
-  if (type === "text" || type === "boolean") return valuesOf(rows, index);
-  return nothing(rows, rows.filter((row) => isEmpty(row[index])).length);
+  if (ORDERED.has(type)) return rangeOf(rows, cells, type, rules);
+  if (type === "text" || type === "boolean") return valuesOf(rows, cells);
+  let empty = 0;
+  for (let at = 0; at < rows; at += 1) if (isEmpty(cells(at))) empty += 1;
+  return nothing(rows, empty);
 }
 
 export const sketchOf = (...of: Parameters<typeof sketchColumn>): ColumnSketch =>
@@ -80,46 +82,47 @@ const isEmpty = (value: unknown): boolean => value === null || value === undefin
 export const barsIn = (sketch: ColumnSketch): number =>
   sketch.kind === "range" ? sketch.bars.length : sketch.kind === "values" ? sketch.top.length : 0;
 
-export const nothing = (rows: Rows, empty: number): SketchedColumn => ({
+export const nothing = (rows: number, empty: number): SketchedColumn => ({
   sketch: { kind: "none", empty },
-  places: new Uint8Array(rows.length).fill(NO_BAR),
+  places: new Uint8Array(rows).fill(NO_BAR),
 });
 
 function rangeOf(
-  rows: Rows,
-  index: number,
+  rows: number,
+  cells: Cells,
   type: DatasetColumnType,
   rules: PieceRules,
 ): SketchedColumn {
-  const order = new Float64Array(rows.length);
+  const order = new Float64Array(rows);
   let low = Number.POSITIVE_INFINITY;
   let high = Number.NEGATIVE_INFINITY;
   let min: unknown = null;
   let max: unknown = null;
   let empty = 0;
-  rows.forEach((row, at) => {
-    const place = placeOf(row[index], type);
+  for (let at = 0; at < rows; at += 1) {
+    const value = cells(at);
+    const place = placeOf(value, type);
     order[at] = place ?? Number.NaN;
     if (place === null) {
       empty += 1;
-      return;
+      continue;
     }
-    if (place < low || (place === low && isLess(row[index], min))) {
+    if (place < low || (place === low && isLess(value, min))) {
       low = place;
-      min = row[index];
+      min = value;
     }
-    if (place > high || (place === high && isLess(max, row[index]))) {
+    if (place > high || (place === high && isLess(max, value))) {
       high = place;
-      max = row[index];
+      max = value;
     }
-  });
+  }
   const cut = min === null ? null : piecesOf(type, [low, min], high, rules);
   if (cut === null) return nothing(rows, empty);
   const bars = new Array<number>(cut.edges.length).fill(0);
-  const places = new Uint8Array(rows.length).fill(NO_BAR);
+  const places = new Uint8Array(rows).fill(NO_BAR);
   order.forEach((place, at) => {
     if (Number.isNaN(place)) return;
-    const bar = cut.of(place, rows[at]?.[index]);
+    const bar = cut.of(place, cells(at));
     places[at] = bar;
     bars[bar] = (bars[bar] ?? 0) + 1;
   });
@@ -127,11 +130,11 @@ function rangeOf(
   return { sketch: { kind: "range", min, max, bars, unit, edges, end, empty }, places };
 }
 
-function valuesOf(rows: Rows, index: number): SketchedColumn {
+function valuesOf(rows: number, cells: Cells): SketchedColumn {
   const counts = new Map<string, number>();
   let empty = 0;
-  for (const row of rows) {
-    const value = row[index];
+  for (let at = 0; at < rows; at += 1) {
+    const value = cells(at);
     if (isEmpty(value)) {
       empty += 1;
       continue;
@@ -145,13 +148,13 @@ function valuesOf(rows: Rows, index: number): SketchedColumn {
     .slice(0, SKETCH_VALUES)
     .map(([value, count]) => ({ value, count }));
   const bars = new Map(top.map(({ value }, at) => [value, at]));
-  const places = new Uint8Array(rows.length).fill(NO_BAR);
-  rows.forEach((row, at) => {
-    const value = row[index];
+  const places = new Uint8Array(rows).fill(NO_BAR);
+  for (let at = 0; at < rows; at += 1) {
+    const value = cells(at);
     if (!isEmpty(value)) places[at] = bars.get(String(value)) ?? NO_BAR;
-  });
+  }
   return {
-    sketch: { kind: "values", top, distinct: counts.size, filled: rows.length - empty, empty },
+    sketch: { kind: "values", top, distinct: counts.size, filled: rows - empty, empty },
     places,
   };
 }

@@ -6,29 +6,21 @@
  * takes the place of the ones that were read for as long as the same is asked of it.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RunColumnDto } from "@/lib/dataset-api";
 import type { ApiFailure, ApiResult } from "@/lib/dataset-client";
 import { type Look, rowsLooked, sameLook, withLook } from "@/lib/dataset-table/looking";
 import type { RowLookDto } from "@/lib/dataset-table/looks-api";
+import type { TableRows } from "@/lib/dataset-table/table-rows";
 
-export interface TableRows {
-  readonly columns: readonly RunColumnDto[];
-  readonly rows: readonly (readonly unknown[])[];
-  /** There are more than these. */
-  readonly truncated: boolean;
-  /** How many there are in all, when some were looked for and it could be counted. */
-  readonly matching?: number | null | undefined;
-}
-
+/** `null`: they could not be asked for, and whoever asks already said why. */
 export type SeekRows = (
   looks: readonly RowLookDto[],
   confirmRead: { readonly bytesRead: number | null } | undefined,
   signal: AbortSignal,
-) => Promise<ApiResult<TableRows>>;
+) => Promise<ApiResult<TableRows> | null>;
 
 interface Said {
-  /** The rows it was said over: with others, nothing was said. */
-  readonly of: TableRows["rows"];
+  /** What it was said over: with other rows, or other formulas over them, nothing was said. */
+  readonly of: TableRows;
   readonly chosen: readonly Look[];
   /** What the whole table answered, and to what. */
   readonly found: { readonly to: readonly Look[]; readonly base: TableRows } | null;
@@ -46,7 +38,7 @@ export function useLooks(read: TableRows | null, seek: SeekRows | null) {
   const leaving = useRef<AbortController | null>(null);
   useEffect(() => () => leaving.current?.abort(), []);
 
-  const now = said !== null && said.of === read?.rows ? said : null;
+  const now = said !== null && said.of === read ? said : null;
   const chosen = now?.chosen ?? NOTHING;
   // What was found still answers if everything it was asked is still asked.
   const found =
@@ -56,7 +48,7 @@ export function useLooks(read: TableRows | null, seek: SeekRows | null) {
   const base = found?.base ?? read;
   const looked = useMemo(() => {
     const left = chosen.filter((one) => !found?.to.some((other) => sameLook(one, other)));
-    return base === null || left.length === 0 ? null : rowsLooked(base.rows, left);
+    return base === null || left.length === 0 ? null : rowsLooked(base, left);
   }, [base, chosen, found]);
 
   const stop = () => {
@@ -67,7 +59,7 @@ export function useLooks(read: TableRows | null, seek: SeekRows | null) {
   const say = (next: readonly Look[]) => {
     if (read === null) return;
     stop();
-    setSaid({ of: read.rows, chosen: next, found, failure: null });
+    setSaid({ of: read, chosen: next, found, failure: null });
   };
   const names = read?.columns.map((column) => column.name) ?? [];
   // The source knows its columns by their name: two with the same one cannot be told apart.
@@ -103,8 +95,9 @@ export function useLooks(read: TableRows | null, seek: SeekRows | null) {
         if (controller.signal.aborted) return;
         leaving.current = null;
         setAsking(null);
+        if (answer === null) return;
         setSaid({
-          of: read.rows,
+          of: read,
           chosen,
           found: answer.ok ? { to: chosen, base: answer.value } : found,
           failure: answer.ok ? null : answer,

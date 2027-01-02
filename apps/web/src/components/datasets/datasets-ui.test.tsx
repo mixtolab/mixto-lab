@@ -43,16 +43,15 @@ const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 /** The rows of a table with what the dataset says of each column, or without saying anything. */
 function Grid(props: {
-  columns: ComponentProps<typeof ResultsGrid>["columns"];
-  rows: ComponentProps<typeof ResultsGrid>["rows"];
+  columns: ComponentProps<typeof ResultsGrid>["table"]["columns"];
+  rows: ComponentProps<typeof ResultsGrid>["table"]["rows"];
   own?: readonly DatasetColumn[];
   selected?: string;
 }) {
   return (
     <ResultsGrid
-      columns={props.columns}
+      table={{ columns: props.columns, rows: props.rows }}
       shown={shownColumns(props.columns, props.own ?? [])}
-      rows={props.rows}
       environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
       selected={props.selected ?? null}
       onSelect={() => undefined}

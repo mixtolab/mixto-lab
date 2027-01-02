@@ -229,3 +229,21 @@ describe("what starts open", () => {
     expect([...openAtStart(many, used, source)]).toEqual(["measures", "t:books"]);
   });
 });
+
+describe("a column that is calculated", () => {
+  const books = {
+    ...BOOKS,
+    columns: BOOKS.columns.map((one) =>
+      one.name === "title" ? { ...one, calculated: true } : one,
+    ),
+  };
+  const marked = (groups: readonly DataGroup[]) =>
+    groups.flatMap(({ rows }) => rows.flatMap((one) => (one.calculated === true ? [one.key] : [])));
+
+  it("is told apart from those its query brings, in its table and in a model", () => {
+    expect(marked([datasetGroup(books)])).toEqual(["d:books:title"]);
+    expect(marked([datasetGroup(BOOKS)])).toEqual([]);
+    const own = new Map(DATASETS).set("books", books);
+    expect(marked(modelGroups(MODEL, own))).toEqual(["t:books:title:title"]);
+  });
+});

@@ -51,9 +51,8 @@ function render(count: number): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
       <ResultsGrid
-        columns={columns}
+        table={{ columns, rows: rows.slice(0, count) }}
         shown={shownColumns(columns, [])}
-        rows={rows.slice(0, count)}
         environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
       />
     </NextIntlClientProvider>,

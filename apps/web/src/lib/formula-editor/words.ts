@@ -125,6 +125,41 @@ function scopeOf<Thing>(
   };
 }
 
+/** What the formula of a column of a table can name: the other columns of the same table. */
+export type TableWords = Pick<FormulaWords, "write" | "read" | "names"> & {
+  readonly column: (name: string) => FormulaName | null;
+};
+
+/** A formula over the columns of one table, where each one is written alone. */
+export function tableWords(columns: readonly Named[]): TableWords {
+  const scope = scopeOf(
+    columns.map((named) => ({ thing: named.name, named, always: true as const })),
+  );
+  const change = (name: (written: string) => string | null | undefined) => (node: FormulaNode) =>
+    renamed(node, (one) =>
+      one.kind === "column" ? { ...one, name: name(one.name) ?? one.name } : one,
+    );
+  const shown = change(scope.textOf);
+  const stored = change(scope.find);
+  const nameOf = (own: Named): FormulaName => ({
+    insert: bracketed(scope.textOf(own.name) ?? own.name),
+    label: labelOf(own),
+    kind: "column",
+  });
+  return {
+    write: (formula) => printFormula(shown(formula)),
+    read: (text) => {
+      const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+      return parsed.ok ? { ...parsed, formula: stored(parsed.formula) } : parsed;
+    },
+    column: (name) => {
+      const own = columns.find((one) => one.name === name);
+      return own === undefined ? null : nameOf(own);
+    },
+    names: columns.map(nameOf),
+  };
+}
+
 type Leaf =
   | { readonly kind: "measure"; readonly name: string }
   | { readonly kind: "column"; readonly table: string; readonly name: string };
