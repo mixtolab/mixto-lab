@@ -42,10 +42,10 @@ test("the text of a figure and what the findings say are written on the page", a
     widget("facts", "findings", "Places", 6, {
       shape: {
         groupBy: ["region", "dia"],
-        measures: [sum("venta"), sum("costo")],
+        measures: [sum("costo"), sum("margen")],
         sort: [{ field: "dia", direction: "asc" }],
       },
-      slots: { member: ["region"], axis: ["dia"], value: ["venta"], goal: ["costo"] },
+      slots: { member: ["region"], axis: ["dia"], value: ["costo"], goal: ["margen"] },
     }),
   ]);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
@@ -78,7 +78,7 @@ test("the text of a figure and what the findings say are written on the page", a
   const facts = chart("Places");
   await expect(facts.getByRole("listitem").first()).toBeVisible();
   panel = await configure("Places", "Lo que pasó");
-  await panel.getByRole("button", { name: "Ícono y color de un nombre", exact: true }).click();
+  await panel.getByRole("button", { name: "Íconos", exact: true }).click();
   await panel.getByRole("button", { name: "Agregar un nombre", exact: true }).click();
   await panel.getByRole("textbox", { name: "Nombre, como viene" }).fill("Centro");
   await panel.getByRole("combobox", { name: "Ícono", exact: true }).selectOption({ label: "Sol" });
@@ -98,17 +98,13 @@ test("the text of a figure and what the findings say are written on the page", a
     chart("Places").getByRole("listitem").filter({ hasText: "Centro" }).locator("svg"),
   ).toHaveCount(1);
 
-  // One sentence about all draws no list, and offers what only it uses.
+  // One sentence about all draws no list, and no longer offers what only the list uses.
   panel = await configure("Places", "Lo que pasó");
-  await panel.getByRole("button", { name: "Qué se dice", exact: true }).click();
-  await expect(panel.getByRole("combobox", { name: "Abreviar", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Íconos", exact: true })).toHaveCount(1);
+  await panel.getByRole("button", { name: "Qué se mira", exact: true }).click();
   await panel
-    .getByRole("combobox", { name: "Cómo se dice", exact: true })
-    .selectOption({ label: "Una frase sobre todos" });
-  await expect(panel.getByRole("combobox", { name: "Abreviar", exact: true })).toHaveCount(1);
-  await expect(panel.getByRole("combobox", { name: "Líneas, como máximo" })).toHaveCount(0);
+    .getByRole("combobox", { name: "Cómo se muestra", exact: true })
+    .selectOption({ label: "Una frase" });
   await expect(chart("Places").getByRole("listitem")).toHaveCount(0);
-  await expect(
-    panel.getByRole("button", { name: "Ícono y color de un nombre", exact: true }),
-  ).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Íconos", exact: true })).toHaveCount(0);
 });

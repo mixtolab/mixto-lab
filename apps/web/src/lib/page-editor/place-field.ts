@@ -48,7 +48,7 @@ import type {
   EditorSlot,
   EditorWidgetType,
 } from "./model";
-import { fitsModelSlot } from "./model-slots";
+import { fitsModelSlot, startsWith } from "./model-slots";
 import {
   hasMeasure,
   type ModelChoice,
@@ -411,10 +411,10 @@ function choiceWith(type: EditorWidgetType, datum: Datum, typeName: string): Wid
         if (beside === null) continue;
         const names = inOrder(own, beside.field.name, other);
         choice = { ...choice, model: beside.model, picks: { ...choice.picks, [slot.name]: names } };
-      } else if (own.length < slot.min) {
+      } else if (own.length < startsWith(slot)) {
         const next = withNext(slot, choice);
-        if (next === null) return null;
-        choice = next;
+        if (next === null && slot.min > 0) return null;
+        choice = next ?? choice;
       }
     }
     return hasMeasure(choice) ? { ...base, dataset: null, model: choice } : null;
@@ -430,10 +430,10 @@ function choiceWith(type: EditorWidgetType, datum: Datum, typeName: string): Wid
       const other = roleOf(datum) === "measure" ? "dimension" : "measure";
       const beside = nextPick({ ...slot, roles: [other] }, dataset, used);
       if (beside) fields[slot.name] = inOrder(own, beside, other);
-    } else if (own.length < slot.min) {
+    } else if (own.length < startsWith(slot)) {
       const next = nextPick(slot, dataset, used);
-      if (next === null) return null;
-      fields[slot.name] = [...own, next];
+      if (next !== null) fields[slot.name] = [...own, next];
+      else if (slot.min > 0) return null;
     }
   }
   return { ...base, dataset, fields };
@@ -682,9 +682,12 @@ function askingModel(
   );
   let chosen: ModelChoice = { ...choice, picks };
   for (const slot of slotsOf(type)) {
-    while ((chosen.picks[slot.name]?.length ?? 0) < slot.min) {
+    for (;;) {
+      const count = chosen.picks[slot.name]?.length ?? 0;
+      if (count >= startsWith(slot)) break;
       const next = withNext(slot, chosen);
-      if (next === null) return null;
+      if (next === null && count < slot.min) return null;
+      if (next === null) break;
       chosen = next;
     }
   }
@@ -741,14 +744,15 @@ function askingDataset(
   for (const slot of slotsOf(type)) {
     for (;;) {
       const fields = fieldsOf(widgetIn(next, id), slot.name);
-      if (fields.length >= slot.min) break;
+      if (fields.length >= startsWith(slot)) break;
       const used = slotsOf(type).flatMap(({ name }) =>
         fieldsOf(widgetIn(next, id), name).flatMap((field) =>
           field.kind === "column" ? [{ column: field.column, agg: field.agg }] : [],
         ),
       );
       const pick = nextPick(slot, dataset, used);
-      if (pick === null) return null;
+      if (pick === null && fields.length < slot.min) return null;
+      if (pick === null) break;
       next = setField(next, id, type, slot.name, fields.length, pick);
     }
   }

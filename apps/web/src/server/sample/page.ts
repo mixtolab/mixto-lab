@@ -85,6 +85,10 @@ const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h }
 
 /** From which share of its goal something is close to it. */
 const CLOSE = 0.95;
+/** What is told of a store in its last week: how it is doing with its goal. */
+const GOAL_NEWS = (
+  ["lowest", "never", "missed", "reached", "highest", "always", "missing", "reaching"] as const
+).map((says) => ({ says, name: "" }));
 /** The products the list names; the others go together in its last line. */
 const NAMED_PRODUCTS = 6;
 
@@ -213,11 +217,11 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
       widget(
         "answer",
         "findings",
-        1,
+        2,
         null,
         [box(0, 0, 12, 1), box(0, 0, 12, 1), box(0, 0, 12, 1)],
         {
-          options: { look: "sentence", abbreviate: "auto" },
+          options: { look: "sentence", about: "goal", abbreviate: "auto" },
           data: data(against([columns.store], { member: [columns.store] })),
         },
       ),
@@ -430,11 +434,24 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
       widget(
         "last_week",
         "findings",
-        1,
+        2,
         titles.lastWeek,
         [box(0, 10, 12, 1), box(6, 5, 6, 1), box(7, 5, 5, 1)],
         {
-          options: { names: stores },
+          // How each store is doing with its goal, and nothing else: the figures are beside it.
+          options: {
+            look: "list",
+            often: "all",
+            news: GOAL_NEWS,
+            limit: 3,
+            showFigure: false,
+            showShare: true,
+            change: "none",
+            showQuiet: false,
+            showTotal: false,
+            showMarks: true,
+            names: stores,
+          },
           data: data(
             against([columns.store, columns.week], {
               member: [columns.store],

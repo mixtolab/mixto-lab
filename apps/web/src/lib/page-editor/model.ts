@@ -41,6 +41,8 @@ export interface EditorSlot {
   readonly alongside?: EditorAlongside;
   /** What goes in it is told apart by its name: it is proposed before a date. */
   readonly named?: true | undefined;
+  /** It may be missing, but a new widget starts with it. */
+  readonly proposed?: true | undefined;
 }
 
 export interface EditorAlongside {

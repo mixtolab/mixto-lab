@@ -23,6 +23,7 @@ import {
   type DatasetColumnType,
   type DocumentProblem,
   jsonPointer,
+  lookBackSchema,
   PAGE_BREAKPOINTS,
   PAGE_FIELD_ROLES,
   PAGE_GRID_COLUMNS,
@@ -123,6 +124,11 @@ export interface SlotDeclaration {
    * not go in the frozen copy: the document it admits is the same.
    */
   readonly named?: true | undefined;
+  /**
+   * It may be missing, but a new widget starts with it: without it there is little to draw (ADR 0411).
+   * It does not go in the frozen copy: the document it admits is the same.
+   */
+  readonly proposed?: true | undefined;
 }
 
 export interface Alongside {
@@ -476,6 +482,7 @@ const slotSchema = z.strictObject({
     })
     .optional(),
   named: z.literal(true).optional(),
+  proposed: z.literal(true).optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 
@@ -582,6 +589,7 @@ const versionSchema = z.strictObject({
       wholes: z
         .record(nameSchema, z.record(nameSchema, z.number().int().min(1).max(PAGE_SLOT_MAX_FIELDS)))
         .optional(),
+      before: lookBackSchema.shape.amount.optional(),
     })
     .nullable(),
   events: z.record(

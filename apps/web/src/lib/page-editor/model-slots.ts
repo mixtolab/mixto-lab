@@ -1,6 +1,10 @@
 /** Which measures and cuts of a model a slot accepts, and how often a date enters it (ADR 0246). */
 import type { EditorModelField, EditorModelLevel, EditorSlot } from "./model";
 
+/** How many fields a new widget starts with in a slot: those it cannot be without, or its first one. */
+export const startsWith = ({ min, proposed }: EditorSlot): number =>
+  proposed === true ? Math.max(min, 1) : min;
+
 /** The levels of a date that give a value of a type the slot accepts. */
 export function levelsFor(
   slot: Pick<EditorSlot, "types">,

@@ -10,6 +10,7 @@ import { fieldsOf, removeField, widgetIn } from "./edit-widget";
 import { connect, filterControls, filterTargets } from "./filters";
 import { addWidget } from "./insert-widget";
 import type { DocumentObject } from "./model";
+import { startsWith } from "./model-slots";
 import { initialModelChoice, nextModelField } from "./model-widget";
 import {
   changeType,
@@ -131,7 +132,7 @@ describe("any column of a model, with any type of chart", () => {
       const asked = Object.values(picks).flat();
       expect(asked.every((name) => names.has(name))).toBe(true);
       for (const slot of type.data?.slots ?? []) {
-        if (slot.min === 0 || slot.goalOf !== undefined) continue;
+        if (startsWith(slot) === 0 || slot.goalOf !== undefined) continue;
         expect(picks[slot.name]?.length ?? 0, `${type.type} ${slot.name}`).toBeGreaterThan(0);
       }
     }

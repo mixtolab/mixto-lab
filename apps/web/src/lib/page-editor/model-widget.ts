@@ -5,7 +5,7 @@
 import type { PageModelField } from "@mixto/core";
 import { isDate } from "./column-use";
 import type { EditorModel, EditorModelField, EditorSlot, EditorWidgetType } from "./model";
-import { fitsModelSlot, levelOf } from "./model-slots";
+import { fitsModelSlot, levelOf, startsWith } from "./model-slots";
 import {
   type Brought,
   bringing,
@@ -121,13 +121,13 @@ export function withField(
 }
 
 /**
- * What is proposed on choosing a model: one field in each required slot. A table starts with a
- * cutoff and a metric.
+ * What is proposed on choosing a model: one field in each slot it cannot be without or asks to
+ * start with. A table starts with a cutoff and a metric.
  */
 export function initialModelChoice(type: EditorWidgetType, model: EditorModel): ModelChoice {
   let choice: ModelChoice = { model, picks: {}, levels: {}, currency: "" };
   for (const slot of type.data?.slots ?? []) {
-    if (slot.min === 0) continue;
+    if (startsWith(slot) === 0) continue;
     const parts =
       type.category === "tables" && slot.max > 1
         ? (["dimension", "measure"] as const)
