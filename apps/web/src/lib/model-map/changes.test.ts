@@ -1,5 +1,6 @@
 import {
   type DataModel,
+  dataModelOrderOf,
   emptyDataModel,
   serializeDataModel,
   validateDataModel,
@@ -13,7 +14,6 @@ import {
   type ModelStart,
   measuresOfColumn,
   offers,
-  orderOfCuts,
   redone,
   startEditing,
   undone,
@@ -98,7 +98,7 @@ describe("by what a cut goes", () => {
     const sky = { name: "sky", label: null, type: "text" } as const;
     const twice = withCut(one.model, one.table, sky);
     const ordered = withOrder(twice, one.table, "sky", "year");
-    expect(orderOfCuts(ordered, one.table, "sky")).toBe("year");
+    expect(dataModelOrderOf(ordered, one.table, "sky")).toBe("year");
     expect(Object.values(ordered.dimensions).map((cut) => cut.orderBy)).toEqual(["year", "year"]);
     const usedIn = (model: DataModel) =>
       [...mapOf(model).lookups, ...mapOf(model).facts].flatMap((table) =>
@@ -107,7 +107,7 @@ describe("by what a cut goes", () => {
     expect(usedIn(twice)).not.toContain("year");
     expect(usedIn(ordered)).toContain("year");
     expect(withOrder(ordered, one.table, "sky", null)).toEqual(twice);
-    expect(orderOfCuts(twice, one.table, "sky")).toBeNull();
+    expect(dataModelOrderOf(twice, one.table, "sky")).toBeUndefined();
   });
 });
 

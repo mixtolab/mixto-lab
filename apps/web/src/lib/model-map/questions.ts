@@ -15,6 +15,7 @@ import {
   type DataModelMeasure,
   type DataModelRelation,
   dataModelDateKinds,
+  dataModelOrderOf,
   usesComparison,
 } from "@mixto/core/data-model";
 import { namesIn } from "@mixto/core/formula";
@@ -184,20 +185,29 @@ export const formulaByDate = (
 });
 
 /** How many bars are drawn: of names, the others go together; of dates, the last ones. */
-export const TEST_BARS = { names: 8, dates: 12 } as const;
+export const TEST_BARS = { names: 8, ordered: 12, dates: 12 } as const;
 
-/** A measure by a cut. Those of a date come from the last one back. */
+/**
+ * A measure by a cut. Those of a date come from the last one back, and those that go by another column,
+ * as it says (ADR 0462); the others, from the largest.
+ */
 export function measureBy(model: DataModel, measure: string, cut: AskedCut): Asked {
   const dated = cut.level !== undefined;
+  const ordered = model.dimensions[cut.dimension]?.orderBy !== undefined;
   return {
     document: model,
     question: {
       measures: [measure],
       by: [cut],
       sort: [
-        dated ? { field: cut.dimension, direction: "desc" } : { field: measure, direction: "desc" },
+        dated || ordered
+          ? { field: cut.dimension, direction: dated ? "desc" : "asc" }
+          : { field: measure, direction: "desc" },
       ],
-      limit: { count: dated ? TEST_BARS.dates : TEST_BARS.names, rest: !dated },
+      limit: {
+        count: TEST_BARS[dated ? "dates" : ordered ? "ordered" : "names"],
+        rest: !dated,
+      },
     },
   };
 }
@@ -338,13 +348,21 @@ export function columnAsked(
     };
   }
   const rows = "value_rows";
+  const orderBy = dataModelOrderOf(model, table, column.name);
   const dated = column.type === "date" || column.type === "datetime";
   const date: { date?: DataModelDateKind } = dated
     ? { date: dataModelDateKinds(model)(table, column.name) ?? "local" }
     : {};
   const document: DataModel = {
     ...base,
-    dimensions: { each_value: { table, column: column.name, ...date } },
+    dimensions: {
+      each_value: {
+        table,
+        column: column.name,
+        ...date,
+        ...(orderBy === undefined ? {} : { orderBy }),
+      },
+    },
     measures: { [rows]: countOf(model, table) },
   };
   return {

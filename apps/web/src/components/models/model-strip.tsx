@@ -5,7 +5,7 @@
  * anything.
  */
 import { DATASET_COLUMN_LABEL_MAX_LENGTH, type DatasetColumnType } from "@mixto/core";
-import type { DataModel, DataModelRelation } from "@mixto/core/data-model";
+import { type DataModel, type DataModelRelation, dataModelOrderOf } from "@mixto/core/data-model";
 import { Menu, type MenuEntry } from "@mixto/ui";
 import {
   BadgeCheck,
@@ -32,7 +32,6 @@ import type { Aggregation } from "@/lib/model-editor/measure-form";
 import {
   cutsOfColumn,
   measuresOfColumn,
-  orderOfCuts,
   usesOfCuts,
   withCut,
   withOrder,
@@ -320,7 +319,7 @@ export function ColumnStrip({
   const operationsOf: readonly Aggregation[] = numeric
     ? ["sum", "avg", "min", "max", "count_distinct"]
     : ["count_distinct", "count"];
-  const orderBy = orderOfCuts(model, table.name, column.name);
+  const orderBy = dataModelOrderOf(model, table.name, column.name);
   const orders = beside.filter(
     ({ name, type, hidden, missing }) =>
       name !== column.name && !hidden && !missing && type !== "json" && type !== "binary",
@@ -420,7 +419,7 @@ export function ColumnStrip({
                 trigger={
                   <button type="button" className={stripChip}>
                     <span className="max-w-52 truncate">
-                      {orderBy === null
+                      {orderBy === undefined
                         ? t("goesByItself")
                         : (beside.find(({ name }) => name === orderBy)?.label ?? orderBy)}
                     </span>

@@ -102,12 +102,6 @@ export const usesOfCuts = (model: DataModel, table: string, column: string) =>
 export const withoutCuts = (model: DataModel, table: string, column: string): DataModel =>
   cutsOfColumn(model, table, column).reduce(removeDimension, model);
 
-/** By which column of its table the values of this one go, or `null` if by themselves (ADR 0462). */
-export const orderOfCuts = (model: DataModel, table: string, column: string): string | null =>
-  cutsOfColumn(model, table, column)
-    .map((name) => model.dimensions[name]?.orderBy)
-    .find((one) => one !== undefined) ?? null;
-
 /** The values of a column go by another one, in every cut made of it; `null`, by themselves. */
 export function withOrder(
   model: DataModel,
