@@ -1,7 +1,7 @@
 /**
  * Which values are in each set a question looks at (ADR 0430). They are known before calculating
  * anything: the measure the set asks for, cut by its dimension, in the period of the question and in the
- * other one: the one it is compared with or, if it says it apart, its own (ADR 0467). It is one more
+ * one it is compared with or, if it says them apart, in those of its own (ADR 0467). It is one more
  * question to the same model, so the paths, the permissions and the snapshots are the usual ones.
  */
 import type { CommonValue } from "@mixto/connectors";
@@ -40,6 +40,7 @@ export interface SetAnswer {
 }
 type AskSet = (question: DataModelQuestion) => Promise<SetAnswer>;
 type Filters = DataModelQuestion["filters"];
+type DayValue = NonNullable<NonNullable<DataModelQuestion["setsPeriod"]>["during"]>[number];
 
 /** The sets of a measure together with those of the question, each once and always in the same order. */
 export const joinSets = (...names: (readonly string[] | undefined)[]): readonly string[] =>
@@ -113,48 +114,53 @@ interface SetRead {
   readonly widened?: NonNullable<DataModelAnswerSet["widened"]>;
 }
 
-/** The comparison the sets are looked at with, in the words of a question. */
-const comparisonOf = ({ compare, until, setsPeriod }: DataModelQuestion) =>
-  setsPeriod === null
-    ? { compare, until }
-    : { compare: setsPeriod.against, until: setsPeriod.against && setsPeriod.until };
+const during = (field: string, from: DayValue, to: DayValue): Filters => [
+  { field, op: "between", value: [from, to] },
+];
+
+/**
+ * The question of the sets: in the days and with the other period they say apart (ADR 0467) or, without
+ * them, in those of the question that looks at them.
+ */
+function questionOfSets({ question, before, model }: Engine["prepared"]): DataModelQuestion {
+  const { compare, until, setsPeriod: own } = question;
+  const field = model.time?.dimension ?? "";
+  const [from, to] = own?.during ?? [];
+  const days = (): Filters => {
+    if (from !== undefined && to !== undefined) return during(field, from, to);
+    // Who is in a set is said by the days that were asked for, not by those before them.
+    if (before) return during(field, before.current.from, before.current.to);
+    return question.filters.filter((one) => one.field === field);
+  };
+  return {
+    ...question,
+    filters: days(),
+    before: null,
+    ...(own === null
+      ? { compare, until }
+      : { compare: own.against, until: own.against && own.until }),
+    setsPeriod: null,
+  };
+}
 
 /** The other period they are looked at in: once for all those of a question. */
-function otherPeriod(engine: Engine): Promise<ComparedPeriod | null> {
+function otherPeriod(engine: Engine, question: DataModelQuestion): Promise<ComparedPeriod | null> {
   const { prepared, formulaClock } = engine;
-  const { question, before } = prepared;
-  if (question.setsPeriod === null) return Promise.resolve(engine.period);
-  const field = prepared.model.time?.dimension ?? "";
-  const { from = "", to = "" } = before?.current ?? {};
-  const asked: DataModelQuestion = {
-    ...question,
-    ...comparisonOf(question),
-    // The days that were asked for, and not those before them.
-    ...(before ? { filters: [{ field, op: "between", value: [from, to] }] } : {}),
-  };
+  if (prepared.question.setsPeriod === null) return Promise.resolve(engine.period);
   return engine.once("sets-period", () =>
-    comparedPeriod({ ...prepared, question: asked }, formulaClock.settings.today),
+    comparedPeriod({ ...prepared, question }, formulaClock.settings.today),
   );
 }
 
 async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<SetRead> {
-  const { model, question, before } = engine.prepared;
-  const field = model.time?.dimension;
-  const period = await otherPeriod(engine);
-  const during = (range: DateRange): Filters =>
-    field === undefined ? [] : [{ field, op: "between", value: [range.from, range.to] }];
+  const field = engine.prepared.model.time?.dimension ?? "";
+  const question = questionOfSets(engine.prepared);
+  const period = await otherPeriod(engine, question);
   const base: DataModelQuestion = {
     ...question,
     columns: {},
     measures: [set.has],
     by: [{ dimension: set.dimension }],
-    // Who is in a set is said by the days that were asked for, not by those before them.
-    filters: before
-      ? during(before.current)
-      : question.filters.filter((one) => one.field === field),
-    before: null,
-    ...comparisonOf(question),
-    setsPeriod: null,
     sets: [],
     currency: null,
     sort: [],
@@ -162,7 +168,7 @@ async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<
   };
   // No day has anything to be compared with: nobody has a figure in the other period.
   if (period !== null && period.fetch === null) return { found: { kind: "values", values: [] } };
-  const asked = period?.current ?? before?.current ?? commonRange(engine.prepared);
+  const asked = period?.current ?? commonRange({ ...engine.prepared, question });
   const own = asked && elapsed(asked, engine.formulaClock.settings.today);
   const current = own === null ? null : widened(own, set.atLeastDays);
   const compared = period?.fetch ? widened(period.fetch, set.atLeastDays) : null;
@@ -172,7 +178,12 @@ async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<
     !wider || current === null
       ? [{ question: base, parts: period === null ? ["value"] : ["value", "comparison"] }]
       : [current, ...(compared === null ? [] : [compared])].map((range) => ({
-          question: { ...base, compare: null, until: null, filters: during(range) },
+          question: {
+            ...base,
+            compare: null,
+            until: null,
+            filters: during(field, range.from, range.to),
+          },
           parts: ["value"],
         }));
   let values: Map<string, CommonValue> | null = null;

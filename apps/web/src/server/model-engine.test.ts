@@ -5339,6 +5339,35 @@ describe("the sets of a model (ADR 0430)", () => {
       expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
     });
 
+    it("one that shows all its history is of those in the days said apart, and of their other ones", async () => {
+      const { rows, now, before, inside } = periods();
+      const during = ["2026-09-01", "2026-09-30"];
+      const question = { measures: ["venta"], sets: ["comparables"] };
+      const options = { model: withSets(), setup: moving() };
+      const answer = await ask({ ...question, setsPeriod: { during, ...among } }, options);
+      const stores = both(now, before);
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(rows, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      expect(stores.size).toBeLessThan(storesOf(rows).size);
+      // With no other period, those of these days.
+      const only = await ask({ ...question, setsPeriod: { during, against: null } }, options);
+      expect(only.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+    });
+
+    it("one with days of its own is of those in the days said apart", async () => {
+      const { now, before, inside } = periods();
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          filters: [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-31"] }],
+          setsPeriod: { during: ["2026-09-01", "2026-09-30"], ...among },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(before, both(now, before))));
+    });
+
     it("without a period to move, only what depends on the set goes empty, and it is said", async () => {
       const answer = await ask(
         { measures: ["venta", "venta_comparable"], setsPeriod: among },

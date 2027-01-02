@@ -20,7 +20,7 @@ import type {
   EditorModelField,
   EditorWidgetType,
 } from "./model";
-import { comparisonVariable, settledSets } from "./sets-period";
+import { comparisonVariable, settledSets, withSetsPeriod } from "./sets-period";
 import { boundOf, widgetIn } from "./widget-options";
 
 type Dict = Record<string, unknown>;
@@ -304,9 +304,39 @@ export function setWithin(
   return settleSets(next, id, model);
 }
 
+/** The control that says in which days its sets are looked at (ADR 0467); `null`, in those it shows. */
+export function setsDuringOf(widget: Dict | null): string | null {
+  const { during } = record(record(widget?.modelData).setsPeriod);
+  return during === undefined ? null : String(record(during).name);
+}
+
+/** Looks at its sets in the days that control says, or in those it shows. */
+export const setSetsDuring = (
+  document: DocumentObject,
+  id: string,
+  control: string | null,
+): DocumentObject =>
+  sayingSets(document, id, ({ during: _before, ...rest }) => ({
+    ...(control === null ? {} : { during: { kind: "variable", name: control } }),
+    ...rest,
+  }));
+
 /** In which other period its sets are looked at (ADR 0467); `null`, in the one it is compared with. */
-export const setsAgainstOf = (widget: Dict | null): Against | "other" | null =>
-  byHand(record(widget?.modelData).setsPeriod);
+export function setsAgainstOf(widget: Dict | null): Against | "other" | null {
+  const { setsPeriod } = record(widget?.modelData);
+  return record(setsPeriod).against === undefined ? null : byHand(setsPeriod);
+}
+
+/** The document with what that widget says of its sets changed. */
+const sayingSets = (
+  document: DocumentObject,
+  id: string,
+  change: (said: Dict) => Dict,
+): DocumentObject =>
+  asking(document, id, (bound, page) => {
+    const widget = widgetIn(page, id);
+    if (widget !== null) widget.modelData = withSetsPeriod(bound, change(record(bound.setsPeriod)));
+  });
 
 /** Whether its sets stop at the same point of that other period while this one has not ended. */
 export const setsStopAtSamePoint = (widget: Dict | null): boolean =>
@@ -318,16 +348,11 @@ export function setSetsAgainst(
   id: string,
   against: Against | null,
 ): DocumentObject {
-  return asking(document, id, (bound) => {
-    if (against === null) {
-      delete bound.setsPeriod;
-      return;
-    }
-    const before = bound.setsPeriod;
-    bound.setsPeriod = {
-      ...(before === undefined ? { until: "same_point" } : record(before)),
-      against,
-    };
+  return sayingSets(document, id, ({ against: before, until, ...rest }) => {
+    if (against === null) return rest;
+    // The first time it stops where this one goes; after that, as it was left.
+    const stops = before === undefined || until === "same_point";
+    return { ...rest, against, ...(stops ? { until: "same_point" } : {}) };
   });
 }
 
@@ -337,8 +362,7 @@ export function setSetsSamePoint(
   id: string,
   on: boolean,
 ): DocumentObject {
-  return asking(document, id, (bound) => {
-    const { until: _until, ...rest } = record(bound.setsPeriod);
-    bound.setsPeriod = on ? { ...rest, until: "same_point" } : rest;
-  });
+  return sayingSets(document, id, ({ until: _until, ...rest }) =>
+    on ? { ...rest, until: "same_point" } : rest,
+  );
 }

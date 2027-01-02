@@ -1524,6 +1524,7 @@ describe("un widget de una página que pregunta al modelo", () => {
           variables: {
             contra: { type: "comparison", default: null },
             universo: { type: "choice", default: null },
+            dias: { type: "date_range", default: null },
             cifra: {
               type: "field",
               default: "venta",
@@ -1655,6 +1656,29 @@ describe("un widget de una página que pregunta al modelo", () => {
       const figures = new Map(alone.main.rows.map(([name, value]) => [name, Number(value)]));
       expect(figures).toEqual(now);
       expect(figures).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("one that shows all its history is of the stores of the days chosen above (ADR 0467)", async () => {
+      const sets = [{ kind: "value", value: "comparables" }];
+      const setsPeriod = {
+        during: { kind: "variable", name: "dias" },
+        against: { kind: "variable", name: "contra" },
+      };
+      const { filters: _days, ...history } = asked({ sets, setsPeriod }) as Record<string, unknown>;
+      const page = await publish(history as never);
+      const figures = async (variables: Record<string, unknown>) =>
+        new Map((await open(page, variables)).main.rows.map(([name, n]) => [name, Number(n)]));
+      const dias = { kind: "fixed", from: SEPTEMBER[0], to: SEPTEMBER[1] };
+      const always = ["2000-01-01", "2100-01-01"] as const;
+      const chosen = await figures({ contra: oneMonth, dias });
+      const both = `l.tienda_id <> '${newStore}' and l.tienda_id in (
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${SEPTEMBER[0]}' and '${SEPTEMBER[1]}'
+        intersect
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${AUGUST[0]}' and '${AUGUST[1]}')`;
+      expect(chosen).toEqual(await sums(always, both));
+      // With nothing chosen in either, whoever ever sold is in.
+      expect(await figures({})).toEqual(await sums(always, "l.tienda_id is not null"));
+      expect(await figures({})).not.toEqual(chosen);
     });
 
     it("a saved rule of its sets has to exist, and one that is compared too", async () => {

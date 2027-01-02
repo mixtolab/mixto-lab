@@ -9,10 +9,14 @@ stores. Every test of the sets passed.
 **Cause.** Who is comparable depends on a second period, and each widget took it from its own comparison. A heatmap has none,
 so for it everybody was comparable. The tests asked one question at a time and always with a comparison.
 
-**Since then.** A widget says in which other period its sets are looked at, apart from what it is compared with, and the
-editor writes the one of the page ([ADR 0467](../adr/0467-a-widget-says-in-which-other-period-its-sets-are-looked-at.md)).
-A choice of the page is tried on two widgets that are different from each other, and their figures have to agree. Looked for in the rest of
-what a control says: filters and periods go in the question of each widget as they are, and none depends on another.
+The first correction looked only at the other period, and left out a line with all the history: it does not follow the days
+chosen above, so it was still of everybody. It was found by comparing every widget of the page with the source, one by one,
+and not only the ones that had failed.
+
+**Since then.** A widget says in which periods its sets are looked at, apart from those of its figures, and the
+editor writes the ones of the page ([ADR 0467](../adr/0467-a-widget-says-in-which-periods-its-sets-are-looked-at.md)).
+A choice of the page is tried on one widget of each kind: one that is compared, one that is not, one compared with
+something else and one that shows other days. Their figures have to be of the same ones.
 
 **Guarded by.** `apps/web/src/server/model-query.test.ts` («one that is not compared shows the same stores as the one
-next to it») and `apps/web/src/lib/page-editor/compare-widget.test.ts`, that fail with the old mistake.
+next to it» and «one that shows all its history is of the stores of the days chosen above») and `apps/web/src/lib/page-editor/compare-widget.test.ts`, that fail with the old mistake.

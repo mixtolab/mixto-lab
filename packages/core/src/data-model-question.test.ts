@@ -210,9 +210,15 @@ describe("la pregunta a un modelo", () => {
       { path: "/compare", reason: "time_required", params: {} },
     ]);
     // Its sets have no other period either (ADR 0467); without one, they need no date.
-    const sets = (against: unknown) =>
-      validateDataModelQuestion({ ...asked, compare: null, setsPeriod: { against } }, timeless);
+    const sets = (against: unknown, during: unknown = null) =>
+      validateDataModelQuestion(
+        { ...asked, compare: null, setsPeriod: { against, during } },
+        timeless,
+      );
     expect(sets(compare)).toMatchObject({
+      problems: [{ path: "/setsPeriod", reason: "time_required" }],
+    });
+    expect(sets(null, ["2026-09-01", "2026-09-30"])).toMatchObject({
       problems: [{ path: "/setsPeriod", reason: "time_required" }],
     });
     expect(sets(null).ok).toBe(true);

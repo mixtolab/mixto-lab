@@ -712,17 +712,37 @@ function comparedOf(
   }
 }
 
-/** In which other period the sets of a widget are looked at, if it says it apart (ADR 0467). */
+/** The periods the sets of a widget are looked at in, as the question takes them. */
+interface SetsPeriod {
+  /** Whatever the variable is worth: what is not two days the contract of the question says. */
+  readonly during: unknown;
+  readonly against: ChosenPeriod | null;
+  readonly until: "same_point" | null;
+}
+
+/** In which periods the sets of a widget are looked at, if it says them apart (ADR 0467). */
 function setsPeriodOf(
-  { setsPeriod }: ModelBinding,
+  { setsPeriod, compare }: ModelBinding,
   choices: PageChoices,
-): { readonly ofSets: ChosenPeriod | null; readonly failed?: unknown } {
+  period: ChosenPeriod | null,
+): { readonly ofSets: SetsPeriod | null; readonly failed?: unknown } {
   if (setsPeriod === undefined) return { ofSets: null };
+  const { during, against } = setsPeriod;
+  // With nothing chosen in its control, in the days of the widget, as a filter that is not applied.
+  const days = during && (filterOperand(during, choices.variables)?.value ?? null);
+  // What it does not say apart is as in its figures.
+  const { until } = against === undefined ? { until: compare?.until } : setsPeriod;
+  const said = (other: ChosenPeriod | null): SetsPeriod => ({
+    during: days ?? null,
+    against: other,
+    until: other === null ? null : (until ?? null),
+  });
+  if (against === undefined) return { ofSets: said(period) };
   try {
-    return { ofSets: chosenPeriod(setsPeriod.against, choices, "/setsPeriod/against") };
+    return { ofSets: said(chosenPeriod(against, choices, "/setsPeriod/against")) };
   } catch (error) {
     if (!isAppError(error)) throw error;
-    return { ofSets: null, failed: error };
+    return { ofSets: said(null), failed: error };
   }
 }
 
@@ -735,7 +755,7 @@ function questionOf(
   data: SettledBinding,
   variables: Record<string, unknown>,
   period: ChosenPeriod | null,
-  ofSets: ChosenPeriod | null,
+  setsPeriod: SetsPeriod | null,
 ): ModelWidgetQuestion {
   const columns = questionColumns(page, data);
   const filters = (data.filters ?? []).flatMap((filter): Record<string, unknown>[] => {
@@ -747,7 +767,6 @@ function questionOf(
     const chosen = filterOperand(set, variables);
     return chosen === null ? [] : [chosen.value];
   });
-  const { setsPeriod } = data;
   // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
     ...(columns === undefined ? {} : { columns }),
@@ -758,10 +777,7 @@ function questionOf(
     currency: data.currency ?? null,
     // Two widgets may choose the same one, one of them with a variable.
     sets: [...new Set(sets)],
-    setsPeriod:
-      setsPeriod === undefined
-        ? null
-        : { against: ofSets, until: ofSets === null ? null : (setsPeriod.until ?? null) },
+    setsPeriod,
     compare: period,
     until: period === null ? null : (data.compare?.until ?? null),
     before: data.before ?? null,
@@ -787,7 +803,7 @@ export function groupModelWidgets(
     const modelId = model.id.toLowerCase();
     const { period, apart } = comparedOf(data, choices);
     const settled = settle(widget, data, choices.fields);
-    const { ofSets, failed } = setsPeriodOf(data, choices);
+    const { ofSets, failed } = setsPeriodOf(data, choices, period);
     const question = questionOf(page, settled, choices.variables, period, ofSets);
     const key = canonical([modelId, question, failed === undefined ? null : widget.id]);
     const group = groups.get(key) ?? {
