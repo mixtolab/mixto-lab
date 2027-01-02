@@ -42,4 +42,5 @@ room, and says how much the whole changed, if that is known. In the first column
 
 - A small figure among large ones loses digits: 0.0512 beside 12 reads 0.05. Who needs them chooses the decimals.
 - Among shortened figures, one that is not shortened by its language goes with a decimal too: «53.0» under «1.2K».
-- A ranking and a list of indicators write each figure alone, as before.
+- A row of indicators writes each figure alone, as before. The lists of other widgets follow this rule since
+  [ADR 0474](0474-a-list-of-figures-is-a-column.md).

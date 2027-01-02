@@ -3,6 +3,7 @@ import type { WidgetColumn } from "@mixto/widgets";
 import { decimalsIn, toDecimals } from "../columns";
 import { periodName, periodNames, type WriteAgainst } from "../compared-name";
 import type { ComparisonNoteProps } from "../comparison-note";
+import { listWriter } from "../even";
 import type { SharedTranslate } from "../figures";
 import { columnLabel } from "../name";
 import { oneForm, type Writers } from "../numbers";
@@ -127,12 +128,14 @@ export function sayerOf({
 } & PartsWords): Sayer {
   const { main, measure, category, within, compares, pending, adds, shares, whole } = reading;
   const every = [...reading.parts, ...reading.below, ...(reading.rest ? [reading.rest] : [])];
-  const form = oneForm(
+  const { form, value, difference } = listWriter(
+    write,
+    measure,
     chosen,
     every.flatMap(({ now, before }) => [now.raw, before.raw]),
+    every.map(changeOf),
   );
   const ownForm = oneForm(chosen, [whole.now.raw, whole.before.raw]);
-  const [value, signed] = [write.value(measure, form), write.value(measure, form, true)];
   const [all, allSigned] = [write.value(measure, ownForm), write.value(measure, ownForm, true)];
   const goodWhen = pending && !chosen.judgeOpenPeriod ? "neither" : chosen.goodWhen;
   const count = write.of(COUNT);
@@ -161,7 +164,7 @@ export function sayerOf({
     const relative =
       (before.value ?? 0) > 0 && (now.value ?? 0) >= 0 && Math.abs(found.change ?? 0) <= MOST;
     return {
-      amount: (ofWhole ? allSigned : signed)(amount),
+      amount: (ofWhole ? allSigned : difference)(amount),
       percent: relative ? found.text : null,
       tone,
       word,
@@ -196,7 +199,7 @@ export function sayerOf({
     const found = write.change(measure, form, raw, whole.now.raw);
     return found.points
       ? shared("points", { value: found.text })
-      : signed(toDecimals(one - whole.now.value, decimalsIn([raw, whole.now.raw])));
+      : difference(toDecimals(one - whole.now.value, decimalsIn([raw, whole.now.raw])));
   };
   const shareOf = (one: Compared, when: "now" | "before" = "now"): number | null => {
     const { value: all } = whole[when];

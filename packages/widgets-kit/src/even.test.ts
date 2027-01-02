@@ -1,8 +1,8 @@
 import type { WidgetColumn } from "@mixto/widgets";
-import { DEFAULT_FORM, type ValueForm } from "@mixto/widgets-kit/choices";
-import { writers } from "@mixto/widgets-kit/numbers";
 import { describe, expect, it } from "vitest";
-import { evened, evenWriter } from "./even";
+import { DEFAULT_FORM, type ValueForm } from "./choices";
+import { evened, evenWriter, listWriter } from "./even";
+import { writers } from "./numbers";
 
 const column = (more: Partial<WidgetColumn> = {}): WidgetColumn => ({
   name: "figure",
@@ -115,5 +115,31 @@ describe("the decimals of the shortened figures of a column (ADR 0455)", () => {
       "40.00M",
       "29.90M",
     ]);
+  });
+});
+
+describe("the figures of a list, as those of a column (ADR 0474)", () => {
+  const environment = { locale: "en-US", timeZone: "UTC", currency: "USD", weekStart: 1 as const };
+  const write = writers({ environment, reasonText: (reason) => `(${reason})` });
+
+  it("have the same decimals, and so do the differences on their own", () => {
+    const values = [1.1, 0.979, 1.23];
+    const list = listWriter(write, ratio, DEFAULT_FORM, values, [0.1, -0.021, null]);
+    expect(values.map(list.value)).toEqual(["1.10", "0.98", "1.23"]);
+    expect([0.1, -0.021].map(list.difference)).toEqual(["+0.10", "-0.02"]);
+  });
+
+  it("have one size and one decimal if they are large, and the sign if it is asked", () => {
+    const values = [40_000_000, 29_900_000, 862_000];
+    const list = listWriter(write, column(), DEFAULT_FORM, values, [2_000_000, -3_000_000]);
+    expect(values.map(list.value)).toEqual(["40.0M", "29.9M", "862.0K"]);
+    // The differences are all round: they do not take the decimal of the figures.
+    expect([2_000_000, -3_000_000].map(list.difference)).toEqual(["+2M", "-3M"]);
+    const signed = listWriter(write, column(), DEFAULT_FORM, [5, -2], [], true);
+    expect([5, -2].map(signed.value)).toEqual(["+5", "-2"]);
+  });
+
+  it("are written as before without a column that says what they are", () => {
+    expect(listWriter(write, undefined, DEFAULT_FORM, [3]).value(3)).toBe("3");
   });
 });

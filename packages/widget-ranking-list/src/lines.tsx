@@ -6,9 +6,10 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { ACCENT_FILL } from "@mixto/widgets-kit/bar";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
-import { canTotal } from "@mixto/widgets-kit/columns";
+import { canTotal, decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
 import { periodNames } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote, type ComparisonNoteProps } from "@mixto/widgets-kit/comparison-note";
+import { listWriter } from "@mixto/widgets-kit/even";
 import {
   type Contrast,
   type FigureTranslate,
@@ -24,7 +25,6 @@ import { lookOf } from "@mixto/widgets-kit/names";
 import {
   comparisonFailed,
   comparisonPending,
-  oneForm,
   slotIndex,
   toNumber,
   type Writers,
@@ -707,15 +707,26 @@ function sayerOf({
   write: Writers;
   shared: SharedTranslate;
 }): Sayer {
-  const form = oneForm(chosen, [...own.values, ...(contrast?.values ?? [])]);
-  const value = write.value(own.column, form, chosen.signed);
-  const signed = write.value(own.column, form, true);
-  const changeOf = (one: unknown, base: unknown) =>
-    write.change(own.column, form, one, base, contrast?.column, chosen.changeDecimals ?? undefined);
   const amountIn = (one: unknown, base: unknown): number | null => {
     const [now, before] = [toNumber(one), toNumber(base)];
-    return now === null || before === null ? null : now - before;
+    return now === null || before === null
+      ? null
+      : toDecimals(now - before, decimalsIn([one, base]));
   };
+  const {
+    form,
+    value,
+    difference: signed,
+  } = listWriter(
+    write,
+    own.column,
+    chosen,
+    [...own.values, ...(contrast?.values ?? [])],
+    contrast ? own.values.map((one, at) => amountIn(one, contrast.values[at])) : [],
+    chosen.signed,
+  );
+  const changeOf = (one: unknown, base: unknown) =>
+    write.change(own.column, form, one, base, contrast?.column, chosen.changeDecimals ?? undefined);
   // From zero, or with something under it, a percentage says nothing that is understood.
   const relative = (one: unknown, base: unknown) =>
     (toNumber(base) ?? 0) > 0 && (toNumber(one) ?? 0) >= 0;

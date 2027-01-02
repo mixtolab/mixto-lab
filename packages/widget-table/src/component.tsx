@@ -6,6 +6,7 @@ import { type Abbreviate, DEFAULT_FORM } from "@mixto/widgets-kit/choices";
 import { periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { rowSelection } from "@mixto/widgets-kit/control";
+import { evened, evenWriter } from "@mixto/widgets-kit/even";
 import {
   comparedValue,
   comparisonPending,
@@ -29,7 +30,6 @@ import {
 import { Cards } from "./cards";
 import type { CellContext, Selection, Sum, TableColumn } from "./cell";
 import { Compact, type RowTouch } from "./compact";
-import { evened, evenWriter } from "./even";
 import { comesSorted, factsOf, figureAt } from "./facts";
 import { type ColumnFilter, type Filter, isActive, matching } from "./filter";
 import { Grid, type GroupView, type SortedBy, sameName, type TotalRow, type Totals } from "./grid";

@@ -13,4 +13,4 @@ figures out, and «40M» was still over «29.9M»: it was seen on looking at the
 ([ADR 0455](../adr/0455-a-column-of-figures-has-the-same-decimals.md)). What is decided by the value is tried with values on both sides
 of where it changes, drawn together.
 
-**Guarded by.** `packages/widget-table/src/even.test.ts` and `packages/widget-table/src/component.test.tsx`.
+**Guarded by.** `packages/widgets-kit/src/even.test.ts` and `packages/widget-table/src/component.test.tsx`.
