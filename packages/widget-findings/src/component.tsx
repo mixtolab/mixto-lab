@@ -11,7 +11,7 @@ import { EDGE_TO_EDGE, PLOT_NOTE, PlotRuler, usePlotRoom } from "@mixto/widgets-
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { aloudOf, TimeCard } from "./card";
-import { shownColumns } from "./columns";
+import { sharedSince, shownColumns } from "./columns";
 import { type FrameSayer, frameOf } from "./frame";
 import { Front, toneClass } from "./front";
 import { columnsIn, layoutOf, SAID } from "./layout";
@@ -268,6 +268,8 @@ function FrontPage({ known }: { known: Known }) {
     [edition, chosen, found, isCalm, few],
   );
 
+  const since = useMemo(() => sharedSince(groups, say), [groups, say]);
+
   const canDraw =
     chosen.showDrawing && top !== null && top.one.values.filter((one) => one !== null).length > 1;
   const showQuiet = chosen.showQuiet && edition.quiet.length > 0 && !few && found === null;
@@ -295,7 +297,7 @@ function FrontPage({ known }: { known: Known }) {
         // One on its own is already told above.
         groups: series.length > 1 ? groups : [],
         columns,
-        each: eachOf(chosen),
+        each: eachOf(chosen, few),
         most: isAll || isCalm || found ? groups.length : chosen.maxGroups,
         isOpen: (key) => opened.has(key) || found !== null,
         unitsOf: shown.unitsOf,
@@ -308,6 +310,7 @@ function FrontPage({ known }: { known: Known }) {
     chosen,
     say,
     opened,
+    few,
     isAll,
     isCalm,
     found,
@@ -408,6 +411,7 @@ function FrontPage({ known }: { known: Known }) {
             {arranged ? (
               <List
                 list={arranged.layout.list}
+                since={since}
                 shown={arranged.shown}
                 most={arranged.columns}
                 say={say}

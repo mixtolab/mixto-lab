@@ -14,7 +14,7 @@ import { type Box, frameOf } from "./frame";
 import { GroupLine, GroupTable } from "./groups";
 import { labelsOf } from "./labels";
 import { GUTTER, layoutOf } from "./layout";
-import { List } from "./list";
+import { List, ListLine } from "./list";
 import { readOptions } from "./options";
 import { paintOf } from "./paint";
 import type { Kept } from "./place";
@@ -342,7 +342,7 @@ export default function Scatter({
     });
   };
   /** Instead of the drawing: under it there is no room to go over all of them. */
-  const isOver = isOpen && !layout.aside && layout.listed;
+  const isOver = isOpen && !layout.aside && (layout.listed || layout.folded);
   const list = (
     <List
       items={items}
@@ -455,6 +455,16 @@ export default function Scatter({
         {layout.aside || !layout.listed ? null : (
           <div className="shrink-0 border-t-(length:--mx-border-thin)">{isOver ? null : list}</div>
         )}
+        {layout.folded && !isOver ? (
+          <ListLine
+            items={items}
+            reading={reading}
+            chosen={chosen}
+            say={say}
+            paint={paint}
+            onOpen={setListed}
+          />
+        ) : null}
         {layout.groups === "table" ? <GroupTable {...groupProps} /> : null}
         {layout.groups === "row" ? <GroupLine {...groupProps} /> : null}
       </div>

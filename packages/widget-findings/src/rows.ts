@@ -4,7 +4,7 @@
  * there are, and nothing is cut.
  */
 import type { News, Series } from "./news";
-import type { FindingsOptions, NewsKind } from "./options";
+import { type FindingsOptions, MAX_ROWS, type NewsKind } from "./options";
 import type { Edition } from "./read";
 
 /** `quiet`, those nothing happened to; `all`, when they do not go together. */
@@ -185,6 +185,9 @@ export function fitGroups(placing: Placing, units: number): Columns {
   return least;
 }
 
-/** How many of a list are seen by what somebody chose, when it is a single one or several. */
-export const eachOf = ({ together, each, limit }: FindingsOptions): number =>
-  together ? each : limit;
+/**
+ * How many of a list are seen by what somebody chose, when it is a single one or several. With too few
+ * times nothing has happened yet: there is nothing to choose some of, and as many as fit are seen.
+ */
+export const eachOf = ({ together, each, limit }: FindingsOptions, isFew: boolean): number =>
+  isFew ? MAX_ROWS : together ? each : limit;

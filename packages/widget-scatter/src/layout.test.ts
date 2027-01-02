@@ -1,6 +1,6 @@
 import type { WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
-import { type Layout, LEAST_PLOT, layoutOf } from "./layout";
+import { type Layout, LEAST_PLOT, LIST_LINE, layoutOf } from "./layout";
 import { following, knownOf, measure, pointsOf, roomOf } from "./testing";
 
 const SPACE = 4;
@@ -46,7 +46,7 @@ describe("the room of each part", () => {
           const { size, plot, listRoom, groups } = layoutFor(main, width, height);
           // Under what it asks for, nothing is left that could still give way.
           if (plot < ASKS[size]) expect([listRoom, groups]).not.toContain("table");
-          if (plot < ASKS[size]) expect(listRoom).toBe(0);
+          if (plot < ASKS[size]) expect(listRoom).toBeLessThanOrEqual(LIST_LINE.units);
         }
       }
     }
@@ -65,6 +65,19 @@ describe("the room of each part", () => {
       if (!listed) continue;
       expect(listRoom).toBeGreaterThanOrEqual(3 + head.units + 6 + usual.units + 2 * row.units);
     }
+  });
+
+  it("always leaves a way to the others where the list does not fit, unless nobody wants one", () => {
+    for (const main of Object.values(DATA)) {
+      for (let height = 120; height <= 900; height += 60) {
+        const { aside, listed, folded, listRoom } = layoutFor(main, 340, height);
+        expect([aside, listed !== folded]).toEqual([false, true]);
+        if (folded) expect(listRoom).toBe(LIST_LINE.units);
+        expect(layoutFor(main, 340, height, { list: "none" }).folded).toBe(false);
+      }
+    }
+    // On a phone a page of six rows leaves this much.
+    expect(layoutFor(DATA.many, 356, 330)).toMatchObject({ listed: false, folded: true });
   });
 
   it("grows when all the groups are asked for, with one more line to go back", () => {

@@ -280,7 +280,7 @@ export function Plot({
         }}
         onKeyDown={walk}
         onBlur={() => onSpot(null)}
-        className="absolute inset-0 touch-pan-y cursor-default appearance-none border-0 bg-transparent p-0"
+        className="absolute inset-0 touch-pan-y cursor-default appearance-none border-0 bg-transparent p-0 focus-visible:-outline-offset-(--mx-border-focus-width)"
       />
     </div>
   );

@@ -241,9 +241,9 @@ const WITH_CARD = { option: "showCard", is: true } as const;
 const v2: WidgetVersion = {
   ...v1,
   size: {
-    phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 6 } },
-    tablet: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 6 } },
-    desktop: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 6 } },
+    phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 8 } },
+    tablet: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 7 } },
+    desktop: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 7 } },
   },
   options: z.strictObject({
     normal: z.enum(NORMALS).default(usual.normal),
