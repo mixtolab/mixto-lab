@@ -60,6 +60,29 @@ export const usesRunning = (model: DataModel, name: string): boolean => calls(mo
 export const usesComparison = (model: DataModel, name: string): boolean =>
   calls(model, name, COMPARISON);
 
+/** The sets a measure looks at, its own and those of the measures it uses. */
+export function measureSets(model: DataModel, name: string): string[] {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (one: string): void => {
+    const measure = Object.hasOwn(model.measures, one) ? model.measures[one] : undefined;
+    if (measure === undefined || seen.has(one)) return;
+    seen.add(one);
+    for (const set of measure.sets ?? []) found.add(set);
+    if (isFormulaMeasure(measure)) {
+      for (const used of namesIn(measure.value.formula).measures) visit(used.name);
+    }
+  };
+  visit(name);
+  return [...found];
+}
+
+/** Whether a measure says by itself which values have it: no set, no other period and no running total. */
+export const isPlainMeasure = (model: DataModel, name: string): boolean =>
+  measureSets(model, name).length === 0 &&
+  !usesComparison(model, name) &&
+  !usesRunning(model, name);
+
 /** Where the currency of the amounts that do not name their own comes from. */
 type CurrencySource = NonNullable<DataModelFormulaMeasure["value"]["currency"]>;
 
@@ -208,6 +231,29 @@ export function baseOf(summary: FormulaCallNode, reaches: Reaches): string | nul
   // The one counted is the one named, not another that reaches it.
   const candidates = summary.args[0]?.kind === "table" && first !== undefined ? [first] : all;
   return candidates.find((from) => all.every((to) => reaches(from, to))) ?? null;
+}
+
+/** The tables whose rows a measure puts together, also through the measures it uses. */
+export function measureBases(model: DataModel, name: string, reaches: Reaches): string[] {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const inside = (node: FormulaNode): void => {
+    if (node.kind === "measure") visit(node.name);
+    if (node.kind !== "call") return;
+    if (FORMULA_FUNCTIONS.get(node.fn)?.use === "summary") {
+      const base = baseOf(node, reaches);
+      if (base !== null) found.add(base);
+    } else for (const arg of node.args) inside(arg);
+  };
+  const visit = (one: string): void => {
+    const measure = Object.hasOwn(model.measures, one) ? model.measures[one] : undefined;
+    if (measure === undefined || seen.has(one)) return;
+    seen.add(one);
+    if (isFormulaMeasure(measure)) inside(measure.value.formula);
+    else found.add(measure.table);
+  };
+  visit(name);
+  return [...found];
 }
 
 // ── What is divided ────────────────────────────────────────────────────────────────────

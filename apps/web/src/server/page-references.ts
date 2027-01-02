@@ -21,6 +21,7 @@ import {
   groupField,
   jsonPointer,
   type Page,
+  type PageModelData,
   type PageShape,
   type PageWidget,
   questionColumns,
@@ -728,6 +729,19 @@ export interface PageOutline {
   readonly widgets: readonly (readonly PageReferenceProblem[])[];
 }
 
+/**
+ * The sets a widget looks at before anyone chooses anything: those it names, and the one its variable
+ * starts with. The choices of a control belong to its widget, and the engine checks the one chosen.
+ */
+function setNames(page: Page, { sets = [] }: PageModelData): string[] {
+  const names = sets.flatMap((set) => {
+    if (set.kind === "value") return [set.value];
+    const variable = Object.hasOwn(page.variables, set.name) ? page.variables[set.name] : undefined;
+    return variable?.type === "choice" && variable.default ? [variable.default] : [];
+  });
+  return [...new Set(names)];
+}
+
 /** The widget question against what is published of the model: that it names what the model has. */
 function checkModelData(
   page: Page,
@@ -758,14 +772,17 @@ function checkModelData(
       by: data.by ?? [],
       filters: data.filters ?? [],
       relations: data.relations ?? [],
+      sets: setNames(page, data),
     });
     for (const { label, column } of lost) {
       add(at, "model_field_lost", { name: label, ...(column === null ? {} : { column }) });
     }
   }
-  // A widget does not yet say which period to compare with: a metric that asks for it would come
-  // out empty.
-  for (const name of data.measures) {
+  // A metric that looks at another period would come out empty in a widget that is not compared with
+  // one. With a variable, whoever looks can choose not to compare: there it arrives empty and says so.
+  const against = data.compare?.against.kind;
+  const comparesPeriods = against !== undefined && against !== "measure";
+  for (const name of comparesPeriods ? [] : data.measures) {
     if (Object.hasOwn(wider.measures, name) && usesComparison(wider, name)) {
       const said = isOwnName(name) ? wider.measures[name]?.label : undefined;
       add(at, "model_question", { problem: "comparison_required", name: said ?? name });
@@ -784,7 +801,10 @@ function checkModelData(
           : { field: filter.field, op: "is_null" },
       ),
       relations: data.relations ?? [],
+      sets: setNames(page, data),
       currency: data.currency ?? null,
+      // Which one does not matter: every period asks the same of the model.
+      compare: comparesPeriods ? { kind: "previous_period" } : null,
       sort: data.sort ?? [],
       limit: data.limit ?? null,
     },

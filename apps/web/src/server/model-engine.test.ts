@@ -3939,6 +3939,7 @@ describe("comparar con otro período", () => {
     const whole = await ask(question);
     expect(whole.rows[0]?.slice(0, 2)).toEqual([count("2026-09-01", "2026-09-30"), august]);
     expect(whole.comparison).toEqual({
+      against: "shift",
       current: { from: "2026-09-01", to: "2026-09-30" },
       compared: { from: "2026-08-01", to: "2026-08-31" },
       inProgress: false,
@@ -4095,6 +4096,7 @@ describe("comparar con otro período", () => {
       filters: [between("2028-02-01", "2028-02-29")],
     });
     expect(leap.comparison).toEqual({
+      against: "previous_year",
       current: { from: "2028-02-01", to: "2028-02-29" },
       compared: { from: "2027-02-01", to: "2027-02-28" },
       inProgress: false,
@@ -4804,6 +4806,504 @@ describe("comparar con otro período", () => {
         ),
       ),
     ).toBe("date_filter_not_comparable");
+  });
+});
+
+describe("how far the other period goes, and the order by what changed (ADR 0411)", () => {
+  const during = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const september = during("2026-09-01", "2026-09-30");
+  const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+  const net = (from: string, to: string, where: (row: Line) => boolean = () => true) =>
+    total(
+      lines().filter((row) => row.day >= from && row.day <= to && where(row)),
+      (row) => row.cents,
+    );
+  /** The sales loaded up to that day: as a source is in the middle of a month. */
+  const loadedUntil = (day: string): Setup => ({
+    queries: { venta_lineas: `select * from ref.venta_lineas where fecha_negocio <= '${day}'` },
+  });
+  const middle = { now: "2026-09-15T18:00:00Z" };
+
+  it("up to the same point, the other period stops on the day that corresponds to today", async () => {
+    const question = { measures: ["venta"], compare: oneMonth, filters: [september] };
+    const setup = loadedUntil("2026-09-15");
+    const whole = await ask(question, { ...middle, setup });
+    const same = await ask({ ...question, until: "same_point" }, { ...middle, setup });
+    const [now, before] = [net("2026-09-01", "2026-09-15"), net("2026-08-01", "2026-08-15")];
+    expect(cents(whole.rows[0]?.[1])).toBe(net("2026-08-01", "2026-08-31"));
+    expect([cents(same.rows[0]?.[0]), cents(same.rows[0]?.[1])]).toEqual([now, before]);
+    expect(same.comparison).toMatchObject({
+      against: "shift",
+      current: { from: "2026-09-01", to: "2026-09-30" },
+      compared: { from: "2026-08-01", to: "2026-08-15" },
+      inProgress: true,
+      samePoint: true,
+    });
+    expect(whole.comparison).not.toHaveProperty("samePoint");
+  });
+
+  it("of a period that has already ended, it changes nothing", async () => {
+    const question = {
+      measures: ["venta"],
+      by: [{ dimension: "tienda" }],
+      compare: oneMonth,
+      filters: [september],
+    };
+    const later = { now: "2026-10-20T12:00:00Z" };
+    expect(await ask({ ...question, until: "same_point" }, later)).toEqual(
+      await ask(question, later),
+    );
+  });
+
+  it("does not compare a table that already has rows of days to come, and says so", async () => {
+    const answer = await ask(
+      { measures: ["venta"], compare: oneMonth, filters: [september], until: "same_point" },
+      middle,
+    );
+    // The figure of the period is right; what it would be compared with is not the same days.
+    expect(cents(answer.rows[0]?.[0])).toBe(net("2026-09-01", "2026-09-30"));
+    expect(answer.rows[0]?.slice(1)).toEqual([null, null, null]);
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta",
+      reason: "after_today",
+      name: null,
+      compared: true,
+    });
+  });
+
+  it.each(["comparison", "difference", "change"] as const)(
+    "orders by the %s, and keeps the ones that come first with a limit",
+    async (part) => {
+      const question = {
+        measures: ["venta"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+      };
+      const at = { comparison: 2, difference: 3, change: 4 }[part];
+      const all = await ask(question);
+      const byHand = all.rows
+        .filter((row) => row[at] !== null)
+        .map((row) => ({ name: row[0], value: Number(row[at]) }))
+        .sort((a, b) => b.value - a.value);
+      expect(new Set(byHand.map((one) => one.value)).size).toBe(byHand.length);
+      const sort = [{ field: "venta", direction: "desc", part }];
+      const first = await ask({ ...question, sort, limit: { count: 4, rest: true } });
+      expect(first.rows.slice(0, 4).map((row) => row[0])).toEqual(
+        byHand.slice(0, 4).map((one) => one.name),
+      );
+      const figure = [...all.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
+      expect(byHand.map((one) => one.name)).not.toEqual(figure.map((row) => row[0]));
+    },
+  );
+
+  it("without comparing, the order by what changed is the one by the figure", async () => {
+    const question = { measures: ["venta"], by: [{ dimension: "tienda" }], filters: [september] };
+    const order = { field: "venta", direction: "desc" };
+    const plain = await ask({ ...question, sort: [order] });
+    expect((await ask({ ...question, sort: [{ ...order, part: "change" }] })).rows).toEqual(
+      plain.rows,
+    );
+  });
+});
+
+describe("the sets of a model (ADR 0410)", () => {
+  const between = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const september = between("2026-09-01", "2026-09-30");
+  const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+  const weekBefore = { kind: "shift", amount: 7, unit: "day" };
+  const august = (row: Line) => row.day >= "2026-08-01" && row.day < "2026-09-01";
+  const inSeptember = (row: Line) => row.day >= "2026-09-01" && row.day < "2026-10-01";
+  const net = (rows: readonly Line[]) => total(rows, (row) => row.cents);
+  const storesOf = (rows: readonly Line[]) => new Set(rows.flatMap((row) => row.tienda ?? []));
+  const both = (a: readonly Line[], b: readonly Line[]) => {
+    const other = storesOf(b);
+    return new Set([...storesOf(a)].filter((store) => other.has(store)));
+  };
+  const numberOf = (store: string) =>
+    must(data.records("tiendas").find((row) => row.nombre === store)).tienda_id;
+  /** The stores by name: the first had not opened in August, the second closed in September. */
+  const named = () => [...storesOf(lines())].sort();
+  const opened = () => must(named()[0]);
+  const closed = () => must(named()[1]);
+
+  /** The sales as the source gives them, without the ones of `gone`. Some have no store: those stay. */
+  const without = (gone: string): Setup => ({
+    queries: { venta_lineas: `select * from ref.venta_lineas where (${gone}) is not true` },
+  });
+  const moving = (): Setup =>
+    without(
+      `(tienda_id = ${numberOf(opened())} and fecha_negocio < '2026-09-01') or
+       (tienda_id = ${numberOf(closed())} and fecha_negocio >= '2026-09-01')`,
+    );
+  const moved = () =>
+    lines().filter(
+      (row) =>
+        !(row.tienda === opened() && row.day < "2026-09-01") &&
+        !(row.tienda === closed() && row.day >= "2026-09-01"),
+    );
+
+  const withSets = (
+    texts: Record<string, string> = {},
+    change: (m: DataModel) => void = () => {},
+    atLeastDays?: number,
+  ) =>
+    withFormulas(texts, A, (m) => {
+      m.sets = {
+        comparables: {
+          dimension: "tienda",
+          has: "lineas",
+          ...(atLeastDays === undefined ? {} : { atLeastDays }),
+        },
+      };
+      m.measures.venta_comparable = { ...must(m.measures.venta), sets: ["comparables"] };
+      change(m);
+    });
+
+  it("a measure with a set goes next to the same one without it", async () => {
+    const rows = moved();
+    const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+    const stores = both(now, before);
+    expect(stores.has(opened()) || stores.has(closed())).toBe(false);
+    expect(stores.size).toBeGreaterThan(5);
+    const inside = (list: readonly Line[]) => list.filter((row) => stores.has(row.tienda ?? ""));
+    const answer = await ask(
+      { measures: ["venta", "venta_comparable"], compare: oneMonth, filters: [september] },
+      { model: withSets(), setup: moving() },
+    );
+    const [row = []] = answer.rows;
+    expect(cents(row[0])).toBe(net(now));
+    expect(cents(row[1])).toBe(net(before));
+    expect(cents(row[4])).toBe(net(inside(now)));
+    expect(cents(row[5])).toBe(net(inside(before)));
+    expect(net(inside(now))).not.toBe(net(now));
+    expect(row[7]).toBeCloseTo(net(inside(now)) / net(inside(before)) - 1, 9);
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("asked by the question, every measure looks at it, also cut and with a rest row", async () => {
+    const rows = moved();
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    const now = rows.filter(inSeptember).filter((row) => stores.has(row.tienda ?? ""));
+    const answer = await ask(
+      {
+        measures: ["venta", "parte"],
+        sets: ["comparables"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+        sort: [{ field: "venta", direction: "desc" }],
+        limit: { count: 3, rest: true },
+      },
+      {
+        model: withSets({ parte: "[venta] / TOTAL([venta])" }),
+        setup: moving(),
+      },
+    );
+    expect(answer.rowsBeforeLimit).toBe(stores.size);
+    expect(answer.rows.map((row) => row[0])).not.toContain(opened());
+    expect(total(answer.rows, (row) => cents(row[1]))).toBe(net(now));
+    expect(total(answer.rows, (row) => Number(row[5]))).toBeCloseTo(1, 9);
+  });
+
+  it("if its table cannot be compared up to the same point, nobody is said to be out of it", async () => {
+    const asked = {
+      measures: ["venta", "venta_comparable"],
+      compare: oneMonth,
+      filters: [september],
+      until: "same_point",
+    };
+    const answer = await ask(asked, { model: withSets(), now: "2026-09-15T18:00:00Z" });
+    expect(cents(answer.rows[0]?.[0])).toBe(net(lines().filter(inSeptember)));
+    expect(answer.rows[0]?.[4]).toBeNull();
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta_comparable",
+      reason: "after_today",
+      name: "comparables",
+    });
+    expect(answer).not.toHaveProperty("sets");
+  });
+
+  it("which stores are in it does not depend on the other filters", async () => {
+    const rows = moved();
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    // A store in the set did not sell this brand in August, and sold others.
+    const late = must([...stores].sort()[0]);
+    const brand = must(
+      rows.find((row) => row.tienda === late && inSeptember(row) && row.marca !== null)?.marca,
+    );
+    const { marca_id } = must(data.records("marcas").find((row) => row.nombre === brand));
+    const query = must(must(moving().queries).venta_lineas);
+    const setup: Setup = {
+      queries: {
+        venta_lineas: `${query} and (tienda_id = ${numberOf(late)} and marca_id = ${marca_id}
+          and fecha_negocio < '2026-09-01') is not true`,
+      },
+    };
+    const wanted = rows.filter(
+      (row) => inSeptember(row) && row.marca === brand && stores.has(row.tienda ?? ""),
+    );
+    const answer = await ask(
+      {
+        measures: ["venta_comparable"],
+        compare: oneMonth,
+        filters: [september, { field: "marca", op: "eq", value: brand }],
+      },
+      { model: withSets(), setup },
+    );
+    expect(wanted.some((row) => row.tienda === late)).toBe(true);
+    expect(cents(answer.rows[0]?.[0])).toBe(net(wanted));
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("inside a formula, the same measure counts with the set and without it", async () => {
+    const rows = moved();
+    const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+    const stores = both(now, before);
+    const inside = (list: readonly Line[]) => list.filter((row) => stores.has(row.tienda ?? ""));
+    const tickets = (list: readonly Line[]) => new Set(list.map((row) => row.venta_id)).size;
+    const the = withSets(
+      {
+        ticket: "[venta] / [boletas]",
+        cuanto: "[venta_comparable] / [venta]",
+        sube: "CHANGE([venta_comparable])",
+        suma: "[ticket_comparable] - [ticket]",
+      },
+      (m) => {
+        // It is of its own by using another one: all that goes in below is of the set.
+        m.measures.ticket_comparable = { ...formulaMeasure("[ticket]"), sets: ["comparables"] };
+      },
+    );
+    const answer = await ask(
+      {
+        measures: ["cuanto", "sube", "ticket_comparable", "suma"],
+        compare: oneMonth,
+        filters: [september],
+      },
+      { model: the, setup: moving() },
+    );
+    const ticket = (list: readonly Line[]) => net(list) / 100 / tickets(list);
+    const at = (name: string, part?: string) =>
+      Number(
+        answer.rows[0]?.[answer.columns.findIndex((one) => one.name === name && one.part === part)],
+      );
+    expect(at("cuanto")).toBeCloseTo(net(inside(now)) / net(now), 9);
+    expect(at("cuanto", "comparison")).toBeCloseTo(net(inside(before)) / net(before), 9);
+    expect(at("sube")).toBeCloseTo(net(inside(now)) / net(inside(before)) - 1, 9);
+    expect(at("ticket_comparable")).toBeCloseTo(ticket(inside(now)), 6);
+    expect(at("suma")).toBeCloseTo(ticket(inside(now)) - ticket(now), 6);
+  });
+
+  it("without comparing, they are those that have a figure in the period", async () => {
+    const answer = await ask(
+      { measures: ["venta_comparable"], filters: [september] },
+      { model: withSets(), setup: moving() },
+    );
+    // A sale without a store is of none of them.
+    const now = moved().filter((row) => inSeptember(row) && row.tienda !== null);
+    expect(cents(answer.rows[0]?.[0])).toBe(net(now));
+    expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+  });
+
+  describe("a short period", () => {
+    const day = "2026-09-18";
+    const holiday = between(day, day);
+    /** That day only two stores opened, and all of them the rest of the week. */
+    const few = () => named().slice(2, 4);
+    const setup = () =>
+      without(`fecha_negocio = '${day}' and tienda_id not in (${few().map(numberOf).join(", ")})`);
+    const rows = () => lines().filter((row) => row.day !== day || few().includes(row.tienda ?? ""));
+
+    it("looks back the days the set says, in each of the two", async () => {
+      const the = withSets({}, () => {}, 7);
+      const question = { measures: ["venta_comparable"], compare: weekBefore, filters: [holiday] };
+      const answer = await ask(question, { model: the, setup: setup() });
+      const week = (last: string) => (row: Line) => row.day > plus(last, -7) && row.day <= last;
+      const before = plus(day, -7);
+      const stores = both(rows().filter(week(day)), rows().filter(week(before)));
+      const inside = rows().filter((row) => stores.has(row.tienda ?? ""));
+      expect(stores.size).toBeGreaterThan(2);
+      const [row = []] = answer.rows;
+      expect(cents(row[0])).toBe(net(inside.filter((one) => one.day === day)));
+      expect(cents(row[1])).toBe(net(inside.filter((one) => one.day === before)));
+      expect(answer.sets).toEqual([
+        {
+          name: "comparables",
+          values: stores.size,
+          widened: {
+            current: { from: plus(day, -6), to: day },
+            compared: { from: plus(before, -6), to: before },
+          },
+        },
+      ]);
+    });
+
+    it("if the set does not say it, only the day itself", async () => {
+      const question = { measures: ["venta_comparable"], compare: weekBefore, filters: [holiday] };
+      const answer = await ask(question, { model: withSets(), setup: setup() });
+      const stores = both(
+        rows().filter((row) => row.day === day),
+        rows().filter((row) => row.day === plus(day, -7)),
+      );
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      expect(stores.size).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it("with a calendar of loose days, it looks only at the days that are compared", async () => {
+    // The 5th is compared with August 20, and the 6th with the 3rd: what is in between is not looked at.
+    const alignment = new Map([
+      ["2026-09-05", "2026-08-20"],
+      ["2026-09-06", "2026-08-03"],
+    ]);
+    const pairs = [...alignment.values()];
+    const gone = `tienda_id = ${numberOf(opened())} and fecha_negocio in ('${pairs.join("', '")}')`;
+    const answer = await ask(
+      {
+        measures: ["venta_comparable"],
+        compare: { kind: "rule", name: "evento" },
+        filters: [between("2026-09-05", "2026-09-06")],
+      },
+      {
+        model: withSets(),
+        setup: without(gone),
+        rule: async () => ({
+          kind: "calendar",
+          alignment: {
+            pairs: alignment,
+            range: { from: "2026-08-03", to: "2026-08-20" },
+            contiguous: false,
+          },
+        }),
+      },
+    );
+    const rows = lines().filter((row) => !(row.tienda === opened() && pairs.includes(row.day)));
+    const stores = both(
+      rows.filter((row) => alignment.has(row.day)),
+      rows.filter((row) => pairs.includes(row.day)),
+    );
+    expect(stores.has(opened())).toBe(false);
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("without anyone in it there is no row, and not all of them", async () => {
+    // Nobody sold in August.
+    const answer = await ask(
+      {
+        measures: ["venta_comparable", "venta"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+      },
+      { model: withSets(), setup: without("fecha_negocio < '2026-09-01'") },
+    );
+    expect(answer.sets).toEqual([{ name: "comparables", values: 0 }]);
+    expect(answer.rows.length).toBeGreaterThan(5);
+    expect(answer.rows.every((row) => Number(row[1] ?? 0) === 0)).toBe(true);
+    expect(answer.rows.some((row) => Number(row[5]) > 0)).toBe(true);
+  });
+
+  it("each person gets the set of what they see", async () => {
+    const region = must(regions()[0]);
+    const rows = moved().filter((row) => row.region === region);
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    const answer = await ask(
+      { measures: ["venta_comparable"], compare: oneMonth, filters: [september] },
+      {
+        model: withSets(),
+        setup: { ...moving(), ...BY_REGION },
+        subject: holding([region]),
+      },
+    );
+    const now = rows.filter(inSeptember).filter((row) => stores.has(row.tienda ?? ""));
+    expect(cents(answer.rows[0]?.[0])).toBe(net(now));
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta_comparable" });
+  });
+
+  it("whoever does not see what the set is made of does not get its figures", async () => {
+    const setup: Setup = {
+      policies: {
+        tiendas: { rows: [], columns: [{ column: "nombre", class: "sensitive" }] },
+      },
+    };
+    const answer = await ask(
+      { measures: ["venta_comparable", "venta"], compare: oneMonth, filters: [september] },
+      {
+        model: withSets(),
+        setup,
+        subject: { grants: new Map(), seesSensitive: false },
+      },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(answer.rows[0]?.[4]).not.toBeNull();
+    expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta_comparable" });
+    expect(answer.sets).toEqual([{ name: "comparables", values: null }]);
+  });
+
+  it("a table that does not reach its dimension says so, and the rest comes out", async () => {
+    const answer = await ask(
+      { measures: ["presupuesto", "venta"], sets: ["comparables"], filters: [september] },
+      { model: withSets() },
+    );
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "presupuesto",
+      reason: "grain_not_available",
+      name: "tienda",
+    });
+    expect(answer.rows[0]?.[1]).not.toBeNull();
+  });
+
+  it("one whose measure can no longer be calculated leaves only its figures empty", async () => {
+    const the = withSets({}, (m) => {
+      m.sets = { comparables: { dimension: "tienda", has: "rota" } };
+      m.measures.rota = {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column: "se_fue" },
+      };
+    });
+    const answer = await ask(
+      { measures: ["venta_comparable", "venta"], filters: [september] },
+      { model: the },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(answer.rows[0]?.[1]).not.toBeNull();
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta_comparable",
+      reason: "set_not_available",
+      name: "comparables",
+    });
+  });
+
+  it("one with more values than can be looked for says so", async () => {
+    const columns = columnsOf("venta_lineas").map(({ name }) =>
+      name === "canal_id" ? "g as canal_id" : `l.${name}`,
+    );
+    const many = `select ${columns.join(", ")} from generate_series(1, 10001) g
+      cross join (select * from ref.venta_lineas where fecha_negocio = '2026-09-02' limit 1) l`;
+    const the = withSets({}, (m) => {
+      m.sets = { comparables: { dimension: "canal", has: "lineas" } };
+    });
+    expect(
+      await reasonOf(
+        ask(
+          { measures: ["venta_comparable"], filters: [september] },
+          { model: the, setup: { queries: { venta_lineas: many } } },
+        ),
+      ),
+    ).toBe("set_too_large");
   });
 });
 

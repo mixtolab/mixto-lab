@@ -1399,6 +1399,305 @@ describe("un widget de una página que pregunta al modelo", () => {
     ]);
   });
 
+  describe("compared with another period, and only with a set (ADR 0410 and 0411)", () => {
+    const SEPTEMBER = ["2026-09-01", "2026-09-30"] as const;
+    const AUGUST = ["2026-08-01", "2026-08-31"] as const;
+    const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+    let dated: string;
+    /** A store that opened in September: it has nothing in August. */
+    let newStore: string;
+
+    beforeAll(async () => {
+      newStore = String((await oracle("select min(tienda_id) from ref.venta_lineas"))[0]?.[0]);
+      const lines = await publishedDataset(
+        "Lines with a new store",
+        `select * from ref.venta_lineas
+         where not (tienda_id = '${newStore}' and fecha_negocio < '2026-09-01')`,
+        {
+          parameters: [],
+          columns: columnsOf("venta_lineas"),
+          references: [],
+          summaryOf: null,
+        },
+      );
+      const sum = (column: string, more: Record<string, unknown> = {}) => ({
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column },
+        ...more,
+      });
+      dated = await publishedModelOf("Compared on a page", {
+        schemaVersion: 3,
+        tables: {
+          lineas: {
+            kind: "rows",
+            datasetId: lines,
+            key: ["venta_id", "linea"],
+            date: { column: "fecha_negocio", kind: "local", grain: "day" },
+          },
+          tiendas: { kind: "rows", datasetId: stores, key: ["tienda_id"] },
+        },
+        relations: {
+          linea_tienda: {
+            from: "lineas",
+            to: "tiendas",
+            on: [{ from: "tienda_id", to: "tienda_id" }],
+            cardinality: "many_to_one",
+            default: true,
+          },
+        },
+        dimensions: {
+          region: { table: "tiendas", column: "region" },
+          tienda: { table: "lineas", column: "tienda_id" },
+        },
+        hierarchies: {},
+        time: { dimension: "fecha", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+        sets: { comparables: { dimension: "tienda", has: "lineas" } },
+        measures: {
+          venta: sum("importe_neto"),
+          unidades: sum("unidades"),
+          lineas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
+          sube: {
+            value: {
+              kind: "formula",
+              formula: { kind: "call", fn: "change", args: [{ kind: "measure", name: "venta" }] },
+            },
+          },
+        },
+        openTables: [],
+      });
+    });
+
+    const asked = (more: Record<string, unknown>) => ({
+      measures: ["venta"],
+      by: [{ dimension: "region" }],
+      filters: [{ field: "fecha", op: "between", value: { kind: "value", value: [...SEPTEMBER] } }],
+      slots: { rows: ["region"], values: ["venta"] },
+      ...more,
+    });
+    const publish = async (modelData: Record<string, unknown>) => {
+      const made = await createPage(pages(), ana, {
+        workspaceId,
+        name: `Compared ${uuidv7()}`,
+        slug: `compared-${uuidv7().slice(-12)}`,
+        folder: null,
+        document: {
+          ...documentOf([table("w1", 0, modelData)], dated),
+          schemaVersion: 9,
+          measures: {},
+          variables: {
+            contra: { type: "comparison", default: null },
+            universo: { type: "choice", default: null },
+          },
+        },
+      });
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+      return { target, versionId: made.version.id };
+    };
+    const open = async (
+      { target, versionId }: Awaited<ReturnType<typeof publish>>,
+      variables: Record<string, unknown> = {},
+      actor: Actor = ana,
+    ) => {
+      const parts = await servePageData(
+        pages(),
+        actor,
+        target,
+        { versionId, widgets: ["w1"], variables, strict: true },
+        pageDataProvider(makeDeps(), actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+        }),
+      );
+      for await (const part of parts) {
+        if (part.status === "ok") return part.data;
+        throw new Error(JSON.stringify(part));
+      }
+      throw new Error("The widget has no data");
+    };
+    const sums = async ([from, to]: readonly [string, string], where = "true") =>
+      new Map(
+        (
+          await oracle(
+            `select s.region, sum(l.importe_neto) from ref.venta_lineas l
+             left join ref.tiendas s on s.tienda_id = l.tienda_id
+             where not (l.tienda_id = '${newStore}' and l.fecha_negocio < '2026-09-01')
+               and l.fecha_negocio between '${from}' and '${to}' and ${where} group by 1`,
+          )
+        ).map(([name, total]) => [name, Number(total)] as const),
+      );
+    const read = (data: Awaited<ReturnType<typeof open>>) => {
+      const { comparison } = data.main;
+      if (comparison === undefined || "failed" in comparison)
+        throw new Error("It was not compared");
+      const now = new Map(data.main.rows.map(([name, value]) => [name, Number(value)]));
+      const before = new Map(
+        data.main.rows.map(([name], at) => [name, Number(comparison.values[at]?.[0])]),
+      );
+      return { comparison, now, before };
+    };
+
+    it("brings the figure of the other period beside each row, and no column of its own", async () => {
+      const data = await open(await publish(asked({ compare: { against: oneMonth } })));
+      const { comparison, now, before } = read(data);
+      expect(data.main.columns.map((one) => one.name)).toEqual(["region", "venta"]);
+      expect(data.main.rows.every((row) => row.length === 2)).toBe(true);
+      expect(now).toEqual(await sums(SEPTEMBER));
+      // The sales without a store are all of September: in August they add up to zero.
+      expect(before).toEqual(new Map([[null, 0], ...(await sums(AUGUST))]));
+      expect(comparison).toMatchObject({
+        against: { kind: "shift" },
+        measures: ["venta"],
+        periods: {
+          current: { from: SEPTEMBER[0], to: SEPTEMBER[1] },
+          comparison: { from: AUGUST[0], to: AUGUST[1] },
+          inProgress: false,
+        },
+      });
+    });
+
+    it("gives each person the two periods of the rows they see", async () => {
+      const page = await publish(asked({ compare: { against: oneMonth } }));
+      for (const actor of [beto, elena]) {
+        const { now, before } = read(await open(page, {}, actor));
+        expect(now).toEqual(await sums(SEPTEMBER, `s.region = '${region}'`));
+        expect(before).toEqual(await sums(AUGUST, `s.region = '${region}'`));
+      }
+      expect((await open(page, {}, dario)).main.rows).toEqual([]);
+    });
+
+    it("a control says against what and with which set, and with nothing chosen neither goes", async () => {
+      const page = await publish(
+        asked({
+          compare: { against: { kind: "variable", name: "contra" } },
+          sets: [{ kind: "variable", name: "universo" }],
+        }),
+      );
+      const plain = await open(page);
+      expect(plain.main).not.toHaveProperty("comparison");
+      expect(new Map(plain.main.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+        await sums(SEPTEMBER),
+      );
+      const { now, before } = read(await open(page, { contra: oneMonth, universo: "comparables" }));
+      const old = `l.tienda_id <> '${newStore}'`;
+      const both = `${old} and l.tienda_id in (
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${SEPTEMBER[0]}' and '${SEPTEMBER[1]}'
+        intersect
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${AUGUST[0]}' and '${AUGUST[1]}')`;
+      expect(now).toEqual(await sums(SEPTEMBER, both));
+      expect(before).toEqual(await sums(AUGUST, both));
+      expect(now).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("against another of its measures, without another period", async () => {
+      const data = await open(
+        await publish(
+          asked({
+            measures: ["venta", "unidades"],
+            slots: { rows: ["region"], values: ["venta", "unidades"] },
+            compare: { against: { kind: "measure", field: "unidades" } },
+          }),
+        ),
+      );
+      expect(data.main.comparison).toEqual({
+        against: { kind: "measure", field: "unidades" },
+        periods: null,
+        measures: ["venta"],
+        values: data.main.rows.map((row) => [row[2]]),
+      });
+    });
+
+    it("if the other period cannot be read, the figures arrive and only the comparison fails", async () => {
+      const calendar = await publishedDataset(
+        "Calendar of a page",
+        `select d::date as day, (d - interval '28 days')::date as before
+         from generate_series(date '2026-09-01', date '2026-09-30', interval '1 day') as g(d)`,
+        {
+          parameters: [],
+          columns: [plainColumn("day", "date"), plainColumn("before", "date")],
+          references: [],
+          summaryOf: null,
+        },
+      );
+      await createComparisonRule({ db }, ana, {
+        workspaceId,
+        name: "four_weeks",
+        alignment: {
+          kind: "calendar",
+          datasetId: calendar,
+          dateColumn: "day",
+          compareColumn: "before",
+        },
+      });
+      const page = await publish(
+        asked({ compare: { against: { kind: "rule", name: "four_weeks" } } }),
+      );
+      const { comparison, before } = read(await open(page));
+      expect(comparison.against).toEqual({ kind: "calendar" });
+      expect(before).toEqual(await sums(["2026-08-04", "2026-09-02"]));
+
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: calendar,
+        rows: [],
+        columns: [{ column: "before", class: "hidden" }],
+      });
+      const data = await open(page, {}, beto);
+      expect(data.main.comparison).toEqual({ failed: true, cause: "no_access" });
+      expect(new Map(data.main.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+        await sums(SEPTEMBER, `s.region = '${region}'`),
+      );
+    });
+
+    it("orders by what changed and keeps the ones that grew the most", async () => {
+      const sort = [{ field: "venta", direction: "desc", part: "change" }];
+      const limited = await open(
+        await publish(
+          asked({ compare: { against: oneMonth }, sort, limit: { count: 2, rest: false } }),
+        ),
+      );
+      const [now, before] = [await sums(SEPTEMBER), await sums(AUGUST)];
+      const grown = [...now]
+        .filter(([name]) => before.has(name))
+        .map(([name, value]) => [name, value / (before.get(name) ?? 0) - 1] as const)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name]) => name);
+      expect(limited.main.rows.map(([name]) => name)).toEqual(grown.slice(0, 2));
+    });
+
+    it("a measure that looks at the other period can be published once its widget compares", async () => {
+      const growth = {
+        measures: ["sube"],
+        slots: { rows: ["region"], values: ["sube"] },
+      };
+      const data = await open(await publish(asked({ ...growth, compare: { against: oneMonth } })));
+      const [now, before] = [await sums(SEPTEMBER), await sums(AUGUST)];
+      for (const [name, value] of data.main.rows) {
+        const was = before.get(name);
+        // From nothing there is no percentage.
+        if (was === undefined) expect(value).toBeNull();
+        else expect(Number(value)).toBeCloseTo((now.get(name) ?? 0) / was - 1, 9);
+      }
+      expect((await failure(publish(asked(growth)))).details.problems).toEqual([
+        expect.objectContaining({
+          params: { problem: "comparison_required", name: "sube" },
+        }),
+      ]);
+    });
+
+    it("does not publish a set its model does not have", async () => {
+      const sets = [{ kind: "value", value: "cerradas" }];
+      expect((await failure(publish(asked({ sets })))).details.problems).toEqual([
+        expect.objectContaining({
+          path: "/widgets/0/modelData",
+          reason: "model_question",
+          params: { problem: "unknown_name", name: "cerradas" },
+        }),
+      ]);
+    });
+  });
+
   describe("with what its rows are parts of (ADR 0403)", () => {
     const own = (agg: string) => ({
       columns: {
@@ -1742,7 +2041,7 @@ describe("un widget de una página que pregunta al modelo", () => {
     );
   });
 
-  it("no publica una métrica que pide comparar, que un widget todavía no hace", async () => {
+  it("no publica una métrica que pide comparar en un widget que no compara", async () => {
     const own = await publishedModelOf(`Comparado ${uuidv7()}`, {
       schemaVersion: 2,
       tables: { tiendas: { kind: "rows", datasetId: stores, key: ["tienda_id"] } },

@@ -1,0 +1,630 @@
+{
+  "schemaVersion": 3,
+  "tables": {
+    "ventas": {
+      "label": "Ventas",
+      "datasetId": "0190bbbb-0000-7000-8000-000000000001",
+      "params": {
+        "solo_cerradas": true,
+        "rango": [
+          "2024-01-01",
+          "2031-12-31"
+        ],
+        "canales": [
+          "web",
+          "local"
+        ]
+      },
+      "kind": "rows",
+      "key": [
+        "venta_id",
+        "linea"
+      ],
+      "date": {
+        "column": "momento",
+        "kind": "instant",
+        "grain": "hour"
+      },
+      "otherDates": {
+        "despacho": {
+          "label": "Fecha de despacho",
+          "column": "dia_despacho",
+          "kind": "local",
+          "grain": "day"
+        }
+      }
+    },
+    "encabezados": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000002",
+      "kind": "rows",
+      "key": [
+        "venta_id"
+      ]
+    },
+    "sucursales": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000003",
+      "kind": "rows",
+      "key": [
+        "sucursal_id"
+      ]
+    },
+    "sucursal_ficha": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000004",
+      "kind": "rows"
+    },
+    "zona_vigente": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000005",
+      "kind": "rows"
+    },
+    "productos": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000006",
+      "kind": "rows",
+      "key": [
+        "producto_id"
+      ]
+    },
+    "existencias": {
+      "label": "Existencias",
+      "description": "Una foto por día.\nNo se suma entre días.",
+      "datasetId": "0190bbbb-0000-7000-8000-000000000007",
+      "kind": "snapshot",
+      "key": [
+        "sucursal_id",
+        "producto_id"
+      ],
+      "date": {
+        "column": "dia",
+        "kind": "local",
+        "grain": "day"
+      },
+      "gaps": "none"
+    },
+    "saldos": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000008",
+      "kind": "snapshot",
+      "key": [
+        "sucursal_id"
+      ],
+      "date": {
+        "column": "anotado",
+        "kind": "instant",
+        "grain": "day"
+      },
+      "gaps": "carry"
+    },
+    "metas": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000009",
+      "kind": "rows",
+      "date": {
+        "column": "periodo",
+        "kind": "local",
+        "grain": "temporada"
+      }
+    },
+    "calendario": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000010",
+      "kind": "rows",
+      "key": [
+        "dia"
+      ]
+    },
+    "tasas": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000011",
+      "kind": "rows",
+      "key": [
+        "dia",
+        "moneda"
+      ]
+    }
+  },
+  "relations": {
+    "venta_encabezado": {
+      "from": "ventas",
+      "to": "encabezados",
+      "on": [
+        {
+          "from": "venta_id",
+          "to": "venta_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "venta_sucursal": {
+      "label": "Dónde se vendió",
+      "from": "ventas",
+      "to": "sucursales",
+      "on": [
+        {
+          "from": "sucursal_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "venta_sucursal_entrega": {
+      "label": "Dónde se entregó",
+      "from": "ventas",
+      "to": "sucursales",
+      "on": [
+        {
+          "from": "entrega_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": false
+    },
+    "venta_producto": {
+      "from": "ventas",
+      "to": "productos",
+      "on": [
+        {
+          "from": "producto_id",
+          "to": "producto_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "sucursal_con_ficha": {
+      "from": "sucursales",
+      "to": "sucursal_ficha",
+      "on": [
+        {
+          "from": "sucursal_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "one_to_one",
+      "default": true
+    },
+    "venta_zona": {
+      "from": "ventas",
+      "to": "zona_vigente",
+      "on": [
+        {
+          "from": "sucursal_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true,
+      "validity": {
+        "since": "desde",
+        "until": "hasta",
+        "kind": "local",
+        "at": {
+          "column": "momento",
+          "kind": "instant"
+        }
+      }
+    },
+    "existencia_sucursal": {
+      "from": "existencias",
+      "to": "sucursales",
+      "on": [
+        {
+          "from": "sucursal_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "existencia_producto": {
+      "from": "existencias",
+      "to": "productos",
+      "on": [
+        {
+          "from": "producto_id",
+          "to": "producto_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "saldo_sucursal": {
+      "from": "saldos",
+      "to": "sucursales",
+      "on": [
+        {
+          "from": "sucursal_id",
+          "to": "sucursal_id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    }
+  },
+  "dimensions": {
+    "sucursal": {
+      "label": "Sucursal",
+      "table": "sucursales",
+      "column": "nombre"
+    },
+    "zona": {
+      "table": "zona_vigente",
+      "column": "zona"
+    },
+    "familia": {
+      "table": "productos",
+      "column": "familia"
+    },
+    "producto": {
+      "table": "productos",
+      "column": "nombre"
+    },
+    "apertura": {
+      "table": "sucursales",
+      "column": "apertura",
+      "date": "local"
+    },
+    "feriado": {
+      "table": "calendario",
+      "column": "feriado"
+    }
+  },
+  "hierarchies": {
+    "por_producto": {
+      "label": "Producto",
+      "levels": [
+        "familia",
+        "producto"
+      ]
+    }
+  },
+  "measures": {
+    "venta": {
+      "label": "Venta neta",
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "neto"
+      },
+      "format": {
+        "kind": "currency",
+        "decimals": 0,
+        "currency": {
+          "kind": "column",
+          "columns": [
+            {
+              "table": "ventas",
+              "column": "moneda"
+            },
+            {
+              "table": "sucursales",
+              "column": "moneda"
+            }
+          ],
+          "fallback": "QAA"
+        }
+      }
+    },
+    "kilos": {
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "peso"
+      },
+      "format": {
+        "kind": "number",
+        "decimals": 1,
+        "unit": "kg"
+      }
+    },
+    "clientes": {
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "count_distinct",
+        "column": "cliente_id",
+        "columnTable": "encabezados"
+      }
+    },
+    "lineas": {
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "count_rows"
+      }
+    },
+    "descuento": {
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "avg",
+        "column": "descuento"
+      },
+      "format": {
+        "kind": "percent"
+      }
+    },
+    "ultima_venta": {
+      "table": "ventas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "max",
+        "column": "momento"
+      }
+    },
+    "meta": {
+      "table": "metas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "monto"
+      },
+      "format": {
+        "kind": "currency",
+        "currency": {
+          "kind": "fixed",
+          "currency": "QBB"
+        }
+      }
+    },
+    "existencia": {
+      "table": "existencias",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "unidades"
+      },
+      "overTime": "last"
+    },
+    "saldo": {
+      "table": "saldos",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "monto"
+      },
+      "format": {
+        "kind": "currency",
+        "currency": {
+          "kind": "workspace"
+        }
+      },
+      "overTime": "average"
+    },
+    "margen": {
+      "label": "Margen",
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "sum",
+          "args": [
+            {
+              "kind": "call",
+              "fn": "subtract",
+              "args": [
+                {
+                  "kind": "column",
+                  "table": "ventas",
+                  "name": "neto"
+                },
+                {
+                  "kind": "call",
+                  "fn": "multiply",
+                  "args": [
+                    {
+                      "kind": "column",
+                      "table": "ventas",
+                      "name": "unidades"
+                    },
+                    {
+                      "kind": "column",
+                      "table": "productos",
+                      "name": "costo"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "currency": {
+          "kind": "column",
+          "columns": [
+            {
+              "table": "ventas",
+              "column": "moneda"
+            }
+          ],
+          "fallback": "QAA"
+        }
+      },
+      "format": {
+        "kind": "currency",
+        "decimals": 0
+      }
+    },
+    "cumplimiento": {
+      "description": "La venta sobre su meta.",
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "divide",
+          "args": [
+            {
+              "kind": "measure",
+              "name": "venta"
+            },
+            {
+              "kind": "measure",
+              "name": "meta"
+            }
+          ]
+        }
+      },
+      "format": {
+        "kind": "percent",
+        "decimals": 1
+      }
+    },
+    "cumplimiento_a_tiempo": {
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "if",
+          "args": [
+            {
+              "kind": "call",
+              "fn": "greater",
+              "args": [
+                {
+                  "kind": "measure",
+                  "name": "cumplimiento"
+                },
+                {
+                  "kind": "value",
+                  "type": "decimal",
+                  "value": "0.95"
+                }
+              ]
+            },
+            {
+              "kind": "value",
+              "type": "text",
+              "value": "sí"
+            },
+            {
+              "kind": "value",
+              "type": "text",
+              "value": "no"
+            }
+          ]
+        }
+      }
+    },
+    "parte_del_total": {
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "divide",
+          "args": [
+            {
+              "kind": "measure",
+              "name": "venta"
+            },
+            {
+              "kind": "call",
+              "fn": "total",
+              "args": [
+                {
+                  "kind": "measure",
+                  "name": "venta"
+                },
+                {
+                  "kind": "column",
+                  "name": "familia"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "format": {
+        "kind": "percent"
+      }
+    },
+    "lineas_en_feriado": {
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "countrows",
+          "args": [
+            {
+              "kind": "table",
+              "name": "ventas"
+            },
+            {
+              "kind": "call",
+              "fn": "equal",
+              "args": [
+                {
+                  "kind": "column",
+                  "table": "calendario",
+                  "name": "feriado"
+                },
+                {
+                  "kind": "value",
+                  "type": "boolean",
+                  "value": true
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "existencia_media": {
+      "value": {
+        "kind": "formula",
+        "formula": {
+          "kind": "call",
+          "fn": "sum",
+          "args": [
+            {
+              "kind": "column",
+              "table": "existencias",
+              "name": "unidades"
+            }
+          ]
+        }
+      },
+      "format": {
+        "kind": "number",
+        "decimals": 0,
+        "unit": "cajas"
+      },
+      "overTime": "average"
+    }
+  },
+  "time": {
+    "label": "Fecha",
+    "dimension": "fecha",
+    "zone": "Asia/Kolkata",
+    "weekStart": 7,
+    "yearStartMonth": 4,
+    "calendar": {
+      "table": "calendario",
+      "dayColumn": "dia",
+      "levels": [
+        {
+          "label": "Temporada",
+          "name": "temporada",
+          "column": "temporada"
+        },
+        {
+          "name": "semana_propia",
+          "column": "semana"
+        }
+      ]
+    }
+  },
+  "rates": {
+    "table": "tasas",
+    "dateColumn": "dia",
+    "dateKind": "local",
+    "currencyColumn": "moneda",
+    "valueColumn": "valor",
+    "baseCurrency": "QCC",
+    "maxAgeDays": 7,
+    "dateUsed": "asked"
+  },
+  "openTables": [
+    {
+      "table": "metas",
+      "attribute": "zona"
+    }
+  ]
+}

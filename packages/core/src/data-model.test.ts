@@ -65,14 +65,14 @@ describe("el documento del modelo", () => {
   });
 
   it("uno de una versión más nueva no se abre ni se recorta", () => {
-    expect(problemsOf({ ...all, schemaVersion: 3 })).toEqual(["/schemaVersion newer_version"]);
+    expect(problemsOf({ ...all, schemaVersion: 4 })).toEqual(["/schemaVersion newer_version"]);
   });
 
   it("uno de la versión 1 se abre sin cambiar ninguna medida", () => {
     const old = fixture("all-parts", 1);
     const opened = validateDataModel(old);
     expect(opened.ok && opened.upgradedFrom).toBe(1);
-    expect(serializeDataModel(valid(old))).toEqual({ ...old, schemaVersion: 2 });
+    expect(serializeDataModel(valid(old))).toEqual({ ...old, schemaVersion: 3 });
     // And one that says it is from 1 does not bring silently what belongs to 2.
     const formula = { value: { kind: "formula", formula: { kind: "measure", name: "venta" } } };
     expect(problemsOf(change(all, "/measures/doble", formula))).toEqual([]);
@@ -80,6 +80,79 @@ describe("el documento del modelo", () => {
     expect(problemsOf(change(old, "/rates/dateUsed", "asked"))).toEqual([
       "/rates/dateUsed unknown_key",
     ]);
+  });
+});
+
+describe("the sets of a model (ADR 0410)", () => {
+  const sets = fixture("sets");
+
+  it("one of version 2 says the same, and cannot bring what belongs to 3", () => {
+    const old = fixture("all-parts", 2);
+    const opened = validateDataModel(old);
+    expect(opened.ok && opened.upgradedFrom).toBe(2);
+    expect(serializeDataModel(valid(old))).toEqual({ ...old, schemaVersion: 3 });
+    expect(problemsOf({ ...sets, schemaVersion: 2 })).toEqual(
+      expect.arrayContaining(["/sets unknown_key"]),
+    );
+  });
+
+  it("a model with one is kept whole", () => {
+    expect(serializeDataModel(valid(sets))).toEqual(sets);
+  });
+
+  const set = "/sets/con_movimiento";
+  it.each<[string, string, unknown, string[]]>([
+    [
+      "a dimension that is not there",
+      `${set}/dimension`,
+      "ala",
+      [`${set}/dimension unknown_dimension`],
+    ],
+    ["the date of the model", `${set}/dimension`, "dia", [`${set}/dimension set_of_dates`]],
+    ["a measure that is not there", `${set}/has`, "camas_libres", [`${set}/has unknown_name`]],
+    [
+      "a measure that looks at a set, also at this one",
+      `${set}/has`,
+      "camas_en_uso",
+      [`${set}/has set_measure_not_plain`],
+    ],
+    [
+      "a measure that looks at a set nobody declared",
+      "/measures/camas_en_uso/sets",
+      ["cerrados"],
+      ["/measures/camas_en_uso/sets/0 unknown_set"],
+    ],
+    [
+      "the same set twice on a measure",
+      "/measures/camas_en_uso/sets",
+      ["con_movimiento", "con_movimiento"],
+      ["/measures/camas_en_uso/sets/1 repeated"],
+    ],
+    [
+      "a table that does not reach what the set is made of",
+      "/relations/cama_pabellon",
+      undefined,
+      ["/measures/camas_en_uso/sets/0 unreachable_table"],
+    ],
+    [
+      "one day back, which is the period itself",
+      `${set}/atLeastDays`,
+      1,
+      [`${set}/atLeastDays too_small`],
+    ],
+  ])("refuses %s", (_name, path, value, expected) => {
+    expect(problemsOf(change(sets, path, value))).toEqual(expected);
+  });
+
+  it("a measure that looks at the other period does not say which values have it", () => {
+    const grown = {
+      value: {
+        kind: "formula",
+        formula: { kind: "call", fn: "change", args: [{ kind: "measure", name: "atenciones" }] },
+      },
+    };
+    const changed = change(change(sets, "/measures/crece", grown), `${set}/has`, "crece");
+    expect(problemsOf(changed)).toEqual([`${set}/has set_measure_not_plain`]);
   });
 });
 
@@ -813,7 +886,7 @@ describe("el modelo contra sus datasets", () => {
 });
 
 describe("el registro", () => {
-  it("el tipo de documento es data-model, versión 2", () => {
-    expect([dataModelDocument.kind, dataModelDocument.currentVersion]).toEqual(["data-model", 2]);
+  it("el tipo de documento es data-model, versión 3", () => {
+    expect([dataModelDocument.kind, dataModelDocument.currentVersion]).toEqual(["data-model", 3]);
   });
 });

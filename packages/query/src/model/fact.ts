@@ -94,6 +94,8 @@ export interface FactPlan {
   readonly conditions: readonly Condition[];
   /** Its rows are those of the period compared with. `null`: those of the question. */
   readonly compared: ComparedPeriod | null;
+  /** The sets its rows have to be in, besides the conditions: these also go in there. */
+  readonly sets: readonly string[];
   /** If something of the question does not reach the table: none of its measures is delivered. */
   readonly unavailable: Unavailable | null;
 }
@@ -229,13 +231,15 @@ function calendarFits(model: DataModel, grain: string, column: string): boolean 
 
 /**
  * How a fact table reaches each cut and filter of the question. `kept`: only those cuts, by their
- * position (those a `TOTAL` keeps). `moved`: in the period the question is compared with.
+ * position (those a `TOTAL` keeps). `moved`: in the period the question is compared with. `sets`: only the
+ * rows of those.
  */
 export function planFact(
   engine: Engine,
   fact: string,
   kept: readonly number[],
   moved: boolean,
+  sets: readonly string[] = [],
 ): FactPlan {
   const compared = moved ? engine.period : null;
   const { prepared } = engine;
@@ -394,7 +398,27 @@ export function planFact(
       unavailable ??= error.unavailable;
     }
   }
-  return { table, date, cuts, conditions, compared, unavailable };
+  for (const name of sets) {
+    const set = Object.hasOwn(model.sets ?? {}, name) ? model.sets?.[name] : undefined;
+    const read = engine.sets.found.get(name);
+    if (set === undefined || read === undefined) {
+      unavailable ??= { reason: "set_not_available", name };
+      continue;
+    }
+    if (read.kind === "unavailable") unavailable ??= { reason: read.reason, name };
+    // What whoever asks does not see is said of each measure, not of the table.
+    if (read.kind !== "values") continue;
+    try {
+      const found = resolve(set.dimension, undefined);
+      const filter = { field: set.dimension, op: "in", value: [...read.values] } as Filter;
+      // Its values are of the row itself: in the other period they are not moved.
+      conditions.push({ filter, target: found.target, ofTime: found.ofTime, placed: false });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      unavailable ??= error.unavailable;
+    }
+  }
+  return { table, date, cuts, conditions, compared, sets, unavailable };
 }
 
 // ── Measures ────────────────────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 /**
- * The page document, version 7 (ADR 0151, 0246, 0274, 0312, 0325, 0330 and 0332). Version 2 lets a
+ * The page document, version 9 (ADR 0151, 0246, 0274, 0312, 0325, 0330 and 0332). Version 2 lets a
  * widget ask for the measures of a data model; 3, compute a formula; 4, compare up to the same point;
  * 5, say the unit of the points compared; 6, group a date by a level; and 7 lets a control say which
  * column it filters. Earlier ones are converted without changing anything. A page is a JSON document
@@ -58,6 +58,8 @@ export const PAGE_MAX_WIDGETS = 200;
 export const PAGE_MAX_VARIABLES = 50;
 export const PAGE_MAX_DATASETS = 50;
 export const PAGE_MAX_MODELS = 20;
+/** Sets of a model that go together on a widget. */
+export const PAGE_MODEL_MAX_SETS = 5;
 /** Measures a page declares by itself. The rest are of its models. */
 export const PAGE_MAX_MEASURES = 100;
 /** Maximum size of the document, in bytes of its JSON in UTF-8. */
@@ -167,6 +169,9 @@ const periodComparisons = [
   z.strictObject({ kind: z.literal("rule"), name: nameSchema }),
 ] as const;
 export const comparisonSchema = z.discriminatedUnion("kind", [...periodComparisons]);
+/** What comparing adds to a figure: what it was worth in the other period, and how much it changed. */
+export const COMPARED_PARTS = ["comparison", "difference", "change"] as const;
+export type ComparedPart = (typeof COMPARED_PARTS)[number];
 
 const variableCommon = {
   /** Label for the person; without it, the control uses the name. */
@@ -361,6 +366,9 @@ export const FILTER_VARIABLE_TYPES = {
   list: ["list"],
   between: ["date_range", "list"],
 } as const satisfies Record<string, readonly PageVariableType[]>;
+
+/** The variables that say which set of a model is looked at: their choices are sets. */
+export const SET_VARIABLE_TYPES: readonly PageVariableType[] = ["choice"];
 
 /** The variables that a formula can name, the single-value ones, and what type that value is. */
 export const FORMULA_VARIABLE_TYPES = {
@@ -660,7 +668,44 @@ const modelDataV8Schema = modelDataSchema.extend({
     .optional(),
   slots: z.record(nameSchema, z.array(modelNameSchema).min(1).max(PAGE_SLOT_MAX_FIELDS)),
 });
-export type PageModelData = z.output<typeof modelDataV8Schema>;
+
+/**
+ * What the figures of a model are compared with (ADR 0411): another period, as in a dataset, or another
+ * of its measures. The period that moves is that of the date of the model, so it needs no parameter.
+ */
+const modelCompareSchema = z.strictObject({
+  against: z.discriminatedUnion("kind", [
+    ...periodComparisons,
+    /** Another of the measures the widget asks for: a goal, a budget. */
+    z.strictObject({ kind: z.literal("measure"), field: modelNameSchema }),
+    variableRefSchema,
+  ]),
+  /** How far the other period goes while the current one has not ended (ADR 0312). */
+  until: z.literal("same_point").optional(),
+});
+export type PageModelCompare = z.output<typeof modelCompareSchema>;
+
+const modelDataV9Schema = modelDataV8Schema.extend({
+  compare: modelCompareSchema.optional(),
+  /**
+   * Only with the rows of those sets of the model (ADR 0410). A variable says which one, so a control can
+   * turn it on and off: with nothing chosen it is not applied.
+   */
+  sets: z.array(filterValue(nameSchema)).min(1).max(PAGE_MODEL_MAX_SETS).optional(),
+  /** `part`: by what the measure was worth in the other period, or by how much it changed. */
+  sort: z
+    .array(
+      z.strictObject({
+        field: modelNameSchema,
+        direction: z.enum(["asc", "desc"]),
+        part: z.enum(COMPARED_PARTS).optional(),
+      }),
+    )
+    .min(1)
+    .max(10)
+    .optional(),
+});
+export type PageModelData = z.output<typeof modelDataV9Schema>;
 
 // ── Layout ─────────────────────────────────────────────────────────────────────────────
 
@@ -793,9 +838,13 @@ const pageWidgetV7Schema = pageWidgetV6Schema.extend({
    */
   filtersBy: z.strictObject({ dataset: nameSchema, column: fieldSchema }).optional(),
 });
-export const pageWidgetSchema = pageWidgetV7Schema.extend({
+const pageWidgetV8Schema = pageWidgetV7Schema.extend({
   /** From 8 on, a widget over a model can use a column the model does not declare. */
   modelData: modelDataV8Schema.optional(),
+});
+export const pageWidgetSchema = pageWidgetV8Schema.extend({
+  /** From 9 on, it is compared, it looks at the sets of its model and is ordered by what changed. */
+  modelData: modelDataV9Schema.optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -839,9 +888,12 @@ export const pageV7Schema = pageV6Schema.extend({
 export const pageV8Schema = pageV7Schema.extend({
   /** The measures of the page, by the name its widgets use. Without any, empty. */
   measures: z.record(ownNameSchema, pageMeasureSchema),
+  widgets: z.array(pageWidgetV8Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV9Schema = pageV8Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV8Schema>;
+export type Page = z.output<typeof pageV9Schema>;
 
 /** A single granularity control passed to the dataset already declares the grouping unit.
  * Plain text parameters (even one whose value happens to be "week") do not. */
@@ -870,8 +922,9 @@ export const pageDocument = defineDocument({
     6: pageV6Schema,
     7: pageV7Schema,
     8: pageV8Schema,
+    9: pageV9Schema,
   },
-  current: pageV8Schema,
+  current: pageV9Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
   // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
   // keeps comparing against the whole period.
@@ -887,6 +940,8 @@ export const pageDocument = defineDocument({
     6: (previous) => previous,
     // 8 only adds what a widget and a page bring to a model: what names the model keeps its names.
     7: (previous) => ({ ...(previous as z.output<typeof pageV7Schema>), measures: {} }),
+    // 9 only adds what a widget can ask of a model: one that asks for none of it keeps its figures.
+    8: (previous) => previous,
   },
 });
 
@@ -1883,8 +1938,8 @@ export function checkPage(page: Page): PageProblem[] {
           out.push(problem(here, "formula_cycle", { name: node.name }));
         }
       }
-      // It is worth the same in every widget: it does not follow what is chosen on the page. And a
-      // widget over a model does not say yet with which period it is compared.
+      // It is worth the same in every widget: it does not follow what is chosen on the page, nor the
+      // period one of them is compared with.
       if (node.kind === "variable") {
         out.push(problem(here, "formula_not_in_widget", { what: "variable" }));
       }
@@ -1939,8 +1994,33 @@ export function checkPage(page: Page): PageProblem[] {
     const use = (name: string, path: PropertyKey[]) => {
       if (!outputs.has(name)) out.push(problem(path, "unknown_field", { name }));
     };
+    const against = data.compare?.against;
+    if (against?.kind === "variable") {
+      useVariable(against.name, [...at, "compare", "against", "name"], ["comparison"]);
+    }
+    if (against?.kind === "measure" && outputs.get(against.field) !== "measure") {
+      const name = against.field;
+      out.push(problem([...at, "compare", "against", "field"], "unknown_field", { name }));
+    }
+    const comparesPeriods = against !== undefined && against.kind !== "measure";
     data.sort?.forEach((one, j) => {
       use(one.field, [...at, "sort", j, "field"]);
+      // Without another period there is nothing it changed from. With a variable, whoever looks can
+      // choose not to compare: there it goes by the figure.
+      if (one.part !== undefined && !comparesPeriods) {
+        out.push(
+          problem([...at, "sort", j, "part"], "formula_not_in_widget", { what: "comparison" }),
+        );
+      }
+    });
+    const sets = new Set<string>();
+    data.sets?.forEach((one, j) => {
+      const here = [...at, "sets", j];
+      const named = one.kind === "variable" ? one.name : one.value;
+      const key = `${one.kind} ${named}`;
+      if (sets.has(key)) out.push(problem(here, "duplicate_name", { name: named }));
+      sets.add(key);
+      if (one.kind === "variable") useVariable(one.name, [...here, "name"], SET_VARIABLE_TYPES);
     });
     for (const [slot, fields] of Object.entries(data.slots)) {
       fields.forEach((field, j) => {

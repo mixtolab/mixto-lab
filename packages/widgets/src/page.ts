@@ -266,6 +266,8 @@ function dataProblems(
       [...modelAt, "slots"],
       out,
     );
+    if (modelData.compare && !declared.compare)
+      out.push(problem([...modelAt, "compare"], "compare_not_allowed"));
     // That of a model brings a single result: a type that demands another shape cannot use it.
     for (const [name, decl] of Object.entries(declared.extra)) {
       if (decl.required) out.push(problem([...modelAt, "extra", name], "required"));

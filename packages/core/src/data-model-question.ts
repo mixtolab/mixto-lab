@@ -7,7 +7,12 @@
  * and 0160), with the values already resolved: there are no page variables here.
  */
 import { z } from "zod";
-import { type DataModel, dataModelCurrencySchema, dataModelTimeLevels } from "./data-model";
+import {
+  DATA_MODEL_MAX_SETS_TOGETHER,
+  type DataModel,
+  dataModelCurrencySchema,
+  dataModelTimeLevels,
+} from "./data-model";
 import { ownColumnProblems, withOwnColumns } from "./data-model-columns";
 import { usesRunning } from "./data-model-formulas";
 import type { DatasetColumnFormat, DatasetColumnType } from "./datasets";
@@ -20,6 +25,8 @@ import {
   type StructureProblemReason,
 } from "./documents-problems";
 import {
+  COMPARED_PARTS,
+  type ComparedPart,
   comparisonSchema,
   FILTER_LIST_OPS,
   FILTER_NULL_OPS,
@@ -78,14 +85,31 @@ export const dataModelQuestionSchema = z.strictObject({
     .default([]),
   /** All of them have to hold. They filter the rows of each table before computing. */
   filters: z.array(filterSchema).max(DATA_MODEL_QUESTION_MAX_FILTERS).default([]),
+  /** Only with the rows of those sets of the model: every measure looks at them (ADR 0410). */
+  sets: z.array(nameSchema).max(DATA_MODEL_MAX_SETS_TOGETHER).default([]),
   /** Relationships and other dates that are used instead of the default one. */
   relations: z.array(nameSchema).max(MAX_RELATIONS).default([]),
   /** In which currency it is to be seen. `null`: each one in its own, separately. */
   currency: dataModelCurrencySchema.nullable().default(null),
   /** Against which period it is compared: the same as in a widget, including a workspace rule. */
   compare: comparisonSchema.nullable().default(null),
+  /**
+   * How far the other period goes while this one has not ended (ADR 0312): `same_point`, up to the day
+   * that corresponds to today. Without it, whole.
+   */
+  until: z.literal("same_point").nullable().default(null),
+  /**
+   * `part`: by what the measure was worth in the other period, or by how much it changed. In a question
+   * that does not compare there is none of that, and it goes by the figure.
+   */
   sort: z
-    .array(z.strictObject({ field: asked, direction: z.enum(["asc", "desc"]) }))
+    .array(
+      z.strictObject({
+        field: asked,
+        direction: z.enum(["asc", "desc"]),
+        part: z.enum(COMPARED_PARTS).optional(),
+      }),
+    )
     .max(MAX_SORT)
     .default([]),
   /** The first N; with `rest`, the others are computed together in one row. */
@@ -214,6 +238,11 @@ export function validateDataModelQuestion(
     bad(["filters", i, "field"], reason, { name });
   });
 
+  noRepeats(question.sets, "sets");
+  question.sets.forEach((name, i) => {
+    if (!Object.hasOwn(model.sets ?? {}, name)) bad(["sets", i], "unknown_name", { name });
+  });
+
   noRepeats(question.relations, "relations");
   /**
    * Which stretch each requested relationship occupies: from one table to another, or the date of a
@@ -241,11 +270,13 @@ export function validateDataModelQuestion(
   });
 
   const wanted = new Set([...question.measures, ...question.by.map((one) => one.dimension)]);
-  noRepeats(
-    question.sort.map((one) => one.field),
-    "sort",
-    ["field"],
-  );
+  // By the figure and then by how much it changed are two orders.
+  const sorted = new Set<string>();
+  question.sort.forEach(({ field: name, part }, i) => {
+    const key = `${name} ${part ?? ""}`;
+    if (sorted.has(key)) bad(["sort", i, "field"], "repeated", { name });
+    sorted.add(key);
+  });
   question.sort.forEach(({ field: name }, i) => {
     if (!wanted.has(name)) bad(["sort", i, "field"], "not_in_question", { name });
     else if (usesRunning(model, name)) bad(["sort", i, "field"], "sort_by_running", { name });
@@ -288,6 +319,15 @@ export const DATA_MODEL_ERROR_CODES = [
   "formula_too_large",
   /** The formula uses the comparison period and the question does not compare with any. */
   "comparison_required",
+  /** The measure a set looks at cannot be given, so it is not known which values are in it. */
+  "set_not_available",
+  /** The set has more values than the ones that can be looked for. */
+  "set_too_large",
+  /**
+   * Compared up to the same point, its table already has rows of days that have not arrived: they would
+   * count on one side only.
+   */
+  "after_today",
   /** It crosses connections and the copy of some table is missing. */
   "needs_saved_copy",
   /** The policy of a dataset does not fit what it delivers (ADR 0032). */
@@ -394,7 +434,7 @@ export interface DataModelAnswerColumn {
    * figure in the other period, the difference and the change, `difference / |comparison|` (0.25 is 25 %
    * more). Whatever is not a number brings only the first.
    */
-  readonly part?: "comparison" | "difference" | "change";
+  readonly part?: ComparedPart;
   readonly type: DatasetColumnType;
   /**
    * What its dataset calls it, if it says so, only of a column the question brings (ADR 0368): what
@@ -433,11 +473,15 @@ interface DateRange {
 
 /** What the question was compared against (ADR 0162 and 0255). */
 export interface DataModelAnswerComparison {
+  /** What it turned out to be: a saved rule is a shift or a calendar. */
+  readonly against: "previous_period" | "previous_year" | "shift" | "calendar";
   readonly current: DateRange;
   /** `null`: no date has anything to compare with. */
   readonly compared: DateRange | null;
   /** The question's period has not ended yet: it is compared against a whole one. */
   readonly inProgress: boolean;
+  /** It has not ended, and it is compared only up to the day that corresponds to today. */
+  readonly samePoint?: true;
   /**
    * The dates of each period that are not compared with any of the other: 29 February against a year without
    * it. They count in the total, and not in a row per day or per week.
@@ -446,6 +490,15 @@ export interface DataModelAnswerComparison {
     readonly current: readonly string[];
     readonly compared: readonly string[];
   };
+}
+
+/** A set the figures of an answer looked at, as it came out. */
+export interface DataModelAnswerSet {
+  readonly name: string;
+  /** How many values it has. `null`: whoever asks does not see what it is made of. */
+  readonly values: number | null;
+  /** The days it was looked at in, when they are not those of the question (`atLeastDays`). */
+  readonly widened?: { readonly current: DateRange; readonly compared: DateRange | null };
 }
 
 export interface DataModelAnswer {
@@ -461,5 +514,7 @@ export interface DataModelAnswer {
   readonly rowsBeforeLimit: number;
   /** `null` if the question does not compare. */
   readonly comparison: DataModelAnswerComparison | null;
+  /** The sets that were looked at, if there was any. */
+  readonly sets?: readonly DataModelAnswerSet[];
   readonly notices: readonly DataModelNotice[];
 }

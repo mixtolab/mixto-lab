@@ -63,7 +63,7 @@ export function pageComparisonRuleNames(page: Pick<Page, "variables" | "widgets"
     }
   }
   for (const widget of page.widgets) {
-    const results = [widget.data, ...Object.values(widget.data?.extra ?? {})];
+    const results = [widget.data, widget.modelData, ...Object.values(widget.data?.extra ?? {})];
     for (const result of results) {
       const against = result?.compare?.against;
       if (against?.kind === "rule") names.add(against.name);
