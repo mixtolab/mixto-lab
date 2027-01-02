@@ -48,6 +48,7 @@ import { needsRange, type PlacedDates, sourcePeriod } from "./date-levels";
 import { addDays, dayNumber, isCalendarDate } from "./dates";
 import {
   cannotShapeInSource,
+  firstColumnsOf,
   type PushdownQuery,
   type SourceColumnRef,
   type SourceCondition,
@@ -449,11 +450,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const floats = columns.filter((column) => column.type === "float").map((column) => column.name);
   const run = async (query: PushdownQuery): Promise<SourceShapeRows> => {
     const found = await input.run({ ...query, floats });
-    const { select } = query;
-    return {
-      ...found,
-      rows: withTruths(found.rows, select.kind === "rows" ? select.fields : select.keys),
-    };
+    return { ...found, rows: withTruths(found.rows, firstColumnsOf(query)) };
   };
   const byName = new Map(columns.map((column) => [column.name, column]));
   const sourceColumn = (name: string): ResultColumn => {

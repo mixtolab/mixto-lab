@@ -149,6 +149,16 @@ export interface PushdownQuery {
   readonly formulas?: PushdownFormulas | undefined;
 }
 
+/** The columns each row of the answer starts with, as `compilePushdown` writes them. */
+export function firstColumnsOf({
+  select,
+  minimum,
+}: PushdownQuery): readonly { readonly type: CommonType }[] {
+  if (select.kind === "rows") return select.fields;
+  // Instead of the groups it brings how many do not come out: there is no key in that row.
+  return minimum?.countsBelow === true ? [] : select.keys;
+}
+
 /**
  * The rows with each yes or no said as one. A source without that type works it out as 1 or 0, and what is
  * calculated in it (ADR 0520) is of the type its formula gives, not of the one it travels with. `columns` are
