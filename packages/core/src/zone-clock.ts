@@ -108,17 +108,15 @@ export interface ZoneClock {
 
 export interface ZoneClockOptions {
   /**
-   * For reading many nearby instants, like those of a series (ADR 0187). The offset is asked of
-   * `Intl` at both edges of each UTC hour and, if it is the same, it holds for the whole hour: the
-   * instants of one same hour, and those looked at around each one, do not ask again. It assumes
-   * that no zone changes its offset twice within one same hour (ADR 0162).
+   * For reading many instants, like those of a series or of a column (ADR 0187). The offset is asked of `Intl` where
+   * each UTC day starts and, if it is the same where the next one does, it holds for the whole day; in the day of a
+   * change, the instant it changes at is found once, and holds for the rest of them. So what is asked depends on how
+   * many days are read and not on how many instants. It assumes that no zone changes its offset twice within one same
+   * day: of the 599 names of the time zone database, none has done it in less than two days.
    *
-   * It remembers each edge it asked about while the reader lives, forgetting none: what it takes up
-   * grows with what is read (each reading adds at most a few tens of edges, and in a series almost
-   * all are shared), like the series itself, which is already in memory. That is why one is built
-   * per series and released with it. A fixed cap that forgets the oldest made a shuffled series of
-   * more hours than the cap ask almost everything again: thirty times slower (review, ADR 0187).
-   * Without this option each reading is one question, which is the cheap way for a few loose
+   * It remembers each day it asked about while the reader lives, forgetting none: what it takes up grows with the days
+   * that are read, like the series itself, which is already in memory. That is why one is built per series and
+   * released with it. Without this option each reading is one question, which is the cheap way for a few loose
    * instants.
    */
   readonly series?: boolean;
@@ -199,7 +197,7 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
     );
   };
 
-  const wallOf = options.series === true ? byHour(ask) : ask;
+  const wallOf = options.series === true ? byDay(ask) : ask;
 
   const checkInstant = (instant: number): void => {
     if (!Number.isInteger(instant) || instant < FIRST_INSTANT || instant >= LAST_INSTANT) {
@@ -270,23 +268,34 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
   };
 }
 
-/**
- * The clock time with the offset asked at the edges of each UTC hour (see `series`). An hour whose
- * two edges have different offsets is that of a change: there the instant is asked about.
- */
-function byHour(ask: (instant: number) => number): (instant: number) => number {
-  const edges = new Map<number, number>();
-  const edge = (hour: number): number => {
-    const known = edges.get(hour);
+/** The clock time with the offset asked where each UTC day starts, and where it changed in it (see `series`). */
+function byDay(ask: (instant: number) => number): (instant: number) => number {
+  const offsets = new Map<number, number>();
+  const offsetAt = (day: number): number => {
+    const known = offsets.get(day);
     if (known !== undefined) return known;
-    const instant = hour * HOUR;
-    const offset = ask(instant) - instant;
-    edges.set(hour, offset);
+    const offset = ask(day * DAY) - day * DAY;
+    offsets.set(day, offset);
     return offset;
   };
+  const changes = new Map<number, number>();
+  /** The first instant of a day at which its offset is no longer the one it started with. */
+  const changeIn = (day: number, started: number): number => {
+    const known = changes.get(day);
+    if (known !== undefined) return known;
+    let before = day * DAY;
+    let after = before + DAY;
+    while (after - before > 1) {
+      const middle = Math.floor((before + after) / 2);
+      if (ask(middle) - middle === started) before = middle;
+      else after = middle;
+    }
+    changes.set(day, after);
+    return after;
+  };
   return (instant) => {
-    const hour = Math.floor(instant / HOUR);
-    const offset = edge(hour);
-    return offset === edge(hour + 1) ? instant + offset : ask(instant);
+    const day = Math.floor(instant / DAY);
+    const [started, next] = [offsetAt(day), offsetAt(day + 1)];
+    return instant + (started === next || instant < changeIn(day, started) ? started : next);
   };
 }

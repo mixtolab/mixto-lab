@@ -196,7 +196,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   if (context === undefined) {
     throw new AppError("internal", "The shape has formulas and nobody said how to calculate them");
   }
-  const zone = zoneClock(input.timezone);
+  const zone = zoneClock(input.timezone, { series: true });
   const settings: FormulaSettings = { zone, weekStart: context.weekStart, today: context.today };
 
   // ── Variables ──
