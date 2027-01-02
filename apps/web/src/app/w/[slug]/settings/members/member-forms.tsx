@@ -89,7 +89,7 @@ export function MemberRow({
   const shownName = name || email;
   const canChangeRole = roleOptions.length > 1;
   const row = {
-    icon: <Initial text={shownName} small person />,
+    icon: <Initial text={shownName} person />,
     name: (
       <>
         {shownName}

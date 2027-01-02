@@ -23,6 +23,7 @@ import {
   sameMagnitude,
   VALUE_FORMAT_KINDS,
   type ValueFormat,
+  withoutNoise,
   writtenNumbers,
 } from "./format";
 
@@ -181,7 +182,7 @@ const REGIONS: readonly { environment: FormatEnvironment; written: Written }[] =
       hugeInteger: "12'345'678'901'234'567'891",
       twoDecimals: "1'234'567.01",
       percent: "12.345%",
-      money: "CHF-1'234'567.50",
+      money: "-CHF\u00a01'234'567.50",
       moneyCompact: "CHF\u00a01.2\u00a0Mio.",
       compact: "1.2\u00a0Mio.",
       compactTwo: "1.23\u00a0Mio.",
@@ -534,6 +535,38 @@ describe("valores difíciles", () => {
     expect(write({ locale: "en" }, SECONDS, -0.0001)).toBe("0 sec");
   });
 
+  it("writes the sign of an amount before its currency, whole and short, in every language", () => {
+    // Nine of them write the whole amount the other way round, and the short one like this.
+    const signed = { kind: "currency", ...plain, decimals: 0, signed: true } as const;
+    const short = { kind: "currency", decimals: 1, compact: true, signed: true } as const;
+    const chile = { locale: "es-CL", currency: "CLP" };
+    expect(write(chile, signed, -175)).toBe("-$175");
+    expect(write(chile, signed, 7500)).toBe("+$7.500");
+    expect(write(chile, signed, 0)).toBe("$0");
+    expect(write(chile, signed, -0.2)).toBe("$0");
+    expect(write(chile, { ...signed, signed: false }, -1234567)).toBe("-$1.234.567");
+    expect(write(chile, short, -5_800_000)).toBe("-$5,8\u00a0M");
+    expect(write({ locale: "nl-NL", currency: "EUR" }, signed, -175)).toBe("-€\u00a0175");
+    expect(write({ locale: "de-CH", currency: "CHF" }, signed, -175)).toBe("-CHF\u00a0175");
+    for (const locale of [
+      "es-CL",
+      "es-VE",
+      "es-PY",
+      "nl-BE",
+      "it-CH",
+      "en-CH",
+      "es",
+      "en",
+      "ar-EG",
+    ]) {
+      for (const format of [signed, short]) {
+        const text = write({ locale, currency: "EUR" }, format, -5_800_000);
+        // The direction marks of a language written from right to left come with its sign.
+        expect(text, locale).toMatch(/^[\u200e\u200f\u061c]*[-\u2212]/);
+      }
+    }
+  });
+
   it("una variación lleva su signo, y el cero no", () => {
     const delta: ValueFormat = { kind: "percent", decimals: null, compact: false, signed: true };
     const es = { locale: "es" };
@@ -810,6 +843,13 @@ describe("el número como queda escrito (ADR 0184)", () => {
     expect(roundAsWritten(Number.NaN, 1)).toBeNaN();
     expect(roundAsWritten(0.25, 101)).toBe(0.25);
     expect(roundAsWritten(0.25, 1.5)).toBe(0.25);
+  });
+
+  it("takes the noise of its arithmetic off a number, and nothing that it brings", () => {
+    expect(withoutNoise(0.1 + 0.2)).toBe(0.3);
+    expect(withoutNoise(1.005 * 100)).toBe(100.5);
+    expect(withoutNoise(-1234567.891)).toBe(-1234567.891);
+    expect(withoutNoise(0)).toBe(0);
   });
 });
 

@@ -202,7 +202,7 @@ function Request({
     void close({ state: next, answer: answer.trim() === "" ? null : answer });
   return (
     <li className="flex gap-3 py-4 first:pt-0 last:pb-0">
-      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+      <Icon aria-hidden className="h-[1lh] w-4 shrink-0 text-primary" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex min-w-0 items-baseline justify-between gap-3">
           <p className="min-w-0 break-words">
@@ -248,9 +248,9 @@ function Request({
         {open ? null : (
           <p className="flex items-start gap-2 text-support">
             {state === "done" ? (
-              <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
+              <Check aria-hidden className="h-[1lh] w-3.5 shrink-0 text-success" />
             ) : (
-              <CircleSlash aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+              <CircleSlash aria-hidden className="h-[1lh] w-3.5 shrink-0 text-muted-foreground" />
             )}
             <span className="min-w-0 break-words">
               <b className="font-strong">{t(`state.${state}`)}</b>

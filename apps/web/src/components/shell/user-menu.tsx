@@ -37,7 +37,7 @@ export function UserMenu({
           "flex h-touch w-full min-w-0 items-center gap-2 rounded-theme px-2 text-left hover:bg-accent hover:text-accent-foreground",
         children: (
           <>
-            <Initial text={viewer.name || viewer.email} small person />
+            <Initial text={viewer.name || viewer.email} person />
             <span className={labelClass(labels, "min-w-0 flex-1 truncate text-body")}>
               {viewer.name || viewer.email}
             </span>

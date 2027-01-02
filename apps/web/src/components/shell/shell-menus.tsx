@@ -69,7 +69,7 @@ export function WorkspaceMenuPanel({
             return (
               <Menu.Item key={w.slug} asChild className={menuItem}>
                 <Link href={workspaceHref(w.slug)} aria-current={isCurrent ? "true" : undefined}>
-                  <Initial text={w.name} small />
+                  <Initial text={w.name} />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   {isCurrent ? (
                     <Check aria-label={t("currentWorkspace")} className="size-4" />

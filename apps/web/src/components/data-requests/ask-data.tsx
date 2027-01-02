@@ -129,7 +129,7 @@ export function AskData({
     >
       {asked ? (
         <p role="status" className="flex items-start gap-2 text-body">
-          <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+          <CircleCheck aria-hidden className="h-[1lh] w-4 shrink-0 text-success" />
           {t("asked")}
         </p>
       ) : (
