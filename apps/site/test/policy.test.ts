@@ -56,9 +56,11 @@ const SAID: Record<string, [inEnglish: string, inSpanish: string]> = {
   agent_call: ["what each agent read", "qué leyó cada agente"],
   analyst_turn: ["what each question to the analyst cost", "cuánto costó cada pregunta"],
   audit_log: ["The changes.", "Los cambios."],
+  dataset_draft: ["your drafts", "tus borradores"],
+  data_model_draft: ["your drafts", "tus borradores"],
+  user_page_favorite: ["your favorite pages", "tus páginas favoritas"],
+  user_page_state: ["what you last chose in each page", "lo último que elegiste en cada página"],
 };
-/** Their drafts, their favorites and what they last chose in a page: the policy does not name them. */
-const NOT_NAMED = ["data_model_draft", "dataset_draft", "user_page_favorite", "user_page_state"];
 
 it("what is kept of each person is in the policy", () => {
   const ofAPerson = read("packages/db/src/schema.ts")
@@ -67,7 +69,7 @@ it("what is kept of each person is in the policy", () => {
     .filter((table) => /\b(userId|actorId): uuid\(/.test(table))
     .map((table) => table.match(/"(\w+)"/)?.[1]);
   // A table that is not here keeps something of a person: say it in the policy, and then add it.
-  expect(ofAPerson.sort()).toEqual([...Object.keys(SAID), ...NOT_NAMED].sort());
+  expect(ofAPerson.sort()).toEqual(Object.keys(SAID).sort());
   for (const [place, { privacy }] of [en, es].entries()) {
     const policy = JSON.stringify(privacy.sections);
     for (const words of Object.values(SAID)) expect(policy).toContain(words[place]);

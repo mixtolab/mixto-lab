@@ -106,7 +106,7 @@ export const es: Words = {
         id: "se-queda",
         title: "Lo que se queda contigo",
         body: [
-          "Cada instalación guarda sus propios datos: las cuentas de quienes la usan (nombre, correo, grupos y permisos y, si tienen, la contraseña, guardada de una forma que no se puede volver a leer), las conexiones y sus credenciales, que van cifradas, y las páginas, los archivos que subes y el registro de cambios. Para proteger las cuentas guarda también la dirección y el navegador desde donde se abrió cada sesión.",
+          "Cada instalación guarda sus propios datos: las cuentas de quienes la usan (nombre, correo, grupos y permisos y, si tienen, la contraseña, guardada de una forma que no se puede volver a leer), las conexiones y sus credenciales, que van cifradas, y las páginas, los archivos que subes y el registro de cambios. Guarda también tus borradores, tus páginas favoritas y lo último que elegiste en cada página. Para proteger las cuentas guarda también la dirección y el navegador desde donde se abrió cada sesión.",
           "En la app del Mac todo eso está en tu computador. En un servidor, quien lo administra decide quién lo ve y cuánto tiempo se guarda. Si tu empresa te dio la cuenta, pregúntale a ella: nosotros no tenemos acceso.",
         ],
       },
