@@ -12,7 +12,7 @@ import type { PlotColumns } from "./columns";
 import { type EndLabels, endLabels } from "./end-labels";
 import { askLegendRoom } from "./legend-room";
 import { type ColumnsChart, levelEnds } from "./level-ends";
-import { drawingOf, init, textWidth } from "./lib";
+import { drawingOf, init, repaintAll, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
 import { outerRoom, type PlotEdges, type PlotMargins, plotEdges } from "./margins";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
@@ -57,6 +57,8 @@ export interface ChartHandle {
   setTheme(theme: ChartTheme): void;
   /** Measures its box again. */
   resize(): void;
+  /** Puts on the canvas again what was already drawn: the browser may have let go of it (`on-screen.ts`). */
+  repaint(): void;
   /** Points at a category as the cursor would; `null` stops pointing. */
   point(index: number | null): void;
   /** At which height of the box a value of the first axis goes, in pixels, and the other way. */
@@ -278,6 +280,7 @@ export function openChart(
       chart.resize();
       fitLabels();
     },
+    repaint: () => repaintAll(chart),
     point: (index) => pointAt(chart, index),
     heightOf: (value) => {
       const height: unknown = chart.convertToPixel({ yAxisIndex: 0 }, value);
