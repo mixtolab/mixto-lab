@@ -114,7 +114,7 @@ const jobOf = (
 /** What the engine gives over the same rows, separated as the thread delivers it. */
 function expected(job: ShapeJob, shape: ShapeRequest) {
   const other = job.compare?.others[0] ?? null;
-  const { current, measures, rows } = comparePeriod(
+  const { current, measures, rows, complete } = comparePeriod(
     {
       request: shape,
       context,
@@ -127,7 +127,11 @@ function expected(job: ShapeJob, shape: ShapeRequest) {
     planShift(monthBefore, CURRENT),
   );
   const values = rows.map((row) => row.values.map((value) => value.comparison));
-  return { ok: true, result: current, compared: { ok: true, aligned: { measures, values } } };
+  return {
+    ok: true,
+    result: current,
+    compared: { ok: true, aligned: { measures, values, complete } },
+  };
 }
 
 describe("comparar en el hilo de formas", () => {

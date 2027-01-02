@@ -8,7 +8,13 @@ import type { WidgetResult } from "@mixto/widgets";
 import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
 import { type ColumnGroup, canTotal, decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
 import type { PeriodName } from "@mixto/widgets-kit/compared-name";
-import { type Contrast, companionsOf, type Measure, measureOf } from "@mixto/widgets-kit/figures";
+import {
+  type Contrast,
+  companionsOf,
+  type Measure,
+  measureOf,
+  sidesOf,
+} from "@mixto/widgets-kit/figures";
 import { gatherBase, pickRows } from "@mixto/widgets-kit/gathered";
 import { barSample } from "@mixto/widgets-kit/legend";
 import { levelsAgainst } from "@mixto/widgets-kit/named-columns";
@@ -195,8 +201,11 @@ export function contrastsIn(
     const field = main.slots[part.slot]?.[part.position] ?? "";
     return main.rows.map((_, row) => comparedValue(main, row, field));
   });
-  // Of a total, only with all its parts: with one missing it would be compared with less.
+  const sides = sidesOf(main);
+  // Of a total, only with all its parts: with one missing it would be compared with less. One that
+  // had nothing is not missing.
   const before = sumOf(bases).map((value, row) =>
+    !sides.settled &&
     bases.some((base, at) => toNumber(base[row]) === null && has(parts[at]?.own, row))
       ? null
       : value,
@@ -205,6 +214,7 @@ export function contrastsIn(
     found.push({
       key: "comparison",
       ...names.period,
+      ...sides,
       position: null,
       column: own.column,
       values: before,

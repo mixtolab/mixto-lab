@@ -1432,6 +1432,63 @@ describe("un widget de una página que pregunta al modelo", () => {
     ]);
   });
 
+  it("says whether all that the other period had is in some row (ADR 0471)", () => {
+    const model: DataModel = {
+      ...emptyDataModel(),
+      measures: {
+        venta: {
+          table: "lineas",
+          value: { kind: "aggregate", agg: "sum", column: "importe_neto" },
+        },
+      },
+    };
+    const complete = (
+      level: string | null,
+      left: readonly string[],
+      more: Partial<Parameters<typeof modelResult>[1]> = {},
+    ) => {
+      const sale = { name: "venta", role: "measure", type: "decimal" } as const;
+      const result = modelResult(
+        model,
+        {
+          columns: [
+            level === null
+              ? { name: "marca", role: "dimension", type: "text" }
+              : { name: "fecha", role: "dimension", type: "date", level },
+            sale,
+            { ...sale, part: "comparison" },
+          ],
+          rows: [["2026-02-01", "1", "2"]],
+          restRow: null,
+          rowsBeforeLimit: 1,
+          comparison: {
+            against: "shift",
+            shift: { amount: 1, unit: "month" },
+            current: { from: "2026-02-01", to: "2026-02-28" },
+            compared: { from: "2026-01-01", to: "2026-01-31" },
+            inProgress: false,
+            unpaired: { current: [], compared: left },
+          },
+          notices: [],
+          ...more,
+        },
+        { value: ["venta"] },
+      );
+      const { comparison } = result;
+      return comparison && !("failed" in comparison) ? comparison.complete : "failed";
+    };
+    const left = ["2026-01-29", "2026-01-30", "2026-01-31"];
+    // Three days of January are in no day of February, and they are in the month and in each brand.
+    expect(complete("day", left)).toBe(false);
+    expect(complete("week", left)).toBe(false);
+    expect(complete("month", left)).toBe(true);
+    expect(complete(null, left)).toBe(true);
+    expect(complete("day", [])).toBe(true);
+    // With rows left out nobody knows what they had; with the one that gathers them, it is there.
+    expect(complete(null, [], { rowsBeforeLimit: 9 })).toBeUndefined();
+    expect(complete(null, [], { rowsBeforeLimit: 9, restRow: 0 })).toBe(true);
+  });
+
   describe("compared with another period, and only with a set (ADR 0430 and 0431)", () => {
     const SEPTEMBER = ["2026-09-01", "2026-09-30"] as const;
     const AUGUST = ["2026-08-01", "2026-08-31"] as const;

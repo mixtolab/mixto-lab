@@ -113,6 +113,22 @@ describe("what sums up a line", () => {
     });
   });
 
+  it("with both sides settled, is all of one against all of the other (ADR 0471)", () => {
+    const measure = { column: summed("a"), values: [10, null, 30] };
+    const before = { column: summed("a"), values: [5, 40, null] };
+    expect(summaryOf(measure, { ...before, settled: true }, "total")).toMatchObject({
+      value: 40,
+      pair: { value: 40, base: 45 },
+      partial: false,
+    });
+    // With a part of the other period in no row, the change is of those that have both, and it is said.
+    const even = { column: summed("a"), values: [5, 40, 6], short: true };
+    expect(summaryOf(measure, even, "total")).toMatchObject({
+      pair: { value: 40, base: 11 },
+      partial: true,
+    });
+  });
+
   it("is the last value of what is not added up, and says which one it is", () => {
     const measure = { column: averaged("a"), values: ["1.5", "2.5", null] };
     expect(summaryOf(measure, null, "total")).toEqual({
@@ -216,6 +232,31 @@ describe("what a line is compared with", () => {
     ]);
     const other = contrastsOf(compared, a, companionsOf(parts, a), period, () => false);
     expect(other.map(({ key }) => key)).toEqual(["comparison"]);
+  });
+
+  it("knows whether a row without a figure had nothing (ADR 0471)", () => {
+    const over = { current: { from: "2031-03-01", to: "2031-03-02" }, comparison: null };
+    const sides = (periods: unknown, complete?: boolean) => {
+      const compared = result(columns, main.rows, {
+        comparison: {
+          measures: ["a"],
+          values: [[9], [null]],
+          against: { kind: "previous_period" },
+          periods,
+          complete,
+        },
+      } as unknown as Partial<WidgetResult>);
+      if (!a) throw new Error("no line");
+      const [period] = contrastsOf(compared, a, [], { name: "previous", lead: "Feb" }, () => true);
+      return [period?.settled, period?.short];
+    };
+    expect(sides({ ...over, inProgress: false }, true)).toEqual([true, false]);
+    expect(sides({ ...over, inProgress: true, samePoint: true }, true)).toEqual([true, false]);
+    // A day still to come has nothing yet, against a whole period.
+    expect(sides({ ...over, inProgress: true }, true)).toEqual([false, false]);
+    expect(sides({ ...over, inProgress: false }, false)).toEqual([false, true]);
+    expect(sides({ ...over, inProgress: false })).toEqual([false, false]);
+    expect(sides(null, true)).toEqual([false, false]);
   });
 });
 
@@ -436,6 +477,38 @@ describe("the figures in the columns that fit", () => {
     ]);
     // With only one there is nothing to choose.
     expect(below?.[1]?.choose).toBeUndefined();
+  });
+
+  it("under a day without sales goes all it fell, and its columns add up to the whole (ADR 0471)", () => {
+    const main = result(
+      [DAY, summed("a")],
+      [
+        ["2031-03-01", 10],
+        ["2031-03-02", null],
+        ["2031-03-03", 30],
+      ],
+    );
+    const contrast = {
+      key: "comparison",
+      name: "before",
+      lead: "Feb",
+      position: null,
+      column: summed("a"),
+      values: [5, 40, null],
+      settled: true,
+    };
+    const rows = (settled: boolean) => {
+      const one = { ...contrast, settled };
+      return viewOf(askedOf(main, { contrasts: [one], chosen: one }), 900)?.below.map(said);
+    };
+    expect(rows(true)).toEqual([
+      ["+5", "-40", "+30"],
+      ["+100%", "-100%", "–"],
+    ]);
+    expect(rows(false)).toEqual([
+      ["+5", "–", "–"],
+      ["+100%", "–", "–"],
+    ]);
   });
 
   it("says neither good nor bad if nobody said which way is good", () => {

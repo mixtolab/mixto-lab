@@ -203,6 +203,12 @@ export interface WidgetComparison {
    * travels. `null`: there is none.
    */
   readonly values: readonly (readonly unknown[])[];
+  /**
+   * Whether all that the other period had is in some row (ADR 0471): one without its figure of then had
+   * nothing then, and the rows add up to what there was. `false`: a part of it is in none, like a day
+   * without its pair in this period or a group that is only there. Without it, it is not known.
+   */
+  readonly complete?: boolean | undefined;
 }
 
 export interface WidgetData {

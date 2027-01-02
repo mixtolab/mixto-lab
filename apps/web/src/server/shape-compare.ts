@@ -99,10 +99,15 @@ export function comparerOf(
     const done = align(name, shape);
     if (done === null) return null;
     const values = done.rows.map((row) => row.values.map((value) => value.comparison));
-    const { current, measures, paired } = done;
+    const { current, measures, complete, paired } = done;
     return {
       current,
-      aligned: { measures, values, ...(paired === undefined ? {} : { paired }) },
+      aligned: {
+        measures,
+        values,
+        ...(complete === undefined ? {} : { complete }),
+        ...(paired === undefined ? {} : { paired }),
+      },
     };
   };
 }

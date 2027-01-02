@@ -186,13 +186,26 @@ export function gather(
   return how ? how(known.map((value) => toNumber(value) ?? 0)) : null;
 }
 
-/** The two figures of some rows, only of those that have both: a day that is not over is not less. */
+/**
+ * The two figures of some rows, only of those that have both: a day that is not over is not less. With
+ * both sides `settled` they are those of all the rows, and one without rows adds up to zero (ADR 0471):
+ * a day it was closed sold nothing.
+ */
 export function gatherPair(
   column: WidgetColumn | undefined,
   values: readonly unknown[],
   base: readonly unknown[],
   group: ColumnGroup,
+  settled = false,
 ): { readonly value: unknown; readonly base: unknown } {
+  if (settled) {
+    const [one, other] = [gather(column, values, group), gather(column, base, group)];
+    const nothing = canTotal(column) ? 0 : null;
+    return {
+      value: one ?? (other === null ? null : nothing),
+      base: other ?? (one === null ? null : nothing),
+    };
+  }
   const both = values.map((value, row) => toNumber(value) !== null && toNumber(base[row]) !== null);
   const only = (given: readonly unknown[]) => given.map((value, row) => (both[row] ? value : null));
   return { value: gather(column, only(values), group), base: gather(column, only(base), group) };

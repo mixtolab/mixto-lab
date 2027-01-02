@@ -96,6 +96,8 @@ export interface AlignedComparison {
   readonly measures: readonly string[];
   /** For each row of the result, in its order, the value each of `measures` is compared with. */
   readonly values: readonly (readonly CommonValue[])[];
+  /** Whether all of the other period is in some row (`WidgetComparison.complete`). */
+  readonly complete?: boolean | undefined;
   /** Only between two results of the source: the rows of the other one that were paired. */
   readonly paired?: readonly number[] | undefined;
 }
