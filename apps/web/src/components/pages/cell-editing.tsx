@@ -33,7 +33,11 @@ const SELECTABLE_CLASS =
 const ACTS =
   "a,button:not([aria-pressed]),[data-mx-select],input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
 
-/** The whole cell is clicked, and its button is there for the keyboard. */
+/**
+ * The whole cell is clicked, and its button is there for the keyboard. What is clicked goes first: to
+ * choose the widget draws it again, and a radio that is drawn in the middle of its own click goes back
+ * to what it was without anybody hearing that it was ticked.
+ */
 export function useCellChoice(
   area: RefObject<HTMLElement | null>,
   onChoose: (widget: string) => void,
@@ -47,7 +51,7 @@ export function useCellChoice(
       if (!cell) return;
       const whole = cell.dataset.mxFrame === "bare" && !acts?.matches("[data-mx-select]");
       if (acts && cell.contains(acts) && !whole) return;
-      onChoose(cell.dataset.mxCell ?? "");
+      setTimeout(() => onChoose(cell.dataset.mxCell ?? ""), 0);
     };
     element?.addEventListener("click", choose);
     return () => element?.removeEventListener("click", choose);

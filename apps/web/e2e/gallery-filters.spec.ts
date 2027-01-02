@@ -411,6 +411,18 @@ test("the comparison control changes what the figure is compared with", async ({
       .getByRole("textbox", { name: es.pages.gallery.parameter.replace("{name}", "zona") })
       .fill("Sur");
   });
+  // While it is built, a single click chooses the option and opens the settings of the control.
+  const against = cell(page, "Contra");
+  const options = against.getByRole("radio");
+  const first = await options.evaluateAll((all) =>
+    all.findIndex((one) => one instanceof HTMLInputElement && one.checked),
+  );
+  const none = against.getByRole("radio", { name: es.widgets.controls.comparison.none });
+  await none.click();
+  await expect(none).toBeChecked();
+  await expect(against.getByRole("button", { pressed: true })).toHaveCount(1);
+  await options.nth(first).click();
+  await expect(options.nth(first)).toBeChecked();
   await publishAndOpen(page);
   const total = cell(page, "Total");
   await expect(total.getByText("30", { exact: true }).first()).toBeVisible();

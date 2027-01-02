@@ -150,6 +150,9 @@ async function walkModel(page: Page, size: (page: Page) => Promise<void>): Promi
   await page.getByRole("textbox", { name }).fill("Tienda");
   const save = page.getByRole("button", { name: es.models.editor.saveDraft, exact: true });
   await expect(save).toBeEnabled();
+  // The chart of the field comes over the map on a phone: until it is drawn, nothing is measured.
+  await expect(page.getByRole("main").getByText("Bahía", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(es.models.map.reading, { exact: true })).toHaveCount(0);
   await save.scrollIntoViewIfNeeded();
 
   await page.route("**/draft", (route) =>

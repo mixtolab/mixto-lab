@@ -96,11 +96,13 @@ test("a tick in the panel makes the touched row filter another widget, and touch
  * them out of sight, and choosing another in the filter left the page empty (ADR 0473).
  */
 test("touching a row chooses in the filter the page already has", async ({ page }) => {
+  const below = { x: 0, y: 20, w: 4, h: 1 };
   const filter = {
     ...widget("filter", "control-select", 1, "Region", 7, {
       shape: { groupBy: ["region"], sort: [{ field: "region", direction: "asc" }] },
       slots: { value: ["region"] },
     }),
+    layout: { phone: below, tablet: below, desktop: below },
     interactions: [{ on: "change", action: "set_variable", variable: "where" }],
   };
   await open(page, [filter], { where: { type: "text", label: "Region", default: null } });
