@@ -6,8 +6,10 @@
  * What does not add up has no share of anything: its parts are as wide as each other, each one as
  * far out as its figure, and a dashed line is the figure of all of them.
  */
+import { coordinate, placed } from "@mixto/widgets-kit/outline";
 import type { Shape, Thickness } from "./options";
 import { halfOf, type Part, type Reading } from "./parts/reading";
+import type { HoopSize } from "./sizes";
 
 export type Form = Exclude<Shape, "auto">;
 
@@ -29,49 +31,67 @@ const WRITTEN_AT = 0.68;
 const TURN = Math.PI * 2;
 
 const point = (radius: number, angle: number): string =>
-  `${(radius * Math.sin(angle)).toFixed(2)} ${(-radius * Math.cos(angle)).toFixed(2)}`;
+  placed({ x: radius * Math.sin(angle), y: -radius * Math.cos(angle) });
 
-/** A stretch of the hoop, with the air it leaves at its ends. `inset`: what its round stroke adds. */
+/** A stretch of the hoop, with the air it leaves at its ends and its corners a little round. */
 export function slice(
   inner: number,
   outer: number,
   from: number,
   to: number,
   air: number,
-  inset = 0,
+  round = 0,
 ): string {
-  const [low, high] = [Math.max(inner + inset, 0), outer - inset];
-  const margin = air / 2 + inset;
+  const margin = air / 2;
   const arc = (radius: number, way: 0 | 1, [a, b]: readonly [number, number]) =>
-    `A${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${b - a > Math.PI ? 1 : 0} ${way} `;
+    `A${coordinate(radius)} ${coordinate(radius)} 0 ${b - a > Math.PI ? 1 : 0} ${way} `;
   if (to - from > TURN - 1e-6) {
     const hoop = (radius: number, way: 0 | 1) =>
       `M${point(radius, 0)}${arc(radius, way, [0, TURN])}${point(radius, Math.PI)}${arc(radius, way, [0, TURN])}${point(radius, 0)}Z`;
-    return hoop(high, 1) + (low > 1 ? hoop(low, 0) : "");
+    return hoop(outer, 1) + (inner > 1 ? hoop(inner, 0) : "");
   }
-  const out: readonly [number, number] = [from + margin / high, to - margin / high];
-  if (out[1] <= out[0]) return "";
+  // Its two ends go straight, as far from where it starts at one radius as at another.
+  const start = (radius: number) => from + margin / radius;
+  const end = (radius: number) => to - margin / radius;
+  const long = end(outer) - start(outer);
+  if (long <= 0) return "";
+  const corner = Math.min(round, (outer - inner) / 2, (long * outer) / 2);
+  const out: readonly [number, number] = [
+    start(outer) + corner / outer,
+    end(outer) - corner / outer,
+  ];
+  const edge = [
+    `M${point(outer - corner, start(outer - corner))}`,
+    `Q${point(outer, start(outer))} ${point(outer, out[0])}`,
+    `${arc(outer, 1, out)}${point(outer, out[1])}`,
+    `Q${point(outer, end(outer))} ${point(outer - corner, end(outer - corner))}`,
+  ].join("");
   const middle = (from + to) / 2;
-  const edge = `M${point(high, out[0])}${arc(high, 1, out)}${point(high, out[1])}`;
-  if (low <= 2) {
-    const tip = Math.min(high, margin / Math.max(Math.sin((to - from) / 2), 0.2));
+  if (inner <= 2) {
+    const tip = Math.min(outer - corner, margin / Math.max(Math.sin((to - from) / 2), 0.2));
     return `${edge}L${point(tip, middle)}Z`;
   }
-  const open = to - from > (2 * margin) / low;
-  const into: readonly [number, number] = open
-    ? [from + margin / low, to - margin / low]
-    : [middle, middle];
-  return `${edge}L${point(low, into[1])}${arc(low, 0, into)}${point(low, into[0])}Z`;
+  const short = end(inner) - start(inner);
+  // Too narrow to have an edge inside: both ends meet.
+  if (short <= 0) return `${edge}L${point(inner, middle)}Z`;
+  const fold = Math.min(corner, (short * inner) / 2);
+  const into: readonly [number, number] = [start(inner) + fold / inner, end(inner) - fold / inner];
+  return [
+    edge,
+    `L${point(inner + fold, end(inner + fold))}`,
+    `Q${point(inner, end(inner))} ${point(inner, into[1])}`,
+    `${arc(inner, 0, into)}${point(inner, into[0])}`,
+    `Q${point(inner, start(inner))} ${point(inner + fold, start(inner + fold))}Z`,
+  ].join("");
 }
 
-/** What is painted of a part. `round`: how wide the stroke that rounds its corners is. */
+/** What is painted of a part. */
 export interface Piece {
   readonly part: Part;
   /** From 0 to 1 of the turn: where it starts, its middle and where it ends. */
   readonly from: number;
   readonly at: number;
   readonly to: number;
-  readonly round: number;
   readonly had: string;
   readonly added: string;
   readonly lost: string;
@@ -87,13 +107,18 @@ export interface Hoop {
   readonly form: Form;
   readonly width: number;
   readonly height: number;
+  /** The class that makes it that wide. */
+  readonly box: string;
   /** The radius of the hole; 0, there is none. */
   readonly hole: number;
   readonly pieces: readonly Piece[];
   /** The line of the whole, for what does not add up. */
   readonly line: string | null;
-  /** The middle line of the whole turn, which opens the hoop when it arrives. */
-  readonly sweep: { readonly d: string; readonly width: number; readonly length: number };
+  /**
+   * The middle line of the whole turn, which opens the hoop when it arrives. It is drawn with a
+   * stroke of a space unit: `scale` is what makes it cover the hoop.
+   */
+  readonly sweep: { readonly d: string; readonly scale: number; readonly length: number };
 }
 
 const figure = (value: number | null): number => Math.max(0, value ?? 0);
@@ -122,12 +147,12 @@ export function hoopOf(
   reading: Reading,
   shown: readonly Part[],
   {
-    side,
+    size,
     moves,
     halves,
     ...look
   }: Omit<Look, "adds"> & {
-    readonly side: number;
+    readonly size: HoopSize;
     /** It says what came and what went away. */
     readonly moves: boolean;
     /** It says which make half of the whole. */
@@ -136,6 +161,7 @@ export function hoopOf(
 ): Hoop {
   const { adds, whole } = reading;
   const { form, writes } = look;
+  const { side, unit, box } = size;
   const isHalf = form === "half";
   const radius = side / 2 - AROUND;
   const hole = holeOf(side, { ...look, adds });
@@ -157,10 +183,10 @@ export function hoopOf(
   let angle = start;
   const pieces = drawn.map((part): Piece => {
     const from = angle;
-    const size = (sizeOf(part) / all) * turn;
-    angle += size;
+    const taken = (sizeOf(part) / all) * turn;
+    angle += taken;
     const to = angle;
-    const long = size * middle;
+    const long = taken * middle;
     const round = Math.min(ROUND, long / 5);
     const air = alone ? 0 : Math.min(adds ? AIR : AIR + 1, long * 0.3);
     const share = (at: number) => (at - start) / turn;
@@ -174,7 +200,7 @@ export function hoopOf(
       const out = form === "pie" && adds ? high * WRITTEN_AT : (low + high) / 2;
       return { x: out * Math.sin(at), y: -out * Math.cos(at) };
     };
-    const shared = { part, ...place, round: 2 * round, strong: strong.has(part.key) };
+    const shared = { part, ...place, strong: strong.has(part.key) };
     const touch = slice(Math.max(hole - 6, 0), radius + AROUND, from, to, 0);
     const around = (high: number, end: number) =>
       slice(Math.max(hole - 2.5, 0), high + 2.5, from, end, alone ? 0 : air - 5);
@@ -210,7 +236,7 @@ export function hoopOf(
         went <= 1
           ? ""
           : went > 3.5
-            ? slice(hole, radius, end, to, lostAir, 0.5)
+            ? slice(hole + 0.5, radius - 0.5, end, to, lostAir + 1, ROUND)
             : `M${point(hole + 1, (end + to) / 2)}L${point(radius - 1, (end + to) / 2)}`,
       outline: around(radius, alone ? to : Math.max(end, from + 3 / middle)),
       touch,
@@ -219,23 +245,21 @@ export function hoopOf(
   });
 
   const wide = form === "pie" ? radius + 12 : radius - hole + 24;
-  const line = form === "pie" ? wide / 2 : middle;
+  const scale = wide / unit;
+  const opens = (form === "pie" ? wide / 2 : middle) / scale;
   /** A line along the turn, in two stretches: one alone cannot say a whole turn. */
   const along = (out: number) => {
-    const arc = (to: number) => `A${out.toFixed(2)} ${out.toFixed(2)} 0 0 1 ${point(out, to)}`;
+    const arc = (to: number) => `A${coordinate(out)} ${coordinate(out)} 0 0 1 ${point(out, to)}`;
     return `M${point(out, start)}${arc(start + turn / 2)}${arc(start + turn - 1e-4)}`;
   };
   return {
     form,
     width: side,
     height: isHalf ? side / 2 + AROUND : side,
+    box,
     hole,
     pieces,
     line: adds || limit <= hole ? null : along(limit),
-    sweep: {
-      d: along(line),
-      width: wide,
-      length: line * turn,
-    },
+    sweep: { d: along(opens), scale, length: opens * turn },
   };
 }

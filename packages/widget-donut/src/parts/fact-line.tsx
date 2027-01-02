@@ -1,4 +1,5 @@
 /** What is known of the parts, said at the end of the line of the title or beside the drawing. */
+import { stretch } from "@mixto/widgets-kit/outline";
 import { FIGURE_TONES } from "@mixto/widgets-kit/plot-columns";
 import { useRef } from "react";
 import { type Fact, fitFacts, type Told } from "./facts";
@@ -9,6 +10,8 @@ import { type Room, useLineRoom } from "./room";
 const BETWEEN = 16;
 const INSIDE = 5;
 const SWATCH = 8;
+const WHOLE = stretch(0, SWATCH, 0, SWATCH, { left: 2, right: 2 });
+const GONE = stretch(0.5, SWATCH - 0.5, 0.5, SWATCH - 0.5, { left: 1.5, right: 1.5 });
 
 interface Shared {
   readonly facts: readonly Fact[];
@@ -26,22 +29,18 @@ function Swatch({ fact, shades }: { fact: Fact; shades: Shades }) {
     <svg
       aria-hidden="true"
       data-sign={fact.sign}
-      viewBox="0 0 8 8"
+      viewBox={`0 0 ${SWATCH} ${SWATCH}`}
       className="size-2 shrink-0 overflow-visible"
     >
       {fact.sign === "gone" ? (
-        <rect
-          x={0.5}
-          y={0.5}
-          width={7}
-          height={7}
-          rx={1.5}
+        <path
+          d={GONE}
           fill="none"
           strokeDasharray="2 1.5"
           className="stroke-muted-foreground stroke-(length:--mx-border-thin)"
         />
       ) : (
-        <rect width={8} height={8} rx={2} fill={fill[fact.sign]} />
+        <path d={WHOLE} fill={fill[fact.sign]} />
       )}
     </svg>
   );

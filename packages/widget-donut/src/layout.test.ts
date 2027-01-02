@@ -188,7 +188,9 @@ describe("the room of a donut", () => {
   it("without its table, is all for the hoop", () => {
     const seen = laid(FIVE, [500, 260], { showList: false });
     expect(seen.mode).toBe("alone");
-    expect(seen.hoop.width).toBe(260);
+    // The largest size of the theme that fits in it.
+    expect(seen.hoop.width).toBe(256);
+    expect(seen.hoop.box).toBe("w-64");
   });
 });
 

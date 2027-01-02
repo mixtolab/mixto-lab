@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Form, holeOf, hoopOf, slice } from "./hoop";
 import { arrange } from "./parts/reading";
+import { sizeFor } from "./sizes";
 import { type Given, measure, read } from "./testing";
 
 const LOANS: Given = {
@@ -24,7 +25,8 @@ function hoop(
 ) {
   const reading = read(given);
   const { shown } = arrange(reading, { limit: 20, order: "largest", nameOf: () => "" });
-  const drawn = hoopOf(reading, shown, { form, side, thickness: "medium", writes, moves, halves });
+  const size = sizeFor(side, 4);
+  const drawn = hoopOf(reading, shown, { form, size, thickness: "medium", writes, moves, halves });
   const of = (name: string) => {
     const piece = drawn.pieces.find(({ part }) => part.name === name || part.key === name);
     if (!piece) throw new Error(`no ${name}`);
@@ -118,4 +120,27 @@ it("a stretch too short to be seen is not drawn, and one alone closes the hoop",
   expect(slice(50, 90, 0, 0.001, 3)).toBe("");
   expect(slice(50, 90, 0, Math.PI * 2, 0).match(/M/g)).toHaveLength(2);
   expect(hoop({ rows: [["Only", 5]] }).of("Only").had).not.toBe("");
+});
+
+it("rounds the corners of a stretch without taking it out of its edges", () => {
+  const numbers = (d: string) =>
+    [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)(?=[A-Z ]|$)/g)].map(([, x, y]) =>
+      Math.hypot(Number(x), Number(y)),
+    );
+  const square = slice(50, 90, 0, 1, 4);
+  const round = slice(50, 90, 0, 1, 4, 3);
+  expect(square).not.toBe(round);
+  expect(round.match(/Q/g)).toHaveLength(4);
+  const reached = numbers(round.replace(/A[\d.]+ [\d.]+ 0 [01] [01] /g, "L"));
+  expect(Math.max(...reached)).toBeLessThanOrEqual(90.01);
+  expect(Math.min(...reached)).toBeGreaterThanOrEqual(49.99);
+});
+
+it("opens with a stroke of a space unit, as wide as the hoop once it is scaled", () => {
+  const { sweep, width, hole } = hoop(LOANS);
+  expect(sweep.scale * 4).toBeGreaterThan(width / 2 - hole);
+  const [, start] = /^M0 (-?[\d.]+)/.exec(sweep.d) ?? [];
+  const middle = -Number(start) * sweep.scale;
+  expect(middle - sweep.scale * 2).toBeLessThan(hole);
+  expect(middle + sweep.scale * 2).toBeGreaterThan(width / 2);
 });

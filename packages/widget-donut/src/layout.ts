@@ -20,6 +20,7 @@ import {
 import type { Room } from "./parts/room";
 import { CUT, HEAD, lowest, type RowSize, rowFor } from "./parts/rows";
 import type { Sayer } from "./parts/say";
+import { sizeFor } from "./sizes";
 
 /** From how wide the cell is each way of sharing it goes. */
 const WIDE = 740;
@@ -182,6 +183,7 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
           ? "over"
           : "tight";
 
+  const sized = (side: number) => sizeFor(side, unit).side;
   const sideOf = (): number => {
     const [smallest, most] = SIDES[mode];
     const least = mode === "over" ? low : smallest;
@@ -196,7 +198,7 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
   const over = mode === "over";
   const all = reading.parts.length + (reading.rest ? 1 : 0) + (reading.gone ? 1 : 0);
   const fits = (left: number) => Math.floor((left - cut) / rowHeight);
-  const hoopMost = sideOf();
+  const hoopMost = sized(sideOf());
   const sideIn = (tall: number) => (form === "half" ? 2 * (tall - AROUND) : tall);
   const overRoom = (side: number) => height - drawingOf(side) - GAP.head * unit;
   const listRoom = over ? overRoom(Math.min(hoopMost, low)) : height;
@@ -215,15 +217,15 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
     const each = (left + inset - GAP.wide * unit) / 2 - Math.max(inset, GAP.start * unit);
     return (tables === 2 ? each : Math.min(left, TABLE)) - GAP.start * unit;
   };
-  const least = Math.min(hoopMost, over ? low : SIDES[mode][0]);
-  const comfort = Math.max(least, Math.min(hoopMost, COMFORT[mode]));
+  const least = Math.min(hoopMost, sized(over ? low : SIDES[mode][0]));
+  const comfort = Math.max(least, Math.min(hoopMost, sized(COMFORT[mode])));
   const pick = (choices: readonly (readonly Planned[])[], needed: number) => {
     for (const low of comfort === least ? [least] : [comfort, least]) {
       for (const columns of choices) {
         const taken = needed + takes(columns);
         if (taken > tableOf(low)) continue;
         // The largest hoop that leaves them room.
-        for (let side = hoopMost; side > low; side -= 2 * unit) {
+        for (let side = hoopMost; side > low; side = sized(side - unit)) {
           if (taken <= tableOf(side)) return { columns, side };
         }
         return { columns, side: low };
@@ -297,7 +299,10 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
     over && !nested
       ? Math.max(
           found.side < hoopMost ? found.side : least,
-          Math.min(hoopMost, sideIn(height - GAP.head * unit - headRoom - cut - tall - kept)),
+          Math.min(
+            hoopMost,
+            sized(sideIn(height - GAP.head * unit - headRoom - cut - tall - kept)),
+          ),
         )
       : over
         ? least
@@ -306,10 +311,10 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
   const factsIn = (left: number) => Math.max(0, Math.floor(left / factTall));
   const underIt = height - drawingOf(grown) - GAP.facts * unit;
   const underAlone = underIt - GAP.head * unit - headRoom - cut - tall;
-  const sharing = Math.min(grown, text - (GAP.beside + FACT_WIDE) * unit);
+  const sharing = Math.min(grown, sized(text - (GAP.beside + FACT_WIDE) * unit));
   const isAlone =
     over && grown >= ROOMY && (sharing < ROOMY || (sharing < grown && factsIn(underAlone) > 1));
-  const side = over && !isAlone ? Math.max(sharing, Math.min(grown, low)) : grown;
+  const side = over && !isAlone ? Math.max(sharing, least) : grown;
   const factsFit = isAlone
     ? factsIn(underAlone)
     : over
@@ -355,7 +360,7 @@ function layoutWith(asked: Asked, form: Form, low: number = SIDES.over[0]): Layo
     factsAt: over && !isAlone ? "beside" : factsFit > 0 ? "under" : "title",
     factsFit,
     cuts,
-    hoop: hoopOf(reading, shown, { ...look, form, side }),
+    hoop: hoopOf(reading, shown, { ...look, form, size: sizeFor(side, unit) }),
     columns: found.columns,
     shown,
     hidden,

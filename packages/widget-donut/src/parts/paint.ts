@@ -1,5 +1,5 @@
 /** The colors of each part, all of them from the theme. */
-import { type ChartTheme, contrastRatio, mixThemeColors } from "@mixto/core";
+import { type ChartTheme, contrastRatio, mixThemeColors, themeColorToHex } from "@mixto/core";
 import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
 import { lookOf } from "@mixto/widgets-kit/names";
 import type { PartsOptions } from "./options";
@@ -18,6 +18,13 @@ export interface Shades {
 const LIGHT = { soft: 0.24, strong: 0.42, pale: 0.17 } as const;
 const DARK = { soft: 0.36, strong: 0.62, pale: 0.28 } as const;
 
+/** How much light a color has: only to know which of two has more. */
+const lightOf = (color: string): number =>
+  [1, 3, 5].reduce(
+    (sum, at) => sum + Number.parseInt(themeColorToHex(color).slice(at, at + 2), 16),
+    0,
+  );
+
 /** What is written over a color: the one of the two inks of the theme that is read best. */
 export const inkOver =
   ({ text, background }: Pick<ChartTheme, "text" | "background">) =>
@@ -33,9 +40,8 @@ export function paintOf(
   { categorical, background, text, axisLabel }: ChartTheme,
   { paint, accent, names }: Pick<PartsOptions, "paint" | "accent" | "names">,
 ): (part: Part) => Shades {
-  const against = (color: string) => contrastRatio(background, color) ?? 0;
-  const isDark = against("#ffffff") > against("#000000");
-  const amount = isDark ? DARK : LIGHT;
+  // A surface is dark when what is written on it is lighter than it.
+  const amount = lightOf(text) > lightOf(background) ? DARK : LIGHT;
   const shades = (color: string): Shades => ({
     full: color,
     soft: mixThemeColors(background, color, amount.soft),

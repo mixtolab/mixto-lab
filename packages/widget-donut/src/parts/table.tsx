@@ -3,7 +3,9 @@
  * Its marks (`data-part`, `data-inner`) are the same ones the drawing carries: who points at one of
  * them points at both.
  */
+
 import { PICK_TARGET } from "@mixto/widgets-kit/control";
+import { coordinate } from "@mixto/widgets-kit/outline";
 import { FIGURE_TONES } from "@mixto/widgets-kit/plot-columns";
 import type { ReactNode } from "react";
 import { type Planned, SORTED_BY } from "./columns";
@@ -193,7 +195,7 @@ export function PartsTable(props: PartsTableProps) {
                 {...ends}
                 data-part={part.key}
                 data-enter="column"
-                data-enter-at={placeOf(part).toFixed(3)}
+                data-enter-at={coordinate(placeOf(part))}
                 data-told={told.has(part.key) ? "" : undefined}
                 data-chosen={chosen === part.key ? "" : undefined}
                 className={`${row.row} ${HOVER} ${ENDS}`}
@@ -275,7 +277,7 @@ export function PartsTable(props: PartsTableProps) {
                 </th>
               </tr>
               <InnerRows
-                {...inner}
+                inner={inner}
                 columns={columns}
                 row={row}
                 say={say}
@@ -300,9 +302,7 @@ function innerColumns(columns: readonly Planned[], beside: boolean): (key: Colum
 }
 
 function InnerRows({
-  lines,
-  partOf,
-  says,
+  inner: { lines, partOf, says },
   columns,
   row,
   say,
@@ -310,10 +310,10 @@ function InnerRows({
   wide,
   placeOf,
   beside = false,
-}: InnerLines &
-  Pick<PartsTableProps, "columns" | "row" | "say" | "mark" | "wide" | "placeOf"> & {
-    beside?: boolean;
-  }) {
+}: Pick<PartsTableProps, "columns" | "row" | "say" | "mark" | "wide" | "placeOf"> & {
+  inner: InnerLines;
+  beside?: boolean;
+}) {
   const only = innerColumns(columns, beside);
   // The name takes the places nobody writes in before the first figure.
   const first = Math.max(
@@ -328,7 +328,7 @@ function InnerRows({
         data-wide={wide ? "" : undefined}
         data-inner={one.key}
         data-enter="column"
-        data-enter-at={(part ? placeOf(part) : 1).toFixed(3)}
+        data-enter-at={coordinate(part ? placeOf(part) : 1)}
         className={`${row.row} ${HOVER} ${ENDS}`}
       >
         <th scope="row" colSpan={first + 1} className={`${NAME} ${LINE}`}>
@@ -351,10 +351,14 @@ function InnerRows({
 /** What is inside in a table of its own, beside that of the parts. */
 export function InnerTable({
   inner,
-  ...shared
+  columns: every,
+  row,
+  say,
+  mark,
+  placeOf,
 }: { inner: InnerLines } & Pick<PartsTableProps, "columns" | "row" | "say" | "mark" | "placeOf">) {
-  const only = innerColumns(shared.columns, true);
-  const columns = shared.columns
+  const only = innerColumns(every, true);
+  const columns = every
     .filter(({ key }) => only(key))
     .map((column, at, kept) => ({ ...column, joins: kept[at - 1]?.head === column.head }));
   return (
@@ -363,14 +367,23 @@ export function InnerTable({
         <thead>
           <Heads
             columns={columns}
-            say={shared.say}
+            say={say}
             title={<span className="font-emphasis text-foreground">{inner.title}</span>}
             sorting={null}
             wide={false}
           />
         </thead>
         <tbody>
-          <InnerRows {...inner} {...shared} columns={columns} wide={false} beside />
+          <InnerRows
+            inner={inner}
+            columns={columns}
+            row={row}
+            say={say}
+            mark={mark}
+            placeOf={placeOf}
+            wide={false}
+            beside
+          />
         </tbody>
       </table>
     </div>
