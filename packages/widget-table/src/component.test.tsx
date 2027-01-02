@@ -64,6 +64,9 @@ const groups: WidgetResult = {
   truncated: false,
 };
 
+/** What a table of before version 9 says, which these tests are of (ADR 0450). */
+const BEFORE = { look: "lines", search: "always", selectable: true, totalsPlace: "end" };
+
 function render(
   language: Language,
   main: WidgetResult,
@@ -75,7 +78,7 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "table",
-    options,
+    options: { ...BEFORE, ...(options as object) },
     data: { main, extra },
     locale: language,
     format: {
@@ -397,7 +400,7 @@ describe("la tabla", () => {
     expect(html).toContain('aria-label="Elegir todas las filas"');
     expect(html).toContain('aria-label="Elegir norte"');
     const fixed = render("es", result(), {
-      search: false,
+      search: "never",
       columnFilters: false,
       selectable: false,
     });
@@ -461,7 +464,7 @@ describe("the quiet look (version 6, ADR 0311)", () => {
   ];
   const options = {
     look: "plain",
-    search: false,
+    search: "never",
     columnFilters: false,
     chooseColumns: false,
     selectable: false,
@@ -892,10 +895,10 @@ describe("what the table decided by itself (version 8, ADR 0399)", () => {
     const usual = render("en", result());
     expect(usual).not.toContain("--mx-table-row-height:");
     expect(usual).not.toContain("bg-muted/50");
-    for (const look of ["card", "plain"]) {
+    for (const look of ["lines", "plain"]) {
       const tight = render("en", result(), { look, rowSpace: "tight", striped: true });
       expect(tight.match(/\[--mx-table-row-height:[^\]]*\]/g), look).toEqual([
-        "[--mx-table-row-height:calc(var(--spacing)*8)]",
+        "[--mx-table-row-height:calc(var(--mx-data-row-height)-var(--spacing))]",
       ]);
       const tinted = [...tight.matchAll(/<tr[^>]*data-row="(\d)"[^>]*>/g)]
         .filter(([row]) => row.includes("bg-muted/50"))

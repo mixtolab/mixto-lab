@@ -119,6 +119,17 @@ const WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     clearSelection: "selectable",
     selectRow: "selectable",
     selectAll: "selectable",
+    picked: "selectable",
+    searchHint: "search",
+    closeSearch: "search",
+    left: "search",
+    sortByChange: "sortable",
+    changeOf: NOTICE,
+    points: "columns.changeAs",
+    difference: "columns.changeAs",
+    facts: "facts.name",
+    rankOf: "facts.says",
+    rankIs: "facts.says",
   },
 };
 

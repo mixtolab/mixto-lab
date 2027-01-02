@@ -3176,7 +3176,29 @@
       "selectRow": "Select {name}",
       "selectAll": "Select all rows",
       "balance": "{name}, step by step",
-      "views": "Which rows to see"
+      "views": "Which rows to see",
+      "searchHint": "Search",
+      "closeSearch": "Close search",
+      "left": "{left} of {total}",
+      "picked": "{count, plural, one {{text} selected} other {{text} selected}}",
+      "sortByChange": "Sort by how much {name} changed",
+      "changeOf": "Change in {name}",
+      "points": "pp",
+      "difference": "diff.",
+      "rankOf": "{rank} of {total}",
+      "rankIs": "{rank}",
+      "facts": {
+        "before": "Before",
+        "change": "Change",
+        "left": "Short by",
+        "rank": "Rank",
+        "median": "Median",
+        "share": "Of the total",
+        "high": "Highest",
+        "low": "Lowest",
+        "missing": "No data",
+        "over": "Over by"
+      }
     },
     "controls": {
       "unbound": "This control doesn't write any page variable.",
