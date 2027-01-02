@@ -5,7 +5,7 @@
  */
 import type { WidgetResult } from "@mixto/widgets";
 import { type ColumnGroup, canGather, dayByDay, gather } from "./columns";
-import { comparedValue, toNumber } from "./numbers";
+import { comparedValue, isSettled, toNumber } from "./numbers";
 
 export const COLUMN_LEVELS = ["row", "week", "month"] as const;
 export type ColumnLevel = (typeof COLUMN_LEVELS)[number];
@@ -71,15 +71,18 @@ export function levelsOf(
 
 /**
  * What some rows are compared with, as one: only if each row with a value has something to be
- * compared with. With a part of it missing, the level drawn would not be that of the whole.
+ * compared with. With a part of it missing, the level drawn would not be that of the whole. With both
+ * sides `settled`, a row without a figure had nothing and the level is of all there was (ADR 0471).
  */
 export function gatherBase(
   column: WidgetResult["columns"][number] | undefined,
   values: readonly unknown[],
   base: readonly unknown[],
   group: ColumnGroup,
+  settled = false,
 ): unknown {
   if (group.from === group.to) return base[group.from] ?? null;
+  if (settled) return gather(column, base, group);
   const paired = base.map((value, row) => (toNumber(values[row]) === null ? null : value));
   for (let row = group.from; row <= group.to; row += 1) {
     if (toNumber(values[row]) !== null && toNumber(base[row]) === null) return null;
@@ -108,6 +111,7 @@ export function gatherRows(
     ),
   );
   const { comparison } = main;
+  const settled = isSettled(main);
   const rest = main.restRow;
   const restRow =
     rest === null ? -1 : groups.findIndex(({ from, to }) => from === rest && to === rest);
@@ -124,7 +128,7 @@ export function gatherRows(
               comparison.measures.map((name) => {
                 const at = main.columns.findIndex((column) => column.name === name);
                 const base = main.rows.map((_, row) => comparedValue(main, row, name));
-                return gatherBase(main.columns[at], valuesOf[at] ?? [], base, group);
+                return gatherBase(main.columns[at], valuesOf[at] ?? [], base, group, settled);
               }),
             ),
           },

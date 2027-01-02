@@ -14,5 +14,5 @@ was left doing only the other thing it did: dropping days.
 it is still for. And the total of a widget is compared with that of another one on the same page, with a filter that leaves
 days and groups without rows, and not only with everything chosen: with all the stores, every day has sales.
 
-**Guarded by.** `packages/widgets-kit/src/columns.test.ts` and `packages/widget-line-chart/src/figures.test.ts` («ADR 0471»), and
+**Guarded by.** `packages/widgets-kit/src/{columns,gathered}.test.ts` and `packages/widget-line-chart/src/figures.test.ts` («ADR 0471»), and
 `apps/web/src/server/model-query.test.ts` («says whether all that the other period had is in some row»).

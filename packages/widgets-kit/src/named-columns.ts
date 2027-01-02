@@ -260,10 +260,12 @@ export function columnsIn(
 /** What each column is measured against, as it is drawn. */
 export const levelsAgainst = (
   own: Measure,
-  contrast: Pick<Measure, "values">,
+  contrast: Pick<Contrast, "values" | "settled">,
   groups: readonly ColumnGroup[],
 ): readonly (number | null)[] =>
-  groups.map((group) => toNumber(gatherBase(own.column, own.values, contrast.values, group)));
+  groups.map((group) =>
+    toNumber(gatherBase(own.column, own.values, contrast.values, group, contrast.settled)),
+  );
 
 /** The rows as they are drawn: one per column. */
 export const drawnRows = (main: WidgetResult, groups: readonly ColumnGroup[]): WidgetResult =>
