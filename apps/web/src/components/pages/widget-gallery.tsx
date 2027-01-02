@@ -477,6 +477,8 @@ function WidgetForm({
   const askedTypes = askedColumnTypes(type);
   const filterable = datasets.filter((d) => d.columns.some((c) => askedTypes.includes(c.type)));
   const filterDataset = filterable.find((d) => d.id === filtered.datasetId);
+  /** Over a model, a period needs no column: it is of its date (ADR 0435). */
+  const dated = models.some((m) => m.fields.some((f) => f.levelRequired));
   /** The models whose sets this control can offer, instead of the values of a column. */
   const withSets = offersChoices(type) ? models.filter((m) => (m.sets ?? []).length > 0) : [];
   const offering = withSets.find((m) => m.id === setsOf);
@@ -730,7 +732,7 @@ function WidgetForm({
               value={filtered.datasetId}
               onChange={(event) => setFiltered({ datasetId: event.target.value, column: "" })}
             >
-              <option value="">{t("noDataset")}</option>
+              <option value="">{t(dated ? "commonDate" : "noDataset")}</option>
               {filterable.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}

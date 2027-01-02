@@ -86,6 +86,8 @@ const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? v
 const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
+const isPeriod = (type: unknown): boolean => type === "date" || type === "date_range";
+
 /** Whether a variable of that type can be the value of a filter over a column of that type. */
 export function filtersColumn(
   variable: Readonly<Record<string, unknown>>,
@@ -374,8 +376,38 @@ const isColumn = (
   });
 
 /**
+ * Whether the day of that column is, for those metrics, the common date: the date of each of their
+ * tables, or what that date is joined to. The day of a calendar says the same as the common date, and
+ * only with that one can the period be moved to compare it (ADR 0435).
+ */
+function isCommonDay(
+  model: EditorModel,
+  measures: readonly unknown[],
+  datasetId: string,
+  column: string,
+): boolean {
+  const tablesOf = (name: unknown): readonly (string | undefined)[] =>
+    model.fields.find((f) => f.role === "measure" && f.name === name)?.tables ?? [undefined];
+  const tables = measures.flatMap(tablesOf);
+  return (
+    tables.length > 0 &&
+    tables.every((name) => {
+      const own = model.tables?.find((one) => one.name === name);
+      if (own === undefined || !own.date) return false;
+      const days = [{ table: own.name, column: own.date }, ...(own.sameDate ?? [])];
+      return days.some(
+        (day) =>
+          day.column === column &&
+          model.tables?.find((one) => one.name === day.table)?.datasetId === datasetId,
+      );
+    })
+  );
+}
+
+/**
  * What a control can filter a widget of a model by: the dimensions that filter all it measures and, if
  * none is the column of the control, that column, even if the model does not declare it (ADR 0368).
+ * A control of no column has none of its own: of a period, that is the common date.
  */
 function modelRules(
   model: EditorModel,
@@ -385,8 +417,12 @@ function modelRules(
   const measures = list(record(widget.modelData).measures);
   const own = modelOf(model, widget);
   const cuts = modelCuts(own, measures);
-  if (source === null) return { cuts, same: null };
+  const common = cuts.find((one) => one.levelRequired) ?? null;
+  if (source === null) return { cuts, same: common };
   const { datasetId, column } = source;
+  if (common !== null && isCommonDay(own, measures, datasetId, column)) {
+    return { cuts, same: common };
+  }
   const same = cuts.find((one) => isColumn(own, measures, one.name, datasetId, column));
   if (same !== undefined) return { cuts, same };
   for (const { name, datasetId: id } of model.tables ?? []) {
@@ -536,7 +572,14 @@ export function filterTargets(
     let choices: readonly FilterChoice[] = [];
     let proposed: string | null = null;
     let match = false;
-    if (control.kind === "column" && control.binding !== null && sourceType !== undefined) {
+    if (control.kind === "column" && control.binding === null && isPeriod(variable.type)) {
+      const model = askedModel(document, widget, catalog);
+      const { cuts, same } = model ? modelRules(model, widget, null) : { cuts: [], same: null };
+      const dates = cuts.filter((f) => filtersColumn(variable, f.type));
+      choices = dates.map((f) => ({ value: f.name, label: f.label }));
+      proposed = same?.name ?? null;
+      match = same !== null;
+    } else if (control.kind === "column" && control.binding !== null && sourceType !== undefined) {
       const column = control.binding.column;
       if (isRecord(widget.data)) {
         const dataset = datasetOf(document, widget.data.dataset, catalog);
@@ -807,9 +850,11 @@ export function connectAdded(
     if (isNewControl && control.id !== added) continue;
     for (const target of filterTargets(next, control, catalog)) {
       if (!isNewControl && target.id !== added) continue;
-      // A column is only followed if the control says which; a parameter says it by itself.
+      // A column is only followed if the control says which; a parameter says it by itself, and a
+      // period over a model too: it is of its common date.
       const follows =
         control.declared ||
+        (control.binding === null && isPeriod(control.variableType)) ||
         control.kind === "comparison" ||
         control.kind === "set" ||
         target.param !== null;

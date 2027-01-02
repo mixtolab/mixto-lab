@@ -132,8 +132,13 @@ function questionRange(prepared: Prepared): DateRange {
   const field = prepared.model.time?.dimension ?? "";
   if (rangeAsked(prepared) === null) throw questionError("date_filter_not_comparable", { field });
   const range = commonRange(prepared);
-  if (range === null) throw questionError("range_not_chosen", { field });
-  return range;
+  if (range !== null) return range;
+  const { model, question } = prepared;
+  const other = question.filters.find(
+    (one) => Object.hasOwn(model.dimensions, one.field) && model.dimensions[one.field]?.date,
+  );
+  if (other === undefined) throw questionError("range_not_chosen", { field });
+  throw questionError("range_of_another_date", { field, filtered: other.field });
 }
 
 /** A shift of one year is named for what it is, whoever asked for it. */

@@ -86,15 +86,28 @@ const datesOf = (model: DataModel): EditorModelColumn[] =>
 export function modelTables(model: DataModel): EditorModelTable[] {
   const pathBetween = dataModelPaths(model);
   const names = Object.keys(model.tables);
-  return Object.entries(model.tables).map(([name, table]) => ({
-    name,
-    label: table.label ?? null,
-    description: table.description ?? null,
-    datasetId: table.datasetId.toLowerCase(),
-    reaches: names.filter((to) => to !== name && pathBetween(name, to).kind === "one"),
-    date: "date" in table ? (table.date?.column ?? null) : null,
-    ...(table.kind === "snapshot" ? { snapshot: true } : {}),
-  }));
+  return Object.entries(model.tables).map(([name, table]) => {
+    const date = "date" in table ? (table.date?.column ?? null) : null;
+    const reaches = names.filter((to) => to !== name && pathBetween(name, to).kind === "one");
+    const sameDate =
+      date === null
+        ? []
+        : Object.values(model.relations).flatMap(({ from, to, on }) =>
+            from === name && reaches.includes(to)
+              ? on.flatMap((pair) => (pair.from === date ? [{ table: to, column: pair.to }] : []))
+              : [],
+          );
+    return {
+      name,
+      label: table.label ?? null,
+      description: table.description ?? null,
+      datasetId: table.datasetId.toLowerCase(),
+      reaches,
+      date,
+      ...(sameDate.length > 0 ? { sameDate } : {}),
+      ...(table.kind === "snapshot" ? { snapshot: true } : {}),
+    };
+  });
 }
 
 /** The sets of a model, as whoever builds a page chooses them. */

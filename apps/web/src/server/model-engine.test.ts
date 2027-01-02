@@ -4722,6 +4722,13 @@ describe("comparar con otro período", () => {
     for (const filters of [[], [date("gte", "2026-09-02")], [date("lt", "2026-09-02")]]) {
       expect(await reasonOf(rangeOf(...filters))).toBe("range_not_chosen");
     }
+    // The dates were chosen, but of another date: saying that they are missing would not help.
+    const columns = {
+      _otra: { kind: "dimension", table: "lineas", column: "fecha_negocio", date: true },
+    };
+    const other = { field: "_otra", op: "between", value: ["2026-09-02", "2026-09-09"] };
+    const asked = { columns, measures: ["lineas"], compare, filters: [other] };
+    expect(await reasonOf(ask(asked))).toBe("range_of_another_date");
     for (const filter of [
       date("in", ["2026-09-02", "2026-09-04"]),
       date("ne", "2026-09-04"),
