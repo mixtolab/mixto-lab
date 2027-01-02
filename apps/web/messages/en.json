@@ -4163,7 +4163,9 @@
       "touchRow": {
         "by": "Filters by",
         "which": "Filters these widgets by “{field}”:",
-        "none": "There are no other widgets to filter yet."
+        "none": "There are no other widgets to filter yet.",
+        "moves": "Choose it in the “{filter}” filter of the page",
+        "moving": "It filters the same widgets as “{filter}”. This one is seen whole and marks what is chosen."
       }
     },
     "data": {

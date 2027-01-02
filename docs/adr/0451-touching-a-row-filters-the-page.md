@@ -1,6 +1,7 @@
 # 0451. Touching a row filters the page, and it is set in the panel
 
-Date: 2027-01-02. Status: accepted.
+Date: 2027-01-02. Status: accepted. With a filter of the same on the page, see
+[ADR 0473](0473-touching-a-row-chooses-in-the-filter-of-the-page.md).
 
 ## Context
 

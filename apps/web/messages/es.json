@@ -4163,7 +4163,9 @@
       "touchRow": {
         "by": "Filtra por",
         "which": "Filtra por «{field}» estas piezas:",
-        "none": "No hay otras piezas que se puedan filtrar todavía."
+        "none": "No hay otras piezas que se puedan filtrar todavía.",
+        "moves": "Elegirlo en el filtro «{filter}» de la página",
+        "moving": "Filtra las mismas piezas que «{filter}». Esta se ve completa y marca lo elegido."
       }
     },
     "data": {

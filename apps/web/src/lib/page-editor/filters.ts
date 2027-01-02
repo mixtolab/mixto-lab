@@ -23,6 +23,7 @@ import type {
   EditorModel,
   EditorModelField,
   EditorParameter,
+  EditorWidgetType,
 } from "./model";
 import { bringing, cutColumns, looseAt, modelOf, pruneColumns } from "./own-columns";
 import { looksAtSets, periodAgainst, settledDays, settledSets } from "./sets-period";
@@ -182,6 +183,48 @@ function writtenBy(document: DocumentObject, widget: unknown): string | null {
     if (on !== "select" || !touched) return text(variable);
   }
   return null;
+}
+
+/** Whether what is touched in a widget chooses the value of a variable. */
+export const chooses = (widget: unknown, variable: string): boolean =>
+  list(record(widget).interactions).some((one) => {
+    const { action, variable: written, from } = record(one);
+    return action === "set_variable" && written === variable && from !== undefined;
+  });
+
+/**
+ * What a page is filtered with: what its controls write and what is chosen by touching it. A figure
+ * that is touched to be drawn filters nothing (ADR 0423).
+ */
+function filterVariables(widgets: readonly unknown[], variables: unknown): readonly string[] {
+  const written = widgets.flatMap((widget) =>
+    list(record(widget).interactions).flatMap((one) => {
+      const { on, action, variable, from } = record(one);
+      if (action !== "set_variable") return [];
+      const figure = record(record(variables)[String(variable)]).type === "field";
+      return from === undefined && on === "select" && figure ? [] : [String(variable)];
+    }),
+  );
+  return [...new Set(written)];
+}
+
+/** Those that return variables to the page value return those of all its filters. */
+export function clearingAll(
+  widgets: readonly unknown[],
+  variables: unknown,
+  types: readonly EditorWidgetType[],
+): readonly unknown[] {
+  const all = filterVariables(widgets, variables);
+  if (all.length === 0) return widgets;
+  return widgets.map((widget) => {
+    const own = record(widget);
+    if (!types.some((t) => t.type === own.type && t.clears === true)) return widget;
+    const others = list(own.interactions).filter((one) => record(one).action !== "clear_variables");
+    return {
+      ...own,
+      interactions: [...others, { on: "clear", action: "clear_variables", variables: all }],
+    };
+  });
 }
 
 /** A control: it writes a variable on change, or returns some to their value. */
@@ -573,6 +616,8 @@ export function filterTargets(
   const sourceType =
     control.columnType ?? source?.columns.find((c) => c.name === control.binding?.column)?.type;
   return figures(document).flatMap((widget): FilterTarget[] => {
+    // Filtered by what is chosen in it, it would be left with that alone.
+    if (chooses(widget, control.variable)) return [];
     const base = {
       id: String(widget.id),
       title: text(widget.title),

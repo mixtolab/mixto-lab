@@ -93,6 +93,8 @@ import {
 import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
 import {
   filterByTouched,
+  movedFilters,
+  moveFilter,
   touchedFields,
   touchedTargets,
   touchName,
@@ -494,7 +496,13 @@ function TouchedRowSection({
     fields.find((one) => one.variable !== null) ??
     fields[0];
   if (title === null || field === undefined) return null;
+  const moved = movedFilters(document, id, field.field, catalog);
+  const moving = moved.find((one) => one.on);
   const targets = touchedTargets(document, id, field.field, catalog);
+  const apply = (next: DocumentObject | null) => {
+    setRejected(next === null);
+    if (next !== null) change(next);
+  };
   return (
     <Folding name="touch" title={locale.startsWith("es") ? title.es : title.en} opened={opened}>
       {rejected ? (
@@ -510,7 +518,17 @@ function TouchedRowSection({
           onChange={setAsked}
         />
       )}
-      {targets.length === 0 ? (
+      {moved.map((one) => (
+        <PanelSwitch
+          key={one.id}
+          label={t("moves", { filter: name(one) })}
+          checked={one.on}
+          onChange={(on) => apply(moveFilter(document, id, field.field, one.id, on, catalog))}
+        />
+      ))}
+      {moving ? (
+        <p className="text-muted-foreground">{t("moving", { filter: name(moving) })}</p>
+      ) : targets.length === 0 ? (
         <p className="text-muted-foreground">{t("none")}</p>
       ) : (
         <fieldset className="flex flex-col gap-2">
@@ -525,17 +543,7 @@ function TouchedRowSection({
               comparison={false}
               onChange={(checked, column) => {
                 const { id: to } = target;
-                const next = filterByTouched(
-                  document,
-                  id,
-                  field.field,
-                  to,
-                  checked,
-                  catalog,
-                  column,
-                );
-                setRejected(next === null);
-                if (next !== null) change(next);
+                apply(filterByTouched(document, id, field.field, to, checked, catalog, column));
               }}
             />
           ))}

@@ -10,6 +10,7 @@ import { buildWidgetRegistry } from "@/server/widgets";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import { emptyPageDocument } from "./document";
 import { removeField, setTitle, widgetIn } from "./edit-widget";
+import { addWidget } from "./insert-widget";
 import type {
   DocumentObject,
   EditorDataset,
@@ -19,7 +20,14 @@ import type {
 } from "./model";
 import { type Datum, placeFor, putField, startWith } from "./place-field";
 import { removeWidget } from "./structure";
-import { filterByTouched, followTouchedRow, touchedFields, touchedTargets } from "./touched-row";
+import {
+  filterByTouched,
+  followTouchedRow,
+  movedFilters,
+  moveFilter,
+  touchedFields,
+  touchedTargets,
+} from "./touched-row";
 
 const registry = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
 const TYPES = editorWidgetTypes(registry);
@@ -262,6 +270,130 @@ describe("what touching a row filters", () => {
       "taken_on",
       "zone",
     ]);
+  });
+});
+
+describe("touching a row with a filter of the same on the page (ADR 0473)", () => {
+  const control = (
+    document: DocumentObject,
+    type: string,
+    title: string,
+    filters?: { readonly dataset: EditorDataset; readonly column: string },
+  ) =>
+    addWidget(
+      document,
+      typeOf(type),
+      { title, typeName: type, dataset: null, fields: {}, ...(filters ? { filters } : {}) },
+      TYPES,
+      catalog,
+    );
+  const select = (document: DocumentObject, given: EditorDataset, name: string) =>
+    control(document, "control-select", name, { dataset: given, column: name });
+  const touched = (variable: string, name: string) => [
+    { on: "select", action: "set_variable", variable, from: { kind: "point", field: name } },
+  ];
+  const move = (document: DocumentObject, id: string, by: string, to: string, on = true) => {
+    const next = moveFilter(document, id, by, to, on, catalog);
+    if (!next) throw new Error("The page does not take it");
+    expect(problems(next)).toEqual([]);
+    return next;
+  };
+
+  it("offers the filters that choose the same, and not those of something else", () => {
+    const { document, table } = readings();
+    const both = select(select(document, READINGS, "zone"), READINGS, "station");
+    expect(movedFilters(both, table, "station", catalog)).toEqual([
+      { id: "control_select_2", title: "station", widgetType: "control-select", on: false },
+    ]);
+    expect(movedFilters(document, table, "station", catalog)).toEqual([]);
+  });
+
+  it("chooses it there: there is one value, and the table keeps all its rows", () => {
+    const { document, table, bars } = readings();
+    const page = select(document, READINGS, "station");
+    expect(filtersOf(page, table)).toEqual(reading("control_select", "station"));
+    const moved = move(page, table, "station", "control_select");
+    expect(Object.keys(moved.variables as object)).toEqual(["control_select"]);
+    expect(widgetIn(moved, table)?.interactions).toEqual(touched("control_select", "station"));
+    expect(filtersOf(moved, table)).toBeUndefined();
+    expect(filtersOf(moved, bars)).toEqual(reading("control_select", "station"));
+    expect(movedFilters(moved, table, "station", catalog)[0]?.on).toBe(true);
+    // Once it is off, the page is as it was.
+    expect(move(moved, table, "station", "control_select", false)).toEqual(page);
+  });
+
+  it("takes the place of a filter of its own, with all that one filtered", () => {
+    const { document, table, bars, heights } = readings();
+    const filtered = select(document, READINGS, "station");
+    const own = connect(filtered, table, "station", bars);
+    const page = connect(own, table, "station", heights);
+    expect(Object.keys(page.variables as object)).toEqual(["control_select", "station"]);
+    const moved = move(page, table, "station", "control_select");
+    expect(Object.keys(moved.variables as object)).toEqual(["control_select"]);
+    expect(widgetIn(moved, table)?.interactions).toEqual(touched("control_select", "station"));
+    expect(filtersOf(moved, bars)).toEqual(reading("control_select", "station"));
+    // Of other data, by the column that whoever builds the page already said.
+    expect(filtersOf(moved, heights)).toEqual(reading("control_select", "station"));
+  });
+
+  it("moves also one that takes several, and not one that keeps another kind of value", () => {
+    const { document, table } = readings();
+    const page = select(document, READINGS, "station");
+    const keeping = (variable: object) => {
+      const next = structuredClone(page);
+      next.variables = { control_select: { label: "Station", default: null, ...variable } };
+      return next;
+    };
+    for (const kind of [{ type: "list", itemType: "text" }, { type: "choice" }]) {
+      const of = keeping(kind);
+      expect(movedFilters(of, table, "station", catalog), kind.type).toHaveLength(1);
+    }
+    const choice = move(keeping({ type: "choice" }), table, "station", "control_select");
+    expect(filtersOf(choice, table)).toBeUndefined();
+    for (const kind of [{ type: "list", itemType: "number" }, { type: "number" }]) {
+      expect(movedFilters(keeping(kind), table, "station", catalog), kind.type).toEqual([]);
+    }
+  });
+
+  it("is already that one if the filter is added afterwards", () => {
+    const { document, table, bars } = readings();
+    const page = select(connect(document, table, "station", bars), READINGS, "station");
+    expect(problems(page)).toEqual([]);
+    expect(Object.keys(page.variables as object)).toEqual(["station"]);
+    expect(movedFilters(page, table, "station", catalog).map(({ on }) => on)).toEqual([true]);
+  });
+
+  it("holds the same over a model", () => {
+    const { document, table, lines } = orchard();
+    const page = select(document, HARVESTS, "plot");
+    const moved = move(page, table, "plot", "control_select");
+    expect(filtersOf(moved, table)).toBeUndefined();
+    expect(filtersOf(moved, lines)).toEqual(reading("control_select", "plot"));
+  });
+
+  it("does not write in the filter what it does not have any more, and is filtered as the others", () => {
+    const { document, table, bars } = readings();
+    const page = select(document, READINGS, "station");
+    const moved = move(page, table, "station", "control_select");
+    const without = removeField(moved, table, typeOf("table"), "columns", 0);
+    const out = followTouchedRow(moved, without, catalog);
+    expect(problems(out)).toEqual([]);
+    expect(widgetIn(out, table)).not.toHaveProperty("interactions");
+    expect(filtersOf(out, table)).toEqual(reading("control_select", "station"));
+    expect(filtersOf(out, bars)).toEqual(reading("control_select", "station"));
+  });
+
+  it("is returned with the filters of the page also if it is in none of them", () => {
+    const { document, table, bars } = readings();
+    const page = control(select(document, READINGS, "zone"), "control-active-filters", "");
+    const returned = (of: DocumentObject) => {
+      const { interactions } = widgetIn(of, "control_active_filters") ?? {};
+      return (interactions as { readonly variables: string[] }[] | undefined)?.[0]?.variables;
+    };
+    expect(returned(page)).toEqual(["control_select"]);
+    const next = connect(page, table, "station", bars);
+    expect(returned(next)).toEqual(["station", "control_select"]);
+    expect(returned(connect(next, table, "station", bars, false))).toEqual(["control_select"]);
   });
 });
 
