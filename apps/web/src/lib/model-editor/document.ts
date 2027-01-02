@@ -10,6 +10,7 @@ import {
   type DataModelDateKind,
   type DataModelMeasure,
   type DataModelSet,
+  type DataModelTable,
   isFormulaMeasure,
 } from "@mixto/core/data-model";
 import { namesIn } from "@mixto/core/formula";
@@ -258,6 +259,29 @@ export const isDateColumn = (column: Pick<DatasetColumn, "type">): boolean =>
 
 export const isNumberColumn = (column: Pick<DatasetColumn, "type">): boolean =>
   family(column.type) === "number";
+
+/**
+ * The table as snapshots, each row told apart within a date by those columns; `null` if there is no
+ * date or no column: which ones they are is not known from their names, and it is not made up.
+ */
+export function asSnapshots(
+  table: DataModelTable,
+  date: DataModelTable["date"],
+  key: readonly string[],
+): DataModelTable | null {
+  const own = key.filter((column) => column !== date?.column);
+  if (date === undefined || own.length === 0) return null;
+  const { label, description, datasetId, params } = table;
+  const gaps = table.kind === "snapshot" ? table.gaps : "none";
+  return { label, description, datasetId, params, kind: "snapshot", date, key: own, gaps };
+}
+
+/** The table with those columns as what tells its rows apart. A list can do without; snapshots, not. */
+export function withKey(table: DataModelTable, key: readonly string[]): DataModelTable {
+  if (table.kind === "snapshot") return asSnapshots(table, table.date, key) ?? table;
+  const { key: _key, ...rest } = table;
+  return key.length === 0 ? rest : { ...rest, key: [...key] };
+}
 
 export interface RelationSuggestion {
   readonly from: string;

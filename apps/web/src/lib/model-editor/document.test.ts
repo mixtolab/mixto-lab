@@ -3,12 +3,14 @@ import { plainColumn } from "@mixto/core";
 import {
   type DataModel,
   type DataModelMeasure,
+  type DataModelTable,
   emptyDataModel,
   serializeDataModel,
   validateDataModel,
 } from "@mixto/core/data-model";
 import { describe, expect, it } from "vitest";
 import {
+  asSnapshots,
   nameFor,
   problemPlace,
   removeSet,
@@ -19,6 +21,7 @@ import {
   usesOfSet,
   usesOfTable,
   withDateKind,
+  withKey,
   withSet,
 } from "./document";
 import {
@@ -418,5 +421,43 @@ describe("lo que la pantalla deja insertar en una fórmula", () => {
       expect.objectContaining({ ok: true }),
     );
     expect(usesOfTable(next, "venta")).toEqual([{ kind: "measure", name: "ticket" }]);
+  });
+});
+
+describe("what tells the rows of a table apart", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+  const list: DataModelTable = { kind: "rows", datasetId: ID, label: "Beds" };
+  const day = { column: "day", kind: "local" as const, grain: "day" };
+
+  it("is several columns together, in snapshots and in a list", () => {
+    const beds = asSnapshots(list, day, ["ward", "bed"]);
+    expect(beds).toEqual({
+      ...list,
+      kind: "snapshot",
+      date: day,
+      key: ["ward", "bed"],
+      gaps: "none",
+    });
+    expect(withKey(list, ["ward", "bed"])).toEqual({ ...list, key: ["ward", "bed"] });
+  });
+
+  it("is not made up: without a column or without a date, it is not of snapshots yet", () => {
+    expect(asSnapshots(list, day, [])).toBeNull();
+    expect(asSnapshots(list, undefined, ["ward"])).toBeNull();
+    // Its date does not tell them apart within that date.
+    expect(asSnapshots(list, day, ["day"])).toBeNull();
+  });
+
+  it("can be nothing in a list, and never in snapshots", () => {
+    expect(withKey({ ...list, key: ["ward"] }, [])).toEqual(list);
+    const beds = asSnapshots(list, day, ["ward"]);
+    if (beds === null) throw new Error("it is of snapshots");
+    expect(withKey(beds, [])).toBe(beds);
+  });
+
+  it("keeps what a table of snapshots said of its gaps", () => {
+    const beds = asSnapshots(list, day, ["ward"]);
+    if (beds?.kind !== "snapshot") throw new Error("it is of snapshots");
+    expect(withKey({ ...beds, gaps: "carry" }, ["ward", "bed"])).toMatchObject({ gaps: "carry" });
   });
 });
