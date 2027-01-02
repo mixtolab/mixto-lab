@@ -92,16 +92,16 @@ async function prepare(page: Page): Promise<string> {
 }
 
 const box = (y: number) => ({ x: 0, y, w: 12, h: 4 });
-const curve = (id: string, y: number, options: object) => ({
-  id,
+const curve = (title: string, y: number, options: object) => ({
+  id: title.toLowerCase(),
   type: "line-chart",
   typeVersion: 6,
-  title: id,
+  title,
   layout: { phone: box(y), tablet: box(y), desktop: box(y) },
   options,
   data: {
     dataset: "ventas",
-    params: { periodo: { kind: "value", value: ["2026-12-01", "2026-12-31"] } },
+    params: {},
     shape: {
       groupBy: ["dia"],
       measures: [
@@ -124,8 +124,8 @@ const titleOf = (cell: Locator) => cell.getByRole("heading", { level: 2 }).locat
 test("the title of a rate says what its source gives for all of it", async ({ page }) => {
   const dataset = await prepare(page);
   await crearPagina(page, dataset, "title-rate", [
-    curve("All", 0, {}),
-    curve("Last", 4, { headline: "last" }),
+    curve("All", 0, { format: "percent" }),
+    curve("Last", 4, { format: "percent", headline: "last" }),
   ]);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(rutaDe("title-rate"));

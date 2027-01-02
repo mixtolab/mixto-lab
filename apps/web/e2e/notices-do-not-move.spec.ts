@@ -99,6 +99,8 @@ async function walkPage(page: Page): Promise<void> {
       : route.fallback(),
   );
   const save = page.getByRole("button", { name: editor.save, exact: true });
+  // On a phone the bar goes up with the page: reaching for its button is not the page moving.
+  await save.scrollIntoViewIfNeeded();
   const before = await placeOf(page, first);
   await save.click();
   const failed = page.getByRole("alert").filter({ hasText: editor.failed });
@@ -148,6 +150,7 @@ async function walkModel(page: Page, size: (page: Page) => Promise<void>): Promi
   await page.getByRole("textbox", { name }).fill("Tienda");
   const save = page.getByRole("button", { name: es.models.editor.saveDraft, exact: true });
   await expect(save).toBeEnabled();
+  await save.scrollIntoViewIfNeeded();
 
   await page.route("**/draft", (route) =>
     route.request().method() === "PUT"
