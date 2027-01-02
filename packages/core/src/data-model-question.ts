@@ -489,6 +489,11 @@ export interface DataModelAnswerColumn {
   readonly decimals?: number;
   /** It arrives empty because the person cannot see that data (ADR 0032). */
   readonly masked?: true;
+  /**
+   * Of a cut that goes by another column (ADR 0462): its values, in that order, each once. The rows come
+   * by it, but with two cuts that does not say how those of the second one go.
+   */
+  readonly ordered?: readonly (string | number | boolean | null)[];
 }
 
 interface DateRange {

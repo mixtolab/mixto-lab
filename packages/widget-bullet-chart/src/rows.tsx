@@ -334,7 +334,7 @@ export function Rows({
   const [pointed, setPointed] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const axis = axisOf(reading, chosen, say.percent);
-  const listed = listOf(reading.rows, chosen, nameOf, locale);
+  const listed = listOf(reading, chosen, nameOf, locale);
   // What is asked to be told apart is always there to be seen.
   const beyond = marked && listed.slice(chosen.limit).some(({ judged }) => judged?.off);
   const shown = all || beyond ? listed : listed.slice(0, chosen.limit);

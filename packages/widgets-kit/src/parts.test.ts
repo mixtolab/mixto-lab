@@ -10,6 +10,7 @@ import {
   slotColumn,
   slotSize,
   textOf,
+  valuesAsTheyGo,
   written,
 } from "./parts";
 
@@ -24,6 +25,67 @@ const result: WidgetResult = {
   rowsBeforeLimit: 1,
   truncated: false,
 };
+
+describe("the values of one of two dimensions (ADR 0462)", () => {
+  const WEEK = ["Mon", "Tue", "Wed", "Sun"];
+  /** What opens in each hour: on Monday nothing opens first. */
+  const byHour = [
+    ["09", "Sun", 1],
+    ["10", "Mon", 1],
+    ["10", "Sun", 1],
+    ["11", "Mon", 1],
+    ["11", "Tue", 1],
+    ["11", "Wed", 1],
+  ];
+  const order = (rows: readonly (readonly unknown[])[], slot: "x" | "y", ordered?: string[]) => {
+    const grid: WidgetResult = {
+      ...result,
+      columns: [
+        { name: "hour", type: "text", role: "dimension" },
+        { name: "day", type: "text", role: "dimension", ordered },
+        { name: "opened", type: "integer", role: "measure" },
+      ],
+      rows,
+      slots: { x: ["hour"], y: ["day"], value: ["opened"] },
+    };
+    const beside = slotColumn(grid, slot === "x" ? "y" : "x");
+    return [...valuesAsTheyGo(grid, slotColumn(grid, slot), beside).values()];
+  };
+
+  it("go as their model says, not as the first row that brings each one", () => {
+    expect(order(byHour, "y", WEEK)).toEqual(WEEK);
+    expect(order(byHour, "x", WEEK)).toEqual(["09", "10", "11"]);
+  });
+
+  it("go as they arrive when no one says an order", () => {
+    expect(order(byHour, "y")).toEqual(["Sun", "Mon", "Tue", "Wed"]);
+  });
+
+  it("go as they were asked for, if it was the other way round or by something else", () => {
+    const turned = [
+      ["09", "Sun", 1],
+      ["10", "Sun", 1],
+      ["10", "Mon", 1],
+      ["11", "Wed", 1],
+      ["11", "Tue", 1],
+    ];
+    expect(order(turned, "y", WEEK)).toEqual(["Sun", "Wed", "Tue", "Mon"]);
+    const byDay = [
+      ["10", "Sun", 1],
+      ["11", "Sun", 1],
+      ["10", "Mon", 1],
+      ["11", "Mon", 1],
+    ];
+    expect(order(byDay, "y", WEEK)).toEqual(["Sun", "Mon"]);
+    const byFigure = [
+      ["11", "Wed", 9],
+      ["11", "Mon", 8],
+      ["11", "Tue", 7],
+      ["10", "Wed", 6],
+    ];
+    expect(order(byFigure, "y", WEEK)).toEqual(["Wed", "Mon", "Tue"]);
+  });
+});
 
 describe("las partes de un gráfico", () => {
   it("ubica la columna de una ranura y dice cuando la ranura no está", () => {

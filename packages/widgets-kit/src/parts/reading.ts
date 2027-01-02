@@ -6,7 +6,15 @@
 import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
 import { decimalsIn, toDecimals } from "../columns";
 import { comparedValue, comparisonPending, toNumber } from "../numbers";
-import { cell, gatheredIn, partKey, type SlotColumn, slotColumn, slotSize } from "../parts";
+import {
+  cell,
+  gatheredIn,
+  partKey,
+  placeIn,
+  type SlotColumn,
+  slotColumn,
+  slotSize,
+} from "../parts";
 import { type WholeKind, wholeOf } from "../wholes";
 
 /** A figure as it arrived, which is how it is written, and as a number. */
@@ -32,6 +40,8 @@ export interface Part {
   readonly count: number;
   /** Its place among those that arrived: it gives it its color, whatever the order they go in. */
   readonly place: number;
+  /** Where its name goes, if its model says an order for them that is not that of the letters. */
+  readonly goes?: number | undefined;
 }
 
 /** What is inside a part, when there is a second dimension. */
@@ -180,6 +190,7 @@ export function readParts(
         ).map((row) => [row.of, compares ? row : { ...row, before: NOTHING }]),
       )
     : null;
+  const goes = placeIn(category.column);
   const found = [...groups].map(([key, [first, ...others]], place): Part => {
     const gathered = first === undefined ? [] : [first, ...others];
     const figure = figures?.get(key);
@@ -189,9 +200,11 @@ export function readParts(
         ? [addUp(gathered.map((row) => row.now)), addUp(gathered.map((row) => row.before))]
         : [NOTHING, NOTHING];
     const row = first?.row ?? null;
+    const name = row === null ? null : cell(main.rows[row] ?? [], category);
     return {
       key,
-      name: row === null ? null : cell(main.rows[row] ?? [], category),
+      name,
+      goes: goes?.(name),
       kind: "part",
       now,
       before,
@@ -334,7 +347,10 @@ export function arrange(
     largest: (a, b) => sizeOf(b.now) - sizeOf(a.now),
     smallest: (a, b) => sizeOf(a.now) - sizeOf(b.now),
     given: (a, b) => a.place - b.place,
-    name: (a, b) => nameOf(a).localeCompare(nameOf(b)),
+    name: (a, b) =>
+      a.goes === undefined || b.goes === undefined
+        ? nameOf(a).localeCompare(nameOf(b))
+        : a.goes - b.goes,
     up: (a, b) => change(b) - change(a),
     down: (a, b) => change(a) - change(b),
   };

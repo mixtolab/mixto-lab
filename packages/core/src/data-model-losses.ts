@@ -51,7 +51,9 @@ export function dataModelLosses(
     const column =
       reason === "unknown_column" && typeof params.column === "string" ? params.column : null;
     // The names of a model carry nothing that JSON Pointer escapes.
-    const [, section, name = ""] = path.split("/");
+    const [, section, name = "", part] = path.split("/");
+    // Without the column a cut goes by, it goes by its own values: no figure is lost.
+    if (section === "dimensions" && part === "orderBy") continue;
     if (section === "tables") lose(tables, name, column);
     else if (section === "measures") lose(measures, name, column);
     else if (section === "dimensions") lose(dimensions, name, column);

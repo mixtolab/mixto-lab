@@ -13,11 +13,13 @@ import {
   type ModelStart,
   measuresOfColumn,
   offers,
+  orderOfCuts,
   redone,
   startEditing,
   undone,
   usesLeftBy,
   withCut,
+  withOrder,
   withoutCuts,
   withoutTable,
   withRelation,
@@ -88,6 +90,24 @@ describe("bringing a table", () => {
     const again = withTable(one.model, READINGS, new Set(), START);
     expect(again.table).not.toBe(one.table);
     expect(Object.keys(again.model.tables)).toHaveLength(2);
+  });
+});
+
+describe("by what a cut goes", () => {
+  it("is said of every cut of the column, is a use of the other one, and is taken back", () => {
+    const sky = { name: "sky", label: null, type: "text" } as const;
+    const twice = withCut(one.model, one.table, sky);
+    const ordered = withOrder(twice, one.table, "sky", "year");
+    expect(orderOfCuts(ordered, one.table, "sky")).toBe("year");
+    expect(Object.values(ordered.dimensions).map((cut) => cut.orderBy)).toEqual(["year", "year"]);
+    const usedIn = (model: DataModel) =>
+      [...mapOf(model).lookups, ...mapOf(model).facts].flatMap((table) =>
+        table.used.map((column) => column.name),
+      );
+    expect(usedIn(twice)).not.toContain("year");
+    expect(usedIn(ordered)).toContain("year");
+    expect(withOrder(ordered, one.table, "sky", null)).toEqual(twice);
+    expect(orderOfCuts(twice, one.table, "sky")).toBeNull();
   });
 });
 

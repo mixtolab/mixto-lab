@@ -234,6 +234,16 @@ const dimensionSchema = z.strictObject({
   date: z.enum(DATA_MODEL_DATE_KINDS).optional(),
 });
 
+/** Version 3: a cut can go by what another column of its table says. */
+const dimensionV3Schema = dimensionSchema.extend({
+  /**
+   * The column its values go by, when their own order says nothing: the days of the week by their number,
+   * the sizes by their place (ADR 0462). It is of the same table. It is not for a date, which already has
+   * its order.
+   */
+  orderBy: column.optional(),
+});
+
 const hierarchySchema = z.strictObject({
   ...described,
   /** Dimensions, from the most general to the most detailed. */
@@ -448,9 +458,10 @@ export const dataModelV2Schema = z.strictObject({
   rates: ratesV2Schema.optional(),
 });
 
-/** Version 3 adds the sets, and a measure that looks only at them. */
+/** Version 3 adds the sets, a measure that looks only at them, and the order of a cut. */
 export const dataModelV3Schema = z.strictObject({
   ...dataModelV2Schema.shape,
+  dimensions: z.record(nameSchema, dimensionV3Schema),
   measures: z.record(
     nameSchema,
     z.union([
@@ -546,6 +557,10 @@ export const DATA_MODEL_PROBLEM_REASONS = [
   "date_in_key",
   /** A snapshot table as calendar or as rates. */
   "wrong_table_kind",
+  /** A date that says by which column it goes: it goes by itself. */
+  "order_of_dates",
+  /** A cut that goes by its own column. */
+  "order_by_itself",
   /**
    * A measure over snapshots that does not say how it is put together over time, or one over
    * movements that does.
@@ -1019,6 +1034,11 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
     useTable(dimension.table, ["dimensions", name, "table"]);
     readable(dimension.date, ["dimensions", name, "date"]);
     if (time?.dimension === name) bad(["dimensions", name], "duplicate_name", { name });
+    if (dimension.orderBy !== undefined) {
+      const at = ["dimensions", name, "orderBy"];
+      if (dimension.date !== undefined) bad(at, "order_of_dates", { name });
+      else if (dimension.orderBy === dimension.column) bad(at, "order_by_itself", { name });
+    }
   }
   for (const [name, hierarchy] of Object.entries(model.hierarchies)) {
     const at = ["hierarchies", name, "levels"];
@@ -1476,6 +1496,9 @@ export function checkDataModelDatasets(
     const at = ["dimensions", name];
     const found = use(dimension.table, dimension.column, [...at, "column"], expected);
     declared(dimension.table, found, [...at, "date"]);
+    const { orderBy } = dimension;
+    // A date is fine as it comes: two are only told which goes first.
+    if (orderBy !== undefined) use(dimension.table, orderBy, [...at, "orderBy"], ORDERED);
   }
   for (const [name, measure] of Object.entries(model.measures)) {
     if (isFormulaMeasure(measure)) continue;

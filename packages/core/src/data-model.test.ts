@@ -156,6 +156,26 @@ describe("the sets of a model (ADR 0430)", () => {
   });
 });
 
+describe("a cut that goes by another column (ADR 0462)", () => {
+  const ordered = change(all, "/dimensions/producto/orderBy", "producto_id");
+
+  it("is kept, and one of version 2 cannot bring it", () => {
+    expect(serializeDataModel(valid(ordered))).toEqual(ordered);
+    expect(
+      problemsOf(change(fixture("all-parts", 2), "/dimensions/producto/orderBy", "producto_id")),
+    ).toEqual(["/dimensions/producto/orderBy unknown_key"]);
+  });
+
+  it("is not for a date, nor by itself", () => {
+    expect(problemsOf(change(all, "/dimensions/apertura/orderBy", "nombre"))).toEqual([
+      "/dimensions/apertura/orderBy order_of_dates",
+    ]);
+    expect(problemsOf(change(all, "/dimensions/producto/orderBy", "nombre"))).toEqual([
+      "/dimensions/producto/orderBy order_by_itself",
+    ]);
+  });
+});
+
 describe("lo que el modelo rechaza, con su ruta", () => {
   const ventas = "/tables/ventas";
   it.each<[string, string, unknown, string[]]>([
@@ -769,6 +789,17 @@ describe("el modelo contra sus datasets", () => {
     ]);
     expect(problems(retype(3, "moneda", null))).toEqual([
       "/measures/venta/format/currency/columns/1/column unknown_column",
+    ]);
+  });
+
+  it("the column a cut goes by has to be in its table, and be one that can be compared", () => {
+    const by = (name: string) => valid(change(all, "/dimensions/producto/orderBy", name));
+    expect(problems(datasets(), by("producto_id"))).toEqual([]);
+    expect(problems(datasets(), by("lugar"))).toEqual([
+      "/dimensions/producto/orderBy unknown_column",
+    ]);
+    expect(problems(withColumn(6, "lugar", "json"), by("lugar"))).toEqual([
+      "/dimensions/producto/orderBy wrong_column_type",
     ]);
   });
 

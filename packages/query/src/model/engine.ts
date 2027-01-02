@@ -26,6 +26,7 @@ import { hasTooManyValues } from "../compile";
 import { orderingOf, valueKey } from "../shape-values";
 import { atOnce } from "./at-once";
 import { comparedLabels } from "./compared";
+import { type CutOrder, cutOrders } from "./cut-order";
 import { Engine, OtherPlace, StaleRange } from "./engine-context";
 import { modelError, questionError } from "./errors";
 import {
@@ -754,28 +755,70 @@ function cellOf(columns: readonly OutputColumn[], line: Line, at: number): Commo
   return column.column.part === "change" ? ratio : delta;
 }
 
-/**
- * Orders as the question asks; ties, and without an order, by the cuts. The empty one goes at the
- * end.
- */
+/** One of the things the lines go by. */
+interface SortKey {
+  readonly type: CommonType;
+  readonly direction: 1 | -1;
+  readonly of: (line: Line) => CommonValue;
+}
+
+/** What a cut goes by: what the model says of it and, where that says nothing or ties, its own values. */
+function cutKeys(
+  cut: number,
+  type: CommonType,
+  order: CutOrder | undefined,
+  direction: 1 | -1,
+): readonly SortKey[] {
+  const own: SortKey = { type, direction, of: (line) => line.by[cut] ?? null };
+  return order === undefined
+    ? [own]
+    : [{ type: order.type, direction, of: (line) => order.of(own.of(line)) }, own];
+}
+
+/** The lines by those keys, one after another. The empty one goes at the end. */
+function sortedBy(
+  lines: readonly Line[],
+  keys: readonly SortKey[],
+  collator: Intl.Collator,
+): Line[] {
+  const comparisons = keys.map(({ type, direction, of }) => {
+    const ordering = orderingOf(type, collator);
+    return (a: Line, b: Line): number => {
+      const x = of(a);
+      const y = of(b);
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      if (ordering === null) {
+        const left = valueKey(type, x) ?? "";
+        const right = valueKey(type, y) ?? "";
+        return (left < right ? -1 : left > right ? 1 : 0) * direction;
+      }
+      return ordering.compare(ordering.prepare(x), ordering.prepare(y)) * direction;
+    };
+  });
+  return [...lines].sort((a, b) => {
+    for (const compare of comparisons) {
+      const found = compare(a, b);
+      if (found !== 0) return found;
+    }
+    return 0;
+  });
+}
+
+/** Orders as the question asks; ties, and without an order, by the cuts. */
 function sorted(
   prepared: Prepared,
   lines: readonly Line[],
   types: readonly CommonType[],
   columns: readonly OutputColumn[],
+  orders: ReadonlyMap<number, CutOrder>,
 ): Line[] {
-  const collator = new Intl.Collator(prepared.input.workspace.locale);
-  const keys: { type: CommonType; direction: 1 | -1; of: (line: Line) => CommonValue }[] = [];
+  const keys: SortKey[] = [];
   const names = prepared.question.by.map((one) => one.dimension);
   for (const { field, direction, part } of prepared.question.sort) {
     const turn = direction === "asc" ? 1 : -1;
     const cut = names.indexOf(field);
     if (cut >= 0) {
-      keys.push({
-        type: types[cut] ?? "text",
-        direction: turn,
-        of: (line) => line.by[cut] ?? null,
-      });
+      keys.push(...cutKeys(cut, types[cut] ?? "text", orders.get(cut), turn));
       continue;
     }
     const ofPart = (wanted: ComparedPart | undefined) =>
@@ -799,29 +842,28 @@ function sorted(
       of: (line) => cellOf(columns, line, first.at),
     });
   }
-  types.forEach((type, at) => {
-    keys.push({ type, direction: 1, of: (line) => line.by[at] ?? null });
+  types.forEach((type, cut) => {
+    keys.push(...cutKeys(cut, type, orders.get(cut), 1));
   });
-  const orders = keys.map(({ type, direction, of }) => {
-    const ordering = orderingOf(type, collator);
-    return (a: Line, b: Line): number => {
-      const x = of(a);
-      const y = of(b);
-      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-      if (ordering === null) {
-        const left = valueKey(type, x) ?? "";
-        const right = valueKey(type, y) ?? "";
-        return (left < right ? -1 : left > right ? 1 : 0) * direction;
-      }
-      return ordering.compare(ordering.prepare(x), ordering.prepare(y)) * direction;
-    };
-  });
-  return [...lines].sort((a, b) => {
-    for (const order of orders) {
-      const found = order(a, b);
-      if (found !== 0) return found;
-    }
-    return 0;
+  return sortedBy(lines, keys, new Intl.Collator(prepared.input.workspace.locale));
+}
+
+/** The values of a cut that goes by another column, in that order and each once, of those lines. */
+function valuesInOrder(
+  cut: number,
+  type: CommonType,
+  order: CutOrder,
+  lines: readonly Line[],
+  collator: Intl.Collator,
+): NonNullable<DataModelAnswerColumn["ordered"]> {
+  const found = new Map<string | null, Line>();
+  for (const line of lines) {
+    const key = valueKey(type, line.by[cut] ?? null);
+    if (!found.has(key)) found.set(key, line);
+  }
+  return sortedBy([...found.values()], cutKeys(cut, type, order, 1), collator).flatMap((line) => {
+    const value = line.by[cut] ?? null;
+    return typeof value === "object" && value !== null ? [] : [value];
   });
 }
 
@@ -895,10 +937,18 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
    * Those that come out with all the cuts of the question: they say which rows the response has.
    */
   const whole: MeasureResult[] = [];
-  const ran = await atOnce(
-    groups.map((group) => async () => ({ group, found: await runGroup(engine, group) })),
-  );
-  for (const { group, found } of ran) {
+  const orders = new Map<number, CutOrder>();
+  const ran = await atOnce([
+    ...groups.map((group) => async () => ({ group, found: await runGroup(engine, group) })),
+    ...cutOrders(engine).map((read) => async () => {
+      const known = await read();
+      if (known !== null) orders.set(...known);
+      return null;
+    }),
+  ]);
+  for (const one of ran) {
+    if (one === null) continue;
+    const { group, found } = one;
     for (const [key, result] of found) {
       results.set(key, result);
       if (group.whole) whole.push(result);
@@ -917,7 +967,7 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
     lines.set(lineKey(types, []), newLine([]));
   }
   fill(engine, planned, columns, lines.values(), types, results, false);
-  let ordered = sorted(prepared, [...lines.values()], types, columns);
+  let ordered = sorted(prepared, [...lines.values()], types, columns, orders);
 
   const notices: DataModelNotice[] = [];
   const sums: Sums = new Map();
@@ -1021,6 +1071,13 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
     }
   }
 
+  const collator = new Intl.Collator(prepared.input.workspace.locale);
+  const orderedValues = (cut: number): Pick<DataModelAnswerColumn, "ordered"> => {
+    const order = orders.get(cut);
+    if (order === undefined) return {};
+    const own = ordered.filter((_, row) => row !== restRow);
+    return { ordered: valuesInOrder(cut, types[cut] ?? "text", order, own, collator) };
+  };
   const cuts = question.by.map(
     ({ dimension, level }, i): DataModelAnswerColumn => ({
       name: dimension,
@@ -1031,6 +1088,7 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
       ...(masked[i] === true ? { masked: true as const } : {}),
       // A date cut by a level is no longer the column.
       ...(level === undefined && masked[i] !== true ? dimensionShape(prepared, dimension) : {}),
+      ...(masked[i] === true ? {} : orderedValues(i)),
     }),
   );
   const valueAt = (line: Line, row: number, at: number): CommonValue => {

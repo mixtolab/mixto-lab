@@ -289,10 +289,12 @@ export function ModelEditor({
   );
   const tables = [...map.lookups, ...map.facts];
   const tableOf = (name: string): MapTable | undefined => tables.find((one) => one.name === name);
-  const columnOf = (table: string, column: string) => {
+  const columnsOf = (table: string) => {
     const own = tableOf(table);
-    return [...(own?.used ?? []), ...(own?.unused ?? [])].find((one) => one.name === column);
+    return [...(own?.used ?? []), ...(own?.unused ?? [])];
   };
+  const columnOf = (table: string, column: string) =>
+    columnsOf(table).find((one) => one.name === column);
   const relationOf = (key: string) =>
     seen.relations[key] ?? map.joins.find((one) => one.key === key)?.offered ?? null;
   const fieldOf = (name: string): EditorModelField | undefined =>
@@ -385,6 +387,7 @@ export function ModelEditor({
             column={own}
             model={model}
             joinable={joinableWith(model, map, { table, column: own })}
+            beside={columnsOf(table)}
             onEdit={edit}
             onMeasure={(agg) => {
               const label = t(`summaries.${agg}`, { name: own.label });
