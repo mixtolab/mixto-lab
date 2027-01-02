@@ -24,9 +24,13 @@ const SELECTED_CLASS = "outline-2 outline-offset-2 outline-primary";
 const SELECTABLE_CLASS =
   "cursor-pointer [&:hover:not(:has([data-mx-cell]:hover))]:outline-1 [&:hover:not(:has([data-mx-cell]:hover))]:outline-offset-2 [&:hover:not(:has([data-mx-cell]:hover))]:outline-primary";
 
-/** What does something of its own on being clicked: there the click does not choose the widget. */
+/**
+ * What does something of its own on being clicked: there the click does not choose the widget. What
+ * chooses a part of it (a figure, a row) does both: it may take the whole widget, and then there
+ * would be nowhere else to click it (ADR 0423).
+ */
 const ACTS =
-  "a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
+  "a,button:not([aria-pressed]),[data-mx-select],input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
 
 /** The whole cell is clicked, and its button is there for the keyboard. */
 export function useCellChoice(

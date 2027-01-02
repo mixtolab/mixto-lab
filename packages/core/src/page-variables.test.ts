@@ -115,7 +115,7 @@ describe("el valor de una variable se revisa contra su tipo", () => {
     });
   });
 
-  it("a choice the page says what it offers takes only that, or nothing (ADR 0412)", () => {
+  it("a choice the page says what it offers takes only that, or nothing (ADR 0432)", () => {
     const declared = {
       type: "choice" as const,
       choices: [{ value: "comparables", label: "Comparables" }, { value: "nuevas" }],

@@ -37,6 +37,9 @@
   --container-cell-md: 16rem;
   --container-cell-lg: 28rem;
   --container-cell-xl: 36rem;
+  --container-cell-2xl: 46rem;
+  --container-cell-3xl: 55rem;
+  --container-cell-4xl: 70rem;
 }
 
 @theme inline {

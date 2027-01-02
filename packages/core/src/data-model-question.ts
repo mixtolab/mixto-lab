@@ -85,7 +85,7 @@ export const dataModelQuestionSchema = z.strictObject({
     .default([]),
   /** All of them have to hold. They filter the rows of each table before computing. */
   filters: z.array(filterSchema).max(DATA_MODEL_QUESTION_MAX_FILTERS).default([]),
-  /** Only with the rows of those sets of the model: every measure looks at them (ADR 0410). */
+  /** Only with the rows of those sets of the model: every measure looks at them (ADR 0430). */
   sets: z.array(nameSchema).max(DATA_MODEL_MAX_SETS_TOGETHER).default([]),
   /** Relationships and other dates that are used instead of the default one. */
   relations: z.array(nameSchema).max(MAX_RELATIONS).default([]),

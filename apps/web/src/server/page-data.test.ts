@@ -75,6 +75,7 @@ import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import {
+  chosenNames,
   columnAggregations,
   columnFormats,
   dividedColumns,
@@ -841,6 +842,38 @@ describe("quien solo ve la página corre sus datasets por ella (ADR 0183)", () =
         ["sur", [[null]]],
       ]),
     );
+  });
+});
+
+describe("chosenNames (ADR 0423)", () => {
+  const variables = {
+    figure: {
+      type: "field",
+      label: "Figure",
+      default: "loans",
+      choices: [
+        { field: "loans", label: "Loans" },
+        { field: "late", label: "Out of time" },
+        { field: "rate" },
+      ],
+    },
+    zone: { type: "text", label: "Zone", default: "north" },
+  } as const;
+  const slots = [{ axis: ["month"], values: [{ kind: "variable", name: "figure" }] }] as const;
+  const names = (value: unknown, of: unknown = slots) =>
+    Object.fromEntries(chosenNames(of as never, variables as never, { figure: value }));
+
+  it("calls the chosen field what its choice says", () => {
+    expect(names("late")).toEqual({ late: "Out of time" });
+    // Without a value of the view, the one the page starts with.
+    expect(names(null)).toEqual({ loans: "Loans" });
+  });
+
+  it("says nothing of a choice without a name, of one that is not there nor of a fixed field", () => {
+    expect(names("rate")).toEqual({});
+    expect(names("other")).toEqual({});
+    expect(names("late", [{ values: ["late"] }])).toEqual({});
+    expect(names("late", [{ values: [{ kind: "variable", name: "zone" }] }])).toEqual({});
   });
 });
 
@@ -2478,6 +2511,30 @@ describe("what the parts of something make together (ADR 0403)", () => {
       ]),
     );
     expect(figure(data.wholes?.all)).toBe(120);
+  });
+
+  it("what a cap of rows gathers is asked of each part, also when it adds up (ADR 0404)", async () => {
+    const capped = (limit?: object) => ({
+      shape: {
+        groupBy: ["region", "monto"],
+        measures: [{ name: "figure", agg: "sum", field: "monto" }],
+        sort: [{ field: "monto", direction: "desc" }],
+        ...(limit ? { limit } : {}),
+      },
+      slots: { rows: ["region", "monto"], values: ["figure"] },
+    });
+    const data = await read(capped({ count: 1, rest: true }));
+    // Of the 95.50 it gathers, nobody says how much is of each region: the source does.
+    expect(data.main.rows).toHaveLength(2);
+    expect(new Map(data.wholes?.each?.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+      new Map([
+        ["norte", 135],
+        ["sur", 80.5],
+      ]),
+    );
+    expect(data.wholes).not.toHaveProperty("all");
+    expect(source.activity.queries).toBe(1);
+    expect(await read(capped())).not.toHaveProperty("wholes");
   });
 
   it("a ratio is worked out again", async () => {

@@ -17,6 +17,14 @@ import {
   type UsedFields,
   usedFields,
 } from "@/lib/page-editor/data-list";
+import {
+  firstSpace,
+  followedBy,
+  type ListedSpace,
+  modelSpace,
+  nextSpace,
+  TABLES_SPACE,
+} from "@/lib/page-editor/data-space";
 import { fieldsOf, setTitle, widgetIn } from "@/lib/page-editor/edit-widget";
 import { suppliedParameters } from "@/lib/page-editor/filters";
 import { pendingParameters } from "@/lib/page-editor/insert-widget";
@@ -57,7 +65,8 @@ export type Place = Pick<FieldPlace, "slot" | "index">;
 export type DataSpace =
   | { readonly kind: "model"; readonly model: EditorModel }
   | { readonly kind: "tables" };
-const keyOf = (space: DataSpace) => (space.kind === "model" ? `m:${space.model.id}` : "tables");
+const keyOf = (space: DataSpace) =>
+  space.kind === "model" ? modelSpace(space.model) : TABLES_SPACE;
 
 /** The chosen chart, in today's version of its type. */
 export interface DeskChart {
@@ -169,28 +178,23 @@ export function useDataDesk({
     ],
     [models, datasets],
   );
-  const [spaceKey, setSpaceKey] = useState<string | null>(null);
-  /** The data of the first thing the page shows: that is what whoever opens it works with. */
-  const first = useMemo(() => {
-    const widgets = Array.isArray(document?.widgets) ? document.widgets : [];
-    for (const one of widgets) {
-      const found = sourceOf(document, one as Dict, { datasets, models });
-      if (found !== null) return found.kind === "model" ? `m:${found.model.id}` : "tables";
-    }
-    return null;
-  }, [document, datasets, models]);
+  const [listed, setListed] = useState<ListedSpace>({ space: null, back: null });
+  const spaceKey = listed.space;
+  // Whoever says which one stays in it, also on leaving a control.
+  const setSpaceKey = useCallback((space: string) => setListed({ space, back: null }), []);
+  const first = useMemo(
+    () => firstSpace(document, { datasets, models }),
+    [document, datasets, models],
+  );
   const space =
     spaces.find((one) => keyOf(one) === (spaceKey ?? first)) ?? (spaces[0] as DataSpace);
   // Choosing a chart brings its data; after that, the person can look at others.
-  const followed =
-    chart === null || source === null
-      ? null
-      : `${chart.id}|${source.kind === "model" ? `m:${source.model.id}` : "tables"}`;
+  const followed = followedBy(document, selected, widget, { datasets, models });
+  const followedKey = followed === null ? null : `${followed.id}|${followed.space}`;
   const [lastFollowed, setLastFollowed] = useState<string | null>(null);
-  if (followed !== lastFollowed) {
-    setLastFollowed(followed);
-    if (followed !== null) setSpaceKey(followed.slice(followed.indexOf("|") + 1));
-    else if (spaceKey === null) setSpaceKey(keyOf(space));
+  if (followedKey !== lastFollowed) {
+    setLastFollowed(followedKey);
+    setListed(nextSpace(listed, keyOf(space), followed));
   }
   const byId = useMemo(() => new Map(datasets.map((one) => [one.id, one])), [datasets]);
   const groups = useMemo<readonly DataGroup[]>(
@@ -392,7 +396,7 @@ export function useDataDesk({
       return new Set([...before, ...keys.map((key) => `${keyOf(next)}|${key}`)]);
     });
     setSaid(arriving.said);
-  }, [arriving, models, byId]);
+  }, [arriving, models, byId, setSpaceKey]);
   /** Asks which chart that piece of data starts. */
   const begin = (datum: Datum) => {
     setWaiting(null);

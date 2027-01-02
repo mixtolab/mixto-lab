@@ -48,6 +48,26 @@ describe("la grilla", () => {
     expect(css).not.toMatch(/\[data-mx-cell="filtro"\]\{[^}]*min-height/);
   });
 
+  it("leaves no empty row where the controls lent to a container were (ADR 0421)", () => {
+    const at = (id: string, y: number, rest: object = {}) => ({
+      id,
+      layout: { phone: box(0, y, 12, 1), tablet: box(0, y, 12, 1), desktop: box(0, y, 12, 1) },
+      ...rest,
+    });
+    const css = gridCss([
+      at("period", 0, { frame: "bare" }),
+      at("city", 1, { frame: "bare" }),
+      at("tabs", 2, { frame: "plain", beside: ["period", "city"] }),
+      at("inside", 2, { parent: { widget: "tabs", area: "a" } }),
+      at("after", 3),
+    ]);
+    expect(css).not.toMatch(/data-mx-cell="(period|city)"/);
+    expect(css.match(/"tabs"\]\{grid-column:1\/span 12;grid-row:1\//g)).toHaveLength(3);
+    expect(css.match(/"after"\]\{grid-column:1\/span 12;grid-row:2\//g)).toHaveLength(3);
+    // Inside an area the rows are its own.
+    expect(css.match(/"inside"\]\{grid-column:1\/span 12;grid-row:3\//g)).toHaveLength(3);
+  });
+
   it("follows the positions inside an area, for the eye and for the keyboard", () => {
     const at = (id: string, x: number, y: number) => ({
       id,

@@ -111,7 +111,7 @@ describe("cuándo una medida pasa a calcular otra cosa", () => {
     expect(basis(changed, "filas")).toEqual(basis(model, "filas"));
   });
 
-  it("when one of its sets looks at something else (ADR 0410)", () => {
+  it("when one of its sets looks at something else (ADR 0430)", () => {
     const within = (set: Record<string, unknown>) =>
       read({
         schemaVersion: 3,

@@ -30,9 +30,9 @@ export function FavoritePage({ url, favorite }: { url: string; favorite: boolean
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center">
       <Button
-        variant="secondary"
+        variant="ghost"
         icon
         aria-pressed={on}
         aria-label={t("label")}
@@ -42,7 +42,7 @@ export function FavoritePage({ url, favorite }: { url: string; favorite: boolean
       >
         <Icon name="star" className={on ? "size-4 fill-current" : "size-4"} />
       </Button>
-      <span role="status" className="text-caption text-danger">
+      <span role="status" className="text-caption text-danger not-empty:ml-2">
         {failed ? t("failed") : ""}
       </span>
     </div>

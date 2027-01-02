@@ -2,7 +2,7 @@
  * The comparison toggle (task 17 of F2, ADR 0195): which period the page is compared with. It
  * writes a `comparison` variable, the one read by the shapes that compare (`compare.against`).
  * Since version 2 it can also be drawn as one switch (ADR 0297). Since version 3 it can also offer some time
- * before, and what it offers is chosen in the panel, one by one (ADR 0413).
+ * before, and what it offers is chosen in the panel, one by one (ADR 0433).
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
 import { z } from "zod";

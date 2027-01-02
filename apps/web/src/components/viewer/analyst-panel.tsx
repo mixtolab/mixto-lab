@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { inputClass } from "@/components/forms/classes";
 import { DATA_PROTOCOL } from "@/lib/viewer/protocol";
+import { ICON_ON_PHONE } from "./bar-classes";
 
 const QUESTION_ID = "analyst-question";
 const QUESTION_MAX = 500;
@@ -56,9 +57,13 @@ async function ask(view: AnalystView, question?: string): Promise<Answer | Failu
 export function AskButton() {
   const t = useTranslations("viewer.analyst");
   return (
-    <Button variant="secondary" onClick={() => document.getElementById(QUESTION_ID)?.focus()}>
+    <Button
+      variant="secondary"
+      className={ICON_ON_PHONE}
+      onClick={() => document.getElementById(QUESTION_ID)?.focus()}
+    >
       <Icon name="sparkles" className="size-4" />
-      {t("ask")}
+      <span className="max-md:sr-only">{t("ask")}</span>
     </Button>
   );
 }

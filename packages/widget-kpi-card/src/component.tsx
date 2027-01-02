@@ -4,7 +4,7 @@ import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { PICK_TARGET, pointSelection } from "@mixto/widgets-kit/control";
 import { Delta } from "@mixto/widgets-kit/delta";
 import { countUp } from "@mixto/widgets-kit/entrance";
-import { Figure } from "@mixto/widgets-kit/figure";
+import { FIGURE_OF_PIECE, Figure } from "@mixto/widgets-kit/figure";
 import {
   comparedValue,
   comparisonFailed,
@@ -92,11 +92,19 @@ export default function KpiCard({
             onClick={() => selection.pick(0, field)}
             className={PICK_TARGET}
           >
-            <Figure text={writeValue(value)} count={countUp(value, writeValue)} />
+            <Figure
+              text={writeValue(value)}
+              size={FIGURE_OF_PIECE}
+              count={countUp(value, writeValue)}
+            />
             <span className="sr-only"> {t("pick", { name: field })}</span>
           </button>
         ) : (
-          <Figure text={writeValue(value)} count={countUp(value, writeValue)} />
+          <Figure
+            text={writeValue(value)}
+            size={FIGURE_OF_PIECE}
+            count={countUp(value, writeValue)}
+          />
         )}
       </p>
       {againstColumn ? (

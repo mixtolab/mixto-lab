@@ -172,7 +172,7 @@ describe("the map of a model", () => {
 describe("what lights up", () => {
   const has = (lit: ReadonlySet<string>, ...keys: string[]) => keys.map((key) => lit.has(key));
 
-  it("a set, with whose values they are and the measure they have to have (ADR 0410)", () => {
+  it("a set, with whose values they are and the measure they have to have (ADR 0430)", () => {
     const sets = { lively: { label: "Lively rooms", dimension: "room", has: "out" } };
     const lively = modelMap({ ...MODEL, sets }, DATASETS, PAGES, ORDER);
     const room = { table: "shelves", column: "room" };

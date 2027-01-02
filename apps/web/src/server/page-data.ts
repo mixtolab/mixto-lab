@@ -395,7 +395,38 @@ interface Ask {
   readonly extra: ReadonlyMap<string, string>;
   /** What the rows of its main shape may not give added up (ADR 0403). */
   readonly wholes: ReadonlyMap<string, string>;
+  /** What the page calls the field a variable has chosen, by its name (ADR 0423). */
+  readonly chosen: ReadonlyMap<string, string>;
 }
+
+/** The fields those slots take from a variable, with the name its choice has in the page. */
+export function chosenNames(
+  slots: readonly NonNullable<PageWidget["data"]>["slots"][],
+  variables: Variables,
+  params: Readonly<Record<string, unknown>>,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const ref of slots.flatMap((one) => Object.values(one).flat())) {
+    if (typeof ref === "string") continue;
+    const variable = Object.hasOwn(variables, ref.name) ? variables[ref.name] : undefined;
+    if (variable?.type !== "field") continue;
+    const value = params[ref.name] ?? variable.default;
+    const label = variable.choices.find((choice) => choice.field === value)?.label;
+    if (label !== undefined) out.set(String(value), label);
+  }
+  return out;
+}
+
+const withNames = (result: WidgetResult, names: ReadonlyMap<string, string>): WidgetResult =>
+  names.size === 0
+    ? result
+    : {
+        ...result,
+        columns: result.columns.map((column) => {
+          const label = names.get(column.name);
+          return label === undefined ? column : { ...column, label };
+        }),
+      };
 
 export interface Group {
   readonly datasetId: string;
@@ -471,12 +502,17 @@ export function groupWidgets(
       needed.wholes?.get(widget.id) ?? {},
       columnAggregations(request, []),
       needed.fields,
+      data.compare !== undefined,
     );
+    const slots = [data, ...Object.values(data.extra ?? {})].map((result) => result.slots);
     group.asks.push({
       widget: widget.id,
       main,
       extra,
-      wholes: new Map([...asked].map(([name, whole]) => [name, add(whole, undefined, at)])),
+      wholes: new Map(
+        [...asked].map(([name, whole]) => [name, add(whole, data.compare, `${at}/compare`)]),
+      ),
+      chosen: chosenNames(slots, variables, params),
     });
   }
   return [...groups.values()];
@@ -735,7 +771,7 @@ const failed = (error: AppError): NonNullable<WidgetResult["comparison"]> => {
 
 /**
  * What the figures of an answer are compared with, as a widget reads that of a dataset (ADR 0264 and
- * 0411). `undefined`: it is not compared.
+ * 0431). `undefined`: it is not compared.
  */
 function modelComparison(
   model: DataModel,
@@ -970,7 +1006,7 @@ function partsOf(
       const got = outcome(key);
       // A widget draws all its shapes or none: a missing totals row would mislead.
       if (!got.ok) return errorPart(ask.widget, got.error, naming);
-      extra[name] = toWidgetResult(key, got.result);
+      extra[name] = withNames(toWidgetResult(key, got.result), ask.chosen);
       shaped.push({ request: group.shapes.get(key), result: got.result });
     }
     // One that could not be calculated leaves the widget without its figure, never with another one.
@@ -989,7 +1025,7 @@ function partsOf(
       widget: ask.widget,
       status: "ok",
       data: {
-        main: toWidgetResult(ask.main, main.result),
+        main: withNames(toWidgetResult(ask.main, main.result), ask.chosen),
         extra,
         ...(wholes.length === 0 ? {} : { wholes: Object.fromEntries(wholes) }),
       },

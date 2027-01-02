@@ -1,4 +1,4 @@
-# 0411. A widget over a model is compared
+# 0431. A widget over a model is compared
 
 Date: 2027-01-02. Status: accepted. It replaces point 9 of [ADR 0246](0246-widgets-ask-the-model.md), «a widget does not compare
 periods yet».
@@ -22,7 +22,7 @@ could not show on a page whether something went up or down, and had to go back t
 - **It can be ordered by what it was worth, by how much it changed or by the percentage**, and the limit keeps the ones that come
   first in that order. In a question that does not compare it goes by the figure: whoever turns the comparison off still
   has an order.
-- **It can look only at some sets** ([ADR 0410](0410-a-model-knows-who-is-in-both-periods.md)), named or chosen with a control.
+- **It can look only at some sets** ([ADR 0430](0430-a-model-knows-who-is-in-both-periods.md)), named or chosen with a control.
 - **A comparison that fails does not take the figures with it.** The same is asked without it, and the widget says what
   happened.
 - **A measure that looks at the other period** (`CHANGE`, `COMPARED`) can go on a widget that compares. On one that does not,

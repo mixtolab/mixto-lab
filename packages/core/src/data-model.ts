@@ -348,7 +348,7 @@ const formulaMeasureSchema = z.strictObject({
 
 /**
  * Some of the values of a dimension: those that have a figure in the period that is looked at and, if
- * the question compares, also in the other one (ADR 0410). «The stores that sold in both» is one. Which
+ * the question compares, also in the other one (ADR 0430). «The stores that sold in both» is one. Which
  * ones they are is known on asking: it depends on the period, and not on what else is filtered.
  */
 const setSchema = z.strictObject({

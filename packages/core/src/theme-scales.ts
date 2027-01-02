@@ -10,9 +10,9 @@
  * The values are data, not CSS text: whoever compiles builds the text
  * (`apps/web/src/lib/theme-css.ts`) and the chart layer receives numbers.
  *
- * The values are those of the design system approved on 26 December 2026 (ADR 0222): raw colors,
- * type, weights and corners. The control heights are those of ADR 0292 and the chart measurements
- * are still those of ADR 0214.
+ * The colors, weights and corners are those of the design system approved on 26 December 2026
+ * (ADR 0222) and the chart measurements those of ADR 0214. The type and the heights are those of a
+ * page where a lot is read at once (ADR 0410).
  */
 
 export const colorPrimitives = {
@@ -78,8 +78,11 @@ export const sizePrimitives = {
   4: 4,
   8: 8,
   12: 12,
+  12.5: 12.5,
   13: 13,
+  13.5: 13.5,
   14: 14,
+  14.5: 14.5,
   15: 15,
   16: 16,
   18: 18,
@@ -96,6 +99,7 @@ export const sizePrimitives = {
   40: 40,
   44: 44,
   48: 48,
+  52: 52,
   56: 56,
   60: 60,
   64: 64,
@@ -103,6 +107,9 @@ export const sizePrimitives = {
   256: 256,
   448: 448,
   576: 576,
+  736: 736,
+  880: 880,
+  1120: 1120,
 } as const;
 
 export const weightPrimitives = { 400: 400, 500: 500, 600: 600 } as const;
@@ -117,20 +124,20 @@ export const textScale = {
   /** Label: axes, column headers, notes. */
   caption: { size: px[12], line: px[16] },
   /** Support: the line that goes with a title or a figure. */
-  support: { size: px[13], line: px[20] },
-  /** Text. */
-  body: { size: px[14], line: px[20] },
+  support: { size: px[12.5], line: px[18] },
+  /** Text, and the rows of a table. */
+  body: { size: px[13], line: px[18] },
   /** Piece title. */
-  bodyLarge: { size: px[15], line: px[22] },
+  bodyLarge: { size: px[13.5], line: px[18] },
+  /** A figure among others: that of an indicator. Its weight sets it apart, not its size. */
+  displaySmall: { size: px[14.5], line: px[20], tracking: -0.01 },
   /** Section title. */
-  subtitle: { size: px[18], line: px[26], tracking: -0.01 },
-  heading: { size: px[20], line: px[28], tracking: -0.01 },
+  subtitle: { size: px[15], line: px[20], tracking: -0.01 },
+  heading: { size: px[16], line: px[22], tracking: -0.01 },
   /** Page title. */
-  title: { size: px[23], line: px[28], tracking: -0.022 },
-  /** Figure: that of an indicator. */
-  displaySmall: { size: px[28], line: px[34], tracking: -0.025 },
-  /** Main figure: only one per page. */
-  display: { size: px[44], line: px[48], tracking: -0.035 },
+  title: { size: px[18], line: px[24], tracking: -0.015 },
+  /** The figure of a piece: only one in each. It is the largest thing on a page. */
+  display: { size: px[22], line: px[26], tracking: -0.02 },
 } as const;
 
 export const fontWeightScale = {
@@ -257,6 +264,10 @@ export const cellBreakpointScale = {
   md: px[256],
   lg: px[448],
   xl: px[576],
+  // A cell as wide as the page: how many figures fit side by side (ADR 0422).
+  "2xl": px[736],
+  "3xl": px[880],
+  "4xl": px[1120],
 } as const;
 
 export { durationScale, easingScale } from "./motion";
@@ -274,25 +285,24 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export type Density = (typeof DENSITIES)[number];
 
 /**
- * Component measurements in pixels, per density. The controls take the heights of the approved
- * sample (ADR 0292): 32 that of a form, an action or a filter and 28 the small one of a bar
- * («Nuevo», «Columnas»). With compact density, each one goes down a step of 4 (28 and 24).
+ * Component measurements in pixels, per density (ADR 0410). With a mouse, a control measures 30 and
+ * the small one of a bar («Nuevo», «Columnas») 26; what is touched with a finger, 40.
  */
 export const componentSizes = {
-  controlHeight: { comfortable: px[32], compact: px[28] },
+  controlHeight: { comfortable: px[30], compact: px[28] },
   /** The small control: buttons of a toolbar. */
-  controlSmallHeight: { comfortable: px[28], compact: px[24] },
+  controlSmallHeight: { comfortable: px[26], compact: px[24] },
   controlPaddingX: { comfortable: px[12], compact: px[8] },
   /** What is touched with the finger in the shell: menus, workspace selector, navigation. */
-  touchHeight: { comfortable: px[44], compact: px[36] },
-  navBarHeight: { comfortable: px[64], compact: px[64] },
+  touchHeight: { comfortable: px[40], compact: px[36] },
+  navBarHeight: { comfortable: px[52], compact: px[48] },
   /** A tab of a bar on desktop; on a phone, what is touched with the finger. */
-  tabHeight: { comfortable: px[36], compact: px[32] },
-  tableRowHeight: { comfortable: px[44], compact: px[40] },
+  tabHeight: { comfortable: px[32], compact: px[28] },
+  tableRowHeight: { comfortable: px[28], compact: px[24] },
   /** A row where data is worked on: nothing is touched in it and many are looked at together. */
-  dataRowHeight: { comfortable: px[32], compact: px[28] },
+  dataRowHeight: { comfortable: px[28], compact: px[24] },
   tableCellPaddingX: { comfortable: px[12], compact: px[8] },
-  cardPadding: { comfortable: px[20], compact: px[16] },
+  cardPadding: { comfortable: px[14], compact: px[12] },
 } as const satisfies Record<string, Record<Density, number>>;
 
 export type ComponentSizeToken = keyof typeof componentSizes;

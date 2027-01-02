@@ -65,7 +65,7 @@ export interface WidgetChoice {
   readonly asked?: Readonly<Record<string, AskedValue>>;
   /** The column a control without data of its own filters (a date range). */
   readonly filters?: { readonly dataset: EditorDataset; readonly column: string } | undefined;
-  /** A control that says which set of that model is looked at (ADR 0412), instead of filtering a column. */
+  /** A control that says which set of that model is looked at (ADR 0432), instead of filtering a column. */
   readonly sets?: EditorModel | undefined;
 }
 

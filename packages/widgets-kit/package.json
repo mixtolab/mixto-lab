@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     "./bar": "./src/bar.tsx",
+    "./beside-controls": "./src/beside-controls.tsx",
     "./cell-head": "./src/cell-head.tsx",
     "./chart": "./src/chart.tsx",
     "./chart-shape": "./src/chart-shape.ts",
@@ -46,6 +47,7 @@
     "./parts": "./src/parts.ts",
     "./plot-canvas": "./src/plot-canvas.tsx",
     "./plot-columns": "./src/plot-columns.tsx",
+    "./period": "./src/period.ts",
     "./pointed": "./src/pointed.tsx",
     "./series": "./src/series.ts",
     "./series-schema": "./src/series-schema.ts",

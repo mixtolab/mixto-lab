@@ -49,7 +49,7 @@ export function updatedParts(
   const clock = zoneClock(timeZone);
   const read = clock.point(at.getTime());
   const time = write.of({ kind: "time", timeStyle: "short" })(read.time);
-  const date = write.of({ kind: "date", dateStyle: "long" })(read.date);
+  const date = write.of({ kind: "date", dateStyle: "medium" })(read.date);
   if (!time.ok || !date.ok) return null;
   return {
     time: time.text,

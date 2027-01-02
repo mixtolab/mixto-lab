@@ -1,5 +1,5 @@
 /** How many columns reach what they are measured against (ADR 0336), said large over them. */
-import { Figure } from "@mixto/widgets-kit/figure";
+import { FIGURE_OF_PIECE, Figure } from "@mixto/widgets-kit/figure";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
@@ -25,7 +25,7 @@ export function Met({
         {when === "" ? name : f("headline", { name, when })}
       </p>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-        <Figure text={String(met)} />
+        <Figure text={String(met)} size={FIGURE_OF_PIECE} />
         <span className="text-body text-muted-foreground">{t("metOf", { count })}</span>
         <span className="text-body font-emphasis">{said}</span>
         {children}

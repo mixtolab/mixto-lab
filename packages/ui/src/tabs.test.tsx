@@ -21,6 +21,22 @@ describe("the tab bar", () => {
   });
 
   it("stays on the page's own background when it sticks, since no card holds it", () => {
-    expect(html).toMatch(/role="tablist"[^>]*class="[^"]*sticky [^"]*bg-background/);
+    expect(html).toMatch(/^<div[^>]*><div class="[^"]*sticky [^"]*bg-background/);
+  });
+
+  it("gives its line to what goes beside the tabs, outside the list of tabs", () => {
+    const beside = renderToStaticMarkup(
+      <Tabs
+        label="Views"
+        items={[{ id: "one", label: "One", content: "1" }]}
+        beside={<button type="button">2026</button>}
+      />,
+    );
+    // Among the tabs, the arrows would skip it and a screen reader would count it as one more.
+    expect(beside).toMatch(
+      /One<\/button><\/div><div[^>]*><button type="button">2026<\/button><\/div>/,
+    );
+    // With nothing beside them there is no empty box at the end of the line.
+    expect(html).toMatch(/Two<\/button><\/div><\/div>/);
   });
 });

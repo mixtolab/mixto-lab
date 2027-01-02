@@ -264,9 +264,9 @@ describe("tema como variables CSS", () => {
   });
 
   it("la densidad del tema elige las medidas de componente", () => {
-    expect(declarations(themeCss(tokens()), ":root").get("--mx-table-row-height")).toBe("2.75rem");
+    expect(declarations(themeCss(tokens()), ":root").get("--mx-table-row-height")).toBe("1.75rem");
     const compact = themeCss(tokens({ density: "compact" }));
-    expect(declarations(compact, ":root").get("--mx-table-row-height")).toBe("2.5rem");
+    expect(declarations(compact, ":root").get("--mx-table-row-height")).toBe("1.5rem");
   });
 
   it("con movimiento reducido todas las duraciones valen cero", () => {

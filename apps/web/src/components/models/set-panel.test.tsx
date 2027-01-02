@@ -1,4 +1,4 @@
-/** What the panel of a set offers, as the server draws it (ADR 0410). */
+/** What the panel of a set offers, as the server draws it (ADR 0430). */
 import { type DataModel, emptyDataModel } from "@mixto/core/data-model";
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";

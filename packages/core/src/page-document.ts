@@ -194,7 +194,7 @@ const fieldChoiceSchema = z.strictObject({
 });
 
 /**
- * What a `choice` variable offers, written on the page (ADR 0412). Without it, what can be chosen comes from
+ * What a `choice` variable offers, written on the page (ADR 0432). Without it, what can be chosen comes from
  * the data of its control. Like that of a field, the list is closed: another value is not taken.
  */
 const offeredChoiceSchema = z.strictObject({
@@ -699,7 +699,7 @@ const modelDataV8Schema = modelDataSchema.extend({
 });
 
 /**
- * What the figures of a model are compared with (ADR 0411): another period, as in a dataset, or another
+ * What the figures of a model are compared with (ADR 0431): another period, as in a dataset, or another
  * of its measures. The period that moves is that of the date of the model, so it needs no parameter.
  */
 const modelCompareSchema = z.strictObject({
@@ -717,7 +717,7 @@ export type PageModelCompare = z.output<typeof modelCompareSchema>;
 const modelDataV9Schema = modelDataV8Schema.extend({
   compare: modelCompareSchema.optional(),
   /**
-   * Only with the rows of those sets of the model (ADR 0410). A variable says which one, so a control can
+   * Only with the rows of those sets of the model (ADR 0430). A variable says which one, so a control can
    * turn it on and off: with nothing chosen it is not applied.
    */
   sets: z.array(filterValue(nameSchema)).min(1).max(PAGE_MODEL_MAX_SETS).optional(),

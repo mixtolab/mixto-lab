@@ -106,7 +106,7 @@ describe("la tarjeta de indicador", () => {
     const html = render("es", { main: main("1200000"), extra: { trend } }, {}, problems);
     const text = plain(html);
     // From a million on the figure goes abbreviated; its unit, apart and smaller.
-    expect(html).toMatch(/>1,5<span class="text-subtitle font-regular"> M<\/span>/);
+    expect(html).toMatch(/>1,5<span class="text-body font-regular"> M<\/span>/);
     // (1,500,000.5 − 1,200,000) / 1,200,000 = 25.0 %
     expect(text).toContain("+25,0 %");
     expect(text).toContain("vs 1,2 M");
@@ -288,7 +288,7 @@ describe("la tarjeta de indicador", () => {
       extra: {},
     });
     expect(missing).toContain(
-      '<span class="text-subtitle font-regular text-muted-foreground">(missing)</span>',
+      '<span class="text-body font-regular text-muted-foreground">(missing)</span>',
     );
     expect(missing).toContain('data-direction="missing"');
     expect(plain(missing)).not.toContain("de la meta");

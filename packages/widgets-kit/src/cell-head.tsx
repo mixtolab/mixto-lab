@@ -14,6 +14,9 @@ export interface CellHead {
 const Head = createContext<CellHead | null>(null);
 export const CellHeadProvider = Head.Provider;
 
+/** Whether the cell has a line of title over what the widget draws. */
+export const useTitled = (): boolean => useContext(Head) !== null;
+
 function Placed({ end, children }: { end: keyof CellHead; children: ReactNode }) {
   const head = useContext(Head);
   if (head === null) return <div className="flex min-w-0 items-center gap-2">{children}</div>;

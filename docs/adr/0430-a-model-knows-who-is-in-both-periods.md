@@ -1,4 +1,4 @@
-# 0410. A model knows who is in both periods
+# 0430. A model knows who is in both periods
 
 Date: 2027-01-02. Status: accepted. It completes the contract of a model ([ADR 0225](0225-data-model-contract.md)) and its
 comparison with another period ([ADR 0255](0255-comparing-periods-in-the-model.md)).

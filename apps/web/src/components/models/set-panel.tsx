@@ -1,6 +1,6 @@
 "use client";
 
-/** A set of the model (ADR 0410): whose values they are and what each of them has to have. */
+/** A set of the model (ADR 0430): whose values they are and what each of them has to have. */
 import { DATASET_COLUMN_LABEL_MAX_LENGTH } from "@mixto/core";
 import {
   DATA_MODEL_SET_MAX_DAYS,

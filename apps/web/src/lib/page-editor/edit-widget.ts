@@ -197,11 +197,14 @@ export function setPlaceItem(
 
 // ── What it reads ──────────────────────────────────────────────────────────────────────
 
-/** A field of a slot. `fixed`: it comes from the code (a formula, a variable) and is not chosen here. */
+/**
+ * A field of a slot. `fixed`: it comes from the code (a formula) and is not chosen here. With
+ * `chosen`, it is the one whoever reads the page chooses, with the variable of that name.
+ */
 export type BoundField =
   | { readonly kind: "column"; readonly column: string; readonly agg: Aggregation | null }
   | { readonly kind: "model"; readonly name: string }
-  | { readonly kind: "fixed"; readonly name: string };
+  | { readonly kind: "fixed"; readonly name: string; readonly chosen?: true };
 
 /** Whether the rows arrive joined. If not, they are drawn as they come and nothing is calculated. */
 export function isGrouped(widget: Dict | null): boolean {
@@ -221,7 +224,9 @@ export function fieldsOf(widget: Dict | null, slot: string): readonly BoundField
   const grouped = isGrouped(widget);
   const calculated = list(shape.calculated).map((one) => record(one).name);
   return list(record(data.slots)[slot]).map((field): BoundField => {
-    if (typeof field !== "string") return { kind: "fixed", name: String(record(field).name) };
+    if (typeof field !== "string") {
+      return { kind: "fixed", name: String(record(field).name), chosen: true };
+    }
     const measure = list(shape.measures)
       .map(record)
       .find((one) => one.name === field);

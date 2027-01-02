@@ -1399,7 +1399,7 @@ describe("un widget de una página que pregunta al modelo", () => {
     ]);
   });
 
-  describe("compared with another period, and only with a set (ADR 0410 and 0411)", () => {
+  describe("compared with another period, and only with a set (ADR 0430 and 0431)", () => {
     const SEPTEMBER = ["2026-09-01", "2026-09-30"] as const;
     const AUGUST = ["2026-08-01", "2026-08-31"] as const;
     const oneMonth = { kind: "shift", amount: 1, unit: "month" };
@@ -1783,6 +1783,30 @@ describe("un widget de una página que pregunta al modelo", () => {
         await oneOf("count(distinct l.tienda_id)"),
       );
       expect(await read(byRegion)).not.toHaveProperty("wholes");
+    });
+
+    it("what a cap of rows gathers is asked of each part (ADR 0404)", async () => {
+      const own = await publishedDataModel(db, { workspaceId, modelId });
+      const model = own?.model ?? emptyDataModel();
+      const store = { table: "tiendas", column: "tienda_id" };
+      const stores = await publishedModelOf(
+        "Stores",
+        serializeDataModel({ ...model, dimensions: { ...model.dimensions, store } }),
+      );
+      const nested = {
+        ...byRegion,
+        by: [{ dimension: "region" }, { dimension: "store" }],
+        sort: [{ field: "venta", direction: "desc" }],
+        slots: { rows: ["region", "store"], values: ["venta"] },
+      };
+      const figures = (rows: readonly (readonly unknown[])[] = []) =>
+        new Map(rows.map(([name, value]) => [name, Number(value)]));
+      const capped = await read({ ...nested, limit: { count: 2, rest: true } }, ana, stores);
+      const alone = await read(byRegion, ana, stores);
+      expect(alone.main.rows.length).toBeGreaterThan(1);
+      expect(figures(capped.wholes?.each?.rows)).toEqual(figures(alone.main.rows));
+      expect(capped.wholes).not.toHaveProperty("all");
+      expect(await read(nested, ana, stores)).not.toHaveProperty("wholes");
     });
 
     it("says how a measure of the model is put together, which its rows do not", async () => {

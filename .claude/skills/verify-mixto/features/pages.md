@@ -170,9 +170,10 @@ widgets is drawn or says what state it is in.
 
 - **A filter from the gallery.** With an indicator already on the page:
   `... + clic rol=button "nombre=@pages.gallery.add{name=Selector}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + elegir rol=combobox "nombre=Valor de cada opción: Columna" opcion=<column> + clic rol=button nombre=@pages.gallery.confirm`.
-  Under `@pages.filters.title` each control says how many pieces it filters and lets them be ticked
-  and unticked. A date range asks `@pages.gallery.filterDataset` and `@pages.gallery.filterColumn`.
-  A control that filters nothing is named at the top (`@pages.filters.idle`).
+  Choosing the control, `@pages.filters.title` in its panel says how many pieces it filters and lets them
+  be ticked and unticked, and `@pages.filters.start.title`, what it starts with: it is chosen in the
+  control itself and kept with `@pages.filters.start.withThis`. A date range asks `@pages.gallery.filterDataset` and `@pages.gallery.filterColumn`.
+  Those that filter nothing are named together at the top (`@pages.filters.idle`).
 - **Controls, from summary to detail, as a viewer.** The two pages of `e2e/controles.ts` (the dataset of
   four stores in two regions, the variables `region` and `metrica`, and in the summary a segmented
   control, a row of indicators and a card that opens the detail), with the dataset created through the

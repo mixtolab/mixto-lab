@@ -241,8 +241,10 @@ export interface EditorWidgetType {
   readonly writes: readonly PageVariableType[];
   /** What of it is configured on screen; `null` if so far only in the code. */
   readonly panel?: EditorPanel | null;
-  /** Its events, and whether each one says which point was touched. */
-  readonly events?: Readonly<Record<string, { readonly point: boolean }>>;
+  /** Its events: whether each one says which point was touched, and which of its fields. */
+  readonly events?: Readonly<
+    Record<string, { readonly point: boolean; readonly fields?: boolean }>
+  >;
   /** The question it answers for whoever has chosen nothing yet (ADR 0369). */
   readonly starts?: StartDeclaration;
   /** A control that returns variables to the page value (its `clear` event). */
@@ -364,7 +366,7 @@ export interface EditorModelField {
   readonly compares?: true;
 }
 
-/** A set of a model (ADR 0410): who is in the period and in the one it is compared with. */
+/** A set of a model (ADR 0430): who is in the period and in the one it is compared with. */
 export interface EditorModelSet {
   readonly name: string;
   readonly label: string;

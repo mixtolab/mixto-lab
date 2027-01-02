@@ -41,6 +41,7 @@ export const widget: WidgetDefinition = {
         },
       },
       areas: { kind: "option", option: "tabs", key: "id" },
+      controlsBeside: true,
       options: z.strictObject({
         tabs: z
           .array(

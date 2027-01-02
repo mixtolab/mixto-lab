@@ -1,4 +1,5 @@
 import { createLogger, isAppError } from "@mixto/core";
+import { Pencil } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
 import { buttonPrimary, StatePanel } from "@/components/state-panel";
 import { AnalystPanel, AskButton } from "@/components/viewer/analyst-panel";
+import { ICON_ON_PHONE } from "@/components/viewer/bar-classes";
 import { FavoritePage } from "@/components/viewer/favorite-page";
 import { GridStyle } from "@/components/viewer/grid-style";
 import { PageViewer } from "@/components/viewer/page-viewer";
@@ -52,18 +54,22 @@ export default async function ViewerRoute({
     throw error;
   }
   const t = await getTranslations("viewer");
-  const edit = ctx.allowed("page.edit") ? (
-    <Link className={buttonPrimary} href={workspaceHref(ctx.workspace.slug, `/pages/${pageId}`)}>
-      {t("edit")}
-    </Link>
-  ) : null;
+  const editHref = ctx.allowed("page.edit")
+    ? workspaceHref(ctx.workspace.slug, `/pages/${pageId}`)
+    : null;
   if (result.kind !== "published") {
     return (
       <StatePanel
         title={result.name}
         body={t(result.kind)}
         role={result.kind === "broken" ? "alert" : "status"}
-        action={edit}
+        action={
+          editHref === null ? null : (
+            <Link className={buttonPrimary} href={editHref}>
+              {t("edit")}
+            </Link>
+          )
+        }
       />
     );
   }
@@ -92,16 +98,23 @@ export default async function ViewerRoute({
       <GridStyle css={gridCss(result.view.widgets)} nonce={nonce} />
       <PageViewer
         key={result.view.versionId}
+        mark={
+          <FavoritePage
+            key={pageId}
+            url={`/api/w/${ctx.workspace.slug}/pages/${pageId}/favorite`}
+            favorite={(await favoritePageIds(deps.db, ctx.actor, ctx.workspace.id)).has(pageId)}
+          />
+        }
         actions={
           <>
-            <FavoritePage
-              key={pageId}
-              url={`/api/w/${ctx.workspace.slug}/pages/${pageId}/favorite`}
-              favorite={(await favoritePageIds(deps.db, ctx.actor, ctx.workspace.id)).has(pageId)}
-            />
             <SharePage />
             {analyst ? <AskButton /> : null}
-            {edit}
+            {editHref === null ? null : (
+              <Link className={`${buttonPrimary} ${ICON_ON_PHONE}`} href={editHref}>
+                <Pencil aria-hidden className="size-4 md:hidden" />
+                <span className="max-md:sr-only">{t("edit")}</span>
+              </Link>
+            )}
           </>
         }
         fallbackLocale={ctx.workspace.locale}
@@ -116,14 +129,15 @@ export default async function ViewerRoute({
         imagesUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/images`}
         stateUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/state`}
         openUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/opened`}
-      />
-      {/* Other filters are another view: what was said about the last one does not stay. */}
-      {analyst ? (
-        <AnalystPanel
-          key={`${analyst.versionId}${JSON.stringify(analyst.variables)}`}
-          {...analyst}
-        />
-      ) : null}
+      >
+        {/* Other filters are another view: what was said about the last one does not stay. */}
+        {analyst ? (
+          <AnalystPanel
+            key={`${analyst.versionId}${JSON.stringify(analyst.variables)}`}
+            {...analyst}
+          />
+        ) : null}
+      </PageViewer>
     </>
   );
 }

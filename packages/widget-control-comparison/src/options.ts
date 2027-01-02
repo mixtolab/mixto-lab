@@ -8,7 +8,7 @@ import { choice, flag, option } from "@mixto/widgets-kit/choices";
 /**
  * What it offers: not comparing, or comparing with the previous period, with the previous year or with
  * some time before, which whoever builds the page says: 52 weeks before, a year back on the same days of the
- * week (ADR 0413).
+ * week (ADR 0433).
  */
 export const COMPARISONS = ["none", "previous_period", "previous_year", "shift"] as const;
 export type Comparison = (typeof COMPARISONS)[number];

@@ -7,6 +7,7 @@ import type {
   LocalizedText,
   SlotDeclaration,
   WidgetDefinition,
+  WidgetPanel,
   WidgetVersion,
 } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
@@ -20,14 +21,14 @@ import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/contr
 import { GLYPH, GLYPH_VALUE_LABELS } from "@mixto/widgets-kit/names-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { LOOKS, MAX_INDICATORS, MAX_LABEL_LENGTH } from "./options";
+import { LOOKS, MAX_INDICATORS, MAX_INDICATORS_BEFORE, MAX_LABEL_LENGTH } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const NUMERIC = ["integer", "decimal", "float"] as const;
 const measures = (label: LocalizedText, min: number): SlotDeclaration => ({
   label,
   min,
-  max: MAX_INDICATORS,
+  max: MAX_INDICATORS_BEFORE,
   roles: ["measure"],
   types: NUMERIC,
 });
@@ -39,7 +40,7 @@ const INDICATOR = z.strictObject({
   decimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
 });
 const indicatorsOf = <T extends z.ZodType>(indicator: T) =>
-  z.array(indicator).max(MAX_INDICATORS).default([]);
+  z.array(indicator).max(MAX_INDICATORS_BEFORE).default([]);
 
 const OPTIONS = z.strictObject({
   indicators: indicatorsOf(INDICATOR),
@@ -232,23 +233,25 @@ const COUNT = z
 const LABEL_TEXT = t("Nombre", "Name");
 const ICON_TEXT = t("Ícono (vacío: ninguno)", "Icon (empty: none)");
 
+/** An indicator of the strip, in a row of up to so many. */
+const indicatorUpTo = (most: number) =>
+  INDICATOR.extend({
+    accent: z.enum(ACCENTS).default("chart1"),
+    icon: GLYPH,
+    gap: z
+      .number()
+      .int()
+      .min(0)
+      .max(most - 1)
+      .nullable()
+      .default(null),
+    gapDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+  });
+
 const OPTIONS_V5 = OPTIONS_V3.extend({
   highlightFirst: z.boolean().default(true),
   look: z.enum(LOOKS).default("row"),
-  indicators: indicatorsOf(
-    INDICATOR.extend({
-      accent: z.enum(ACCENTS).default("chart1"),
-      icon: GLYPH,
-      gap: z
-        .number()
-        .int()
-        .min(0)
-        .max(MAX_INDICATORS - 1)
-        .nullable()
-        .default(null),
-      gapDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
-    }),
-  ),
+  indicators: indicatorsOf(indicatorUpTo(MAX_INDICATORS_BEFORE)),
   members: COUNT,
   steps: COUNT,
 });
@@ -320,38 +323,126 @@ const v5: WidgetVersion = {
   },
 };
 
+const OPTIONS_V6 = OPTIONS_V5.extend({ smooth: z.boolean().default(true) });
+
+const PANEL_V6: WidgetPanel = {
+  sections: [
+    {
+      label: t("Apariencia", "Appearance"),
+      options: ["look", "highlightFirst", "dividers", "abbreviate", "showChange"],
+    },
+    { label: t("Minitendencias", "Sparklines"), options: ["showTrend", "smooth"] },
+  ],
+  code: ["indicators", "members", "steps"],
+  byField: { indicators: "values" },
+  labels: {
+    showChange: t("Variación", "Change"),
+    showTrend: t("Mostrarlas", "Show them"),
+    smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+    indicators: t("ajustes de cada indicador", "settings of each indicator"),
+    members: t("cuántos llegan a su meta", "how many reach their goal"),
+    steps: t("cuántas veces se llegó a la meta", "how many times the goal was reached"),
+  },
+  when: {
+    // A strip is compact: its cells are the same size and draw no trend.
+    highlightFirst: { option: "look", is: "row" },
+    dividers: { option: "look", is: "row" },
+    showTrend: { option: "look", is: "row" },
+    smooth: [
+      { option: "look", is: "row" },
+      { option: "showTrend", is: true },
+    ],
+  },
+};
+
 /** Version 6 (ADR 0339): the sparklines curve between their points, or not. */
 const v6: WidgetVersion = {
   ...v5,
-  options: OPTIONS_V5.extend({ smooth: z.boolean().default(true) }),
+  options: OPTIONS_V6,
   optionLabels: { ...v5.optionLabels, smooth: t("Minitendencias curvas", "Curved sparklines") },
   askOnAdd: { ...v5.askOnAdd, trend: ["indicators.*.accent", "smooth"] },
-  panel: {
-    sections: [
-      {
-        label: t("Apariencia", "Appearance"),
-        options: ["look", "highlightFirst", "dividers", "abbreviate", "showChange"],
+  panel: PANEL_V6,
+};
+
+/** The same slots, with place for as many as a row takes since version 7. */
+const wider = (slots: Readonly<Record<string, SlotDeclaration>>) =>
+  Object.fromEntries(
+    Object.entries(slots).map(([name, slot]) => [
+      name,
+      slot.max === MAX_INDICATORS_BEFORE ? { ...slot, max: MAX_INDICATORS } : slot,
+    ]),
+  );
+
+/**
+ * Version 7 (ADR 0422): up to twelve indicators, and a row is born as a strip, where each figure
+ * carries its change beside it and how it is coming along.
+ */
+const v7: WidgetVersion = {
+  ...v6,
+  // A strip also goes in a narrow column, one figure under the other.
+  size: {
+    phone: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
+    tablet: { min: { w: 3, h: 1 }, recommended: { w: 12, h: 1 } },
+    desktop: { min: { w: 2, h: 1 }, recommended: { w: 12, h: 1 } },
+  },
+  data: v6.data && {
+    ...v6.data,
+    slots: {
+      ...wider(v6.data.slots),
+      gap: {
+        ...(wider(v6.data.slots).gap as SlotDeclaration),
+        // Which one is of each figure is chosen in its settings.
+        alongside: { places: ["indicators.*.gap"] },
       },
-      { label: t("Minitendencias", "Sparklines"), options: ["showTrend", "smooth"] },
-    ],
-    code: ["indicators", "members", "steps"],
-    byField: { indicators: "values" },
+    },
+    extra: Object.fromEntries(
+      Object.entries(v6.data.extra).map(([name, shape]) => [
+        name,
+        { ...shape, slots: wider(shape.slots) },
+      ]),
+    ),
+  },
+  options: OPTIONS_V6.extend({
+    look: z.enum(LOOKS).default("strip"),
+    indicators: z.array(indicatorUpTo(MAX_INDICATORS)).max(MAX_INDICATORS).default([]),
+  }),
+  panel: {
+    ...PANEL_V6,
+    // One by one: what each figure is called, its icon, how it is written and which change is good.
+    series: {
+      slot: "values",
+      name: t("Cifras, en su orden", "Figures, in their order"),
+      add: t("Agregar cifra", "Add a figure"),
+      remove: t("Quitar cifra", "Remove the figure"),
+      options: ["indicators"],
+      paired: ["against", "goal"],
+    },
+    code: ["members", "steps"],
     labels: {
-      showChange: t("Variación", "Change"),
-      showTrend: t("Mostrarlas", "Show them"),
-      smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
-      indicators: t("ajustes de cada indicador", "settings of each indicator"),
-      members: t("cuántos llegan a su meta", "how many reach their goal"),
-      steps: t("cuántas veces se llegó a la meta", "how many times the goal was reached"),
+      ...PANEL_V6.labels,
+      "indicators.*.label": t("Nombre", "Name"),
+      "indicators.*.icon": t("Ícono", "Icon"),
+      "indicators.*.format": t("Formato", "Format"),
+      "indicators.*.decimals": t("Decimales", "Decimals"),
+      "indicators.*.goodWhen": t("Qué variación es buena", "Which change is good"),
+      "indicators.*.accent": t("Color de su minitendencia", "Color of its sparkline"),
+      "indicators.*.gap": t("Cuánto sobra o falta", "How much is over or short"),
+      "indicators.*.gapDecimals": t("Decimales de lo que sobra o falta", "Decimals of that amount"),
+    },
+    empty: {
+      "indicators.*.icon": t("Sin ícono", "No icon"),
+      "indicators.*.gap": t("No se dice", "It is not said"),
     },
     when: {
-      // A strip is compact: its cells are the same size and draw no trend.
       highlightFirst: { option: "look", is: "row" },
       dividers: { option: "look", is: "row" },
-      showTrend: { option: "look", is: "row" },
-      smooth: [
-        { option: "look", is: "row" },
-        { option: "showTrend", is: true },
+      smooth: { option: "showTrend", is: true },
+      "indicators.*.goodWhen": { option: "showChange", is: true },
+      "indicators.*.accent": { option: "showTrend", is: true },
+      "indicators.*.gap": { option: "look", is: "strip" },
+      "indicators.*.gapDecimals": [
+        { option: "look", is: "strip" },
+        { option: "indicators.*.gap", is: null, not: true },
       ],
     },
   },
@@ -361,7 +452,7 @@ export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "kpi-row",
-    version: 6,
+    version: 7,
     name: t("Fila de indicadores", "Indicator row"),
     description: t(
       "Varios valores lado a lado, cada uno con su variación frente a otra medida.",
@@ -380,6 +471,7 @@ export const widget: WidgetDefinition = {
     4: v4,
     5: v5,
     6: v6,
+    7: v7,
   },
   // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. A
   // row made before version 4 keeps all its indicators the same size.
@@ -393,6 +485,8 @@ export const widget: WidgetDefinition = {
     4: (previous) => previous,
     // One made before keeps its straight sparklines.
     5: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
+    // One made before without choosing how it looks keeps its large figures.
+    6: (previous) => ({ ...previous, options: { look: "row", ...previous.options } }),
   },
   load,
 };

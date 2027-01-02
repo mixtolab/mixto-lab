@@ -7,6 +7,7 @@ import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
  * comes from its panel, and each control from its schema. Each change is a change of the document,
  * like any other of the editor.
  */
+import type { WidgetFormat } from "@mixto/widgets";
 import { conditionHolds, type PanelValueControl } from "@mixto/widgets/panel";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
@@ -68,9 +69,12 @@ import type {
 } from "@/lib/page-editor/model";
 import type { ModelChoice } from "@/lib/page-editor/model-widget";
 import { sourceOf } from "@/lib/page-editor/place-field";
+import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
 import { useAppFormat } from "@/lib/use-format";
+import type { ViewVariable } from "@/lib/viewer/model";
 import { shortName } from "./data-desk";
 import { sourcesIn, useFieldNames } from "./field-names";
+import { ControlFilters, ControlStart, useControlName } from "./filters-panel";
 import {
   areTogether,
   choiceOptions,
@@ -114,9 +118,12 @@ export function WidgetPanel({
   document,
   id,
   type,
+  types,
   datasets,
   models,
   formatLocale,
+  format,
+  variables,
   sized,
   onChange,
   onClose,
@@ -127,9 +134,14 @@ export function WidgetPanel({
   id: string;
   /** `null`: its type is not installed. */
   type: EditorWidgetType | null;
+  /** Those of the other widgets of the page. */
+  types: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   formatLocale: { data: string; space: string };
+  format: WidgetFormat;
+  /** What is chosen on the page that is being seen. */
+  variables: readonly ViewVariable[];
   /** It takes the rows of the grid it is given: a filter or a sentence measures what it says. */
   sized: boolean;
   onChange: Change;
@@ -138,10 +150,11 @@ export function WidgetPanel({
   onCode: () => void;
 }) {
   const t = useTranslations("pages.panel");
+  const filters = useTranslations("pages.filters");
   const locale = useLocale();
   const local = (text: LocalizedName) => (locale.startsWith("es") ? text.es : text.en);
   const [names, setNames] = useState<ReadonlySet<string>>(
-    new Set([SERIES_SECTION, COMPARE_SECTION]),
+    new Set([SERIES_SECTION, COMPARE_SECTION, FILTERS_SECTION, START_SECTION]),
   );
   const opened: Opened = {
     names,
@@ -161,6 +174,7 @@ export function WidgetPanel({
   const height = heightOf(widget);
   const Icon = type === null ? null : typeIcon(type);
   const name = type === null ? String(widget.type) : local(type.name);
+  const control = filterControls(document).find((one) => one.id === id);
   const { dataset, model } = sourcesIn(sourceOf(document, widget, { datasets, models }));
   const editing: Editing | null = type && {
     document,
@@ -201,7 +215,33 @@ export function WidgetPanel({
             />
           ) : null}
         </Section>
+        {control === undefined ? null : (
+          <>
+            <Folding name={START_SECTION} title={filters("start.title")} opened={opened}>
+              <ControlStart
+                document={document}
+                control={control}
+                chosen={variables.find((one) => one.name === control.variable)}
+                format={format}
+                onApply={onChange}
+              />
+            </Folding>
+            <Folding name={FILTERS_SECTION} title={filters("title")} opened={opened}>
+              <ControlFilters
+                document={document}
+                control={control}
+                widgets={types}
+                datasets={datasets}
+                models={models}
+                onApply={onChange}
+              />
+            </Folding>
+          </>
+        )}
         {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {editing === null ? null : (
+          <TouchSection editing={editing} types={types} datasets={datasets} opened={opened} />
+        )}
         {type?.panel?.code.length === 0 ? null : (
           <Section>
             <p className="text-muted-foreground">
@@ -272,6 +312,71 @@ function Folding({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Which widgets draw the figure that is touched in a row of them (ADR 0423). */
+function TouchSection({
+  editing: { document, id, change },
+  types,
+  datasets,
+  opened,
+}: {
+  editing: Editing;
+  types: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  opened: Opened;
+}) {
+  const t = useTranslations("pages.panel.touch");
+  const name = useControlName(types);
+  const hints = useId();
+  const catalog = { types, datasets };
+  const targets = touchTargets(document, id, catalog);
+  if (targets === null) return null;
+  return (
+    <Folding name="touch" title={t("title")} opened={opened}>
+      {targets.length === 0 ? (
+        <p className="text-muted-foreground">{t("none")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-muted-foreground">{t("which")}</legend>
+          {targets.map((target) => (
+            <div key={target.id} className="flex flex-col gap-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0"
+                  checked={target.on}
+                  disabled={target.why !== null}
+                  aria-describedby={target.why === null ? undefined : `${hints}-${target.id}`}
+                  onChange={(event) =>
+                    change(
+                      drawTouched(
+                        document,
+                        id,
+                        target.id,
+                        event.target.checked,
+                        t("variable"),
+                        catalog,
+                      ),
+                    )
+                  }
+                />
+                <span className="min-w-0 break-words">{name(target)}</span>
+              </label>
+              {target.why === null ? null : (
+                <span
+                  id={`${hints}-${target.id}`}
+                  className="pl-7 text-caption text-muted-foreground"
+                >
+                  {t(target.why)}
+                </span>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
+    </Folding>
   );
 }
 
@@ -379,6 +484,8 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
 
 const SERIES_SECTION = "series";
 const COMPARE_SECTION = "compare";
+const FILTERS_SECTION = "filters";
+const START_SECTION = "start";
 
 /** What is chosen of each one of what the chart draws: its name, its color, its order. */
 function SeriesList({
@@ -786,7 +893,7 @@ function Comparing({
   );
 }
 
-/** Which set of its model the widget looks at, or the control that says it (ADR 0410). */
+/** Which set of its model the widget looks at, or the control that says it (ADR 0430). */
 function Within({ editing }: { editing: Editing }) {
   const { document, id, widget, model, change } = editing;
   const t = useTranslations("pages.panel");

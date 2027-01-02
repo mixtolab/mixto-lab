@@ -346,7 +346,7 @@ describe("dinero sobre una columna con moneda", () => {
   });
 });
 
-describe("the sets of a model (ADR 0410)", () => {
+describe("the sets of a model (ADR 0430)", () => {
   const sum = (more: Partial<DataModelMeasure> = {}) =>
     ({
       label: "Out",

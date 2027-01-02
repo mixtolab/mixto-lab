@@ -185,6 +185,15 @@ async function pick(page: Page, title: string, option: string) {
     .click();
 }
 
+/** What a control filters: in its panel. */
+async function filtersOf(page: Page, title: string) {
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", title), exact: true })
+    .press("Enter");
+  await openTool(page, es.pages.strip.look);
+  return page.getByRole("region", { name: es.pages.filters.title });
+}
+
 async function publishAndOpen(page: Page) {
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await expect(page.getByText(es.pages.editor.published)).toBeVisible();
@@ -237,8 +246,10 @@ test("two selects and a date range filter together, like the source", async ({ p
     await page.getByRole("combobox", { name: es.pages.gallery.filterColumn }).selectOption("fecha");
   });
   // Whoever builds sees what each one filters: of the three widgets, those of its data.
-  const filters = page.getByRole("region", { name: es.pages.filters.title });
-  await expect(filters.getByText("Filtra 2 de 3 piezas")).toHaveCount(3);
+  for (const name of ["Zona", "Tienda", "Fechas"]) {
+    const filters = await filtersOf(page, name);
+    await expect(filters.getByText("Filtra 2 de 3 piezas")).toBeVisible();
+  }
 
   await publishAndOpen(page);
   await shows(
@@ -289,10 +300,9 @@ test("a filter that filters nothing is named before publishing, and the panel co
     await dataset(page, "Ventas");
     await firstColumn(page, "zona");
   });
-  const idle = es.pages.filters.idle.replace("{name}", "Zona");
+  const idle = "«Zona» no filtra nada";
   await expect(page.getByText(idle)).toHaveCount(0);
-  const filters = page.getByRole("region", { name: es.pages.filters.title });
-  await filters.getByText("Zona", { exact: true }).click();
+  const filters = await filtersOf(page, "Zona");
   const total = filters.getByRole("checkbox", { name: "Total" });
   await total.click();
   await expect(total).not.toBeChecked();

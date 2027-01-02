@@ -61,7 +61,7 @@ describe("how that moment reads", () => {
   it("names the day when it was another one", () => {
     expect(
       updatedParts(new Date("2026-03-09T09:00:00Z"), new Date("2026-03-10T12:00:00Z"), formatter),
-    ).toEqual({ time: "06:00", date: "9 March 2026" });
+    ).toEqual({ time: "06:00", date: "9 Mar 2026" });
   });
 
   it("says nothing without a zone to read it in", () => {
