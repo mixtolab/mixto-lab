@@ -22,3 +22,22 @@ export function turnsOf(cap: number): Turns {
     }
   };
 }
+
+/** Asks for something, or waits for what somebody is already asking with the same key. */
+export type Shared = <T>(key: string, ask: () => Promise<T>) => Promise<T>;
+
+/**
+ * What is asked for twice at the same time is asked for once (ADR 0481). It keeps nothing: once it is answered,
+ * whoever comes later asks again. Whoever shares one asks in the name of the same person.
+ */
+export function sharedAsks(): Shared {
+  const asking = new Map<string, Promise<unknown>>();
+  return <T>(key: string, ask: () => Promise<T>) => {
+    const known = asking.get(key);
+    // The key says everything that is asked, so what it gives is of the same type.
+    if (known !== undefined) return known as Promise<T>;
+    const answer = ask().finally(() => asking.delete(key));
+    asking.set(key, answer);
+    return answer;
+  };
+}

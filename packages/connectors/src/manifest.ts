@@ -295,6 +295,29 @@ export interface SourceGrouping {
    */
   readonly exactText: string;
   /**
+   * The expression that gives an exact number as it is, and null for a `NaN` or an infinity (ADR 0479). `{x}` is
+   * the column. Optional: without it the number is subtracted from itself, which any source knows how to do and
+   * is paid in each row.
+   */
+  readonly finiteNumber?: string;
+  /**
+   * The source counts distinct values by ordering all the rows of each group (ADR 0479). Then the engine groups
+   * first by the value and counts after, where that is less work.
+   */
+  readonly ordersToCountDistinct?: true;
+  /**
+   * The source copies the calculation of a column into each place that names it, and runs it in all of them (ADR
+   * 0479). The `barrier` of its formulas avoids it without storing the rows, and it is put where it hides nothing
+   * from the source: when every row that is left by the dates has to be read anyway. It asks for `formulas`.
+   */
+  readonly repeatsExpressions?: true;
+  /**
+   * Any of the values of a group, of any type the engine reads. Whoever declares it has its repeated keys looked for
+   * by grouping and not with a window function (ADR 0482): it is for a source that, with a window, does not share the
+   * query among its processors.
+   */
+  readonly anyInGroup?: string;
+  /**
    * The source does not know how to write an approximate number (`float`) as the connector delivers
    * it: its text rounds it. Then the engine reads those columns as they are, to list them and
    * group, and does not sum, average, take the minimum or maximum or filter by value on them at the
@@ -722,6 +745,10 @@ const dialectSchema = z.strictObject({
   grouping: z
     .strictObject({
       exactText: exactTemplateSchema,
+      finiteNumber: exactTemplateSchema.optional(),
+      ordersToCountDistinct: z.literal(true).optional(),
+      repeatsExpressions: z.literal(true).optional(),
+      anyInGroup: exactTemplateSchema.optional(),
       textRoundsFloats: z.boolean().optional(),
       losesQueryOrder: z.boolean().optional(),
       filteringLosesOrder: z.boolean().optional(),

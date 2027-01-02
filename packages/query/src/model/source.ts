@@ -97,6 +97,11 @@ export type Root =
       readonly carry: readonly string[] | null;
       /** Without `carry`: only these snapshots, or all with `null`. */
       readonly photos: readonly string[] | null;
+      /**
+       * Whether repeated keys are looked for, which orders every row. Not to know which snapshots there are: a
+       * repeated row does not add a date, and whoever reads the figure looks for them in the ones it uses.
+       */
+      readonly repeats: boolean;
     }
   /** No table: only a list of days, to know in which period each one falls. */
   | {
@@ -203,6 +208,8 @@ export class SourceBuilder {
   private readonly ownDates = new Map<string, SourceColumnRef>();
   /** Those that, because of what is asked of them, already have a date the connector delivers. */
   private readonly bounded = new Set<string>();
+  /** Whether a text of the table the question starts from is read. */
+  private readsText = false;
   private readonly flags: Flag[] = [];
   private readonly flagged = new Set<string>();
   private readonly filters: RowFilter[] = [];
@@ -265,7 +272,9 @@ export class SourceBuilder {
   private readOwn(column: string, alias: string): string {
     const quoted = `${alias}.${this.quoted(column)}`;
     if (this.bounded.has(column)) return quoted;
-    return this.read(this.ownType(column), quoted);
+    const type = this.ownType(column);
+    this.readsText ||= type === "text";
+    return this.read(type, quoted);
   }
 
   /**
@@ -683,18 +692,21 @@ export class SourceBuilder {
 
   // ── The text ─────────────────────────────────────────────────────────────────────────
 
-  /** `compared`: what is compared with the date columns of the table, where the source can use its index. */
+  /**
+   * `compared`: what is compared with the date columns of the table, where the source can use its index. What it
+   * gives receives whether each column of the table is calculated only once (`readsOnce`).
+   */
   private rootSql(
     params: QueryParam[],
     days: DayOf | null,
     compared: readonly SourceCondition[],
-  ): string {
+  ): (once: boolean) => string {
     const { root, engine, own } = this;
     const { dialect } = engine;
     const list = (all: readonly string[]) =>
       all.map((day) => `(${dateLiteral(dialect, day)})`).join(", ");
     if (root.kind === "days") {
-      return `(VALUES ${list(root.days)}) AS t0(${own}_day)`;
+      return () => `(VALUES ${list(root.days)}) AS t0(${own}_day)`;
     }
     const source =
       root.kind === "table" && root.summary
@@ -702,8 +714,12 @@ export class SourceBuilder {
         : this.embed(root.table, params);
     const where = compared.length === 0 ? [] : [conditionsSql(compared, "x", params, dialect)];
     if (root.kind === "table") {
-      if (where.length === 0) return `${source} AS t0`;
-      return `(\nSELECT x.*\nFROM ${source} AS x\nWHERE ${where.join(" AND ")}\n) AS t0`;
+      const only = where.length === 0 ? "" : `\nWHERE ${where.join(" AND ")}`;
+      const rows = `SELECT x.*\nFROM ${source} AS x${only}`;
+      return (once) => {
+        if (once) return `(\n${this.closed(rows)}\n) AS t0`;
+        return only === "" ? `${source} AS t0` : `(\n${rows}\n) AS t0`;
+      };
     }
 
     // All the chosen snapshots, and only those: looking for repeats looks at each snapshot on its
@@ -724,7 +740,7 @@ export class SourceBuilder {
     const inner =
       `SELECT x.*, ${placed.value} AS ${own}_day, ` +
       `CASE WHEN ${placed.outside ?? "1 = 0"} THEN 1 ELSE 0 END AS ${own}_out\nFROM ${source} AS x${kept}`;
-    const repeated = `COUNT(*) OVER (PARTITION BY ${key}, ${photo}) > 1`;
+    const repeated = root.repeats ? `COUNT(*) OVER (PARTITION BY ${key}, ${photo}) > 1` : "1 = 0";
     if (root.carry === null) {
       let dated =
         `SELECT y.*, ${photo} AS ${own}_photo, ` +
@@ -735,17 +751,41 @@ export class SourceBuilder {
         const among = this.amongPhotos(`f.${own}_photo`, root.photos);
         dated = `SELECT f.*\nFROM (\n${dated}\n) AS f WHERE ${among}`;
       }
-      return `(\n${dated}\n) AS t0`;
+      return () => `(\n${dated}\n) AS t0`;
     }
     // Each row holds from its day until the next change of its key.
+    const carried = list(root.carry);
     const changes =
       `SELECT y.*, LEAD(${photo}) OVER (PARTITION BY ${key} ORDER BY ${photo}) AS ${own}_next, ` +
       `CASE WHEN ${repeated} THEN 1 ELSE 0 END AS ${own}_dup\n` +
       `FROM (\n${inner}\n) AS y WHERE y.${own}_day IS NOT NULL`;
-    return (
+    return () =>
       `(\nSELECT z.*, s.d AS ${own}_asof\nFROM (\n${changes}\n) AS z\n` +
-      `JOIN (VALUES ${list(root.carry)}) AS s(d) ON z.${own}_day <= s.d AND ` +
-      `(z.${own}_next IS NULL OR z.${own}_next > s.d)\n) AS t0`
+      `JOIN (VALUES ${carried}) AS s(d) ON z.${own}_day <= s.d AND ` +
+      `(z.${own}_next IS NULL OR z.${own}_next > s.d)\n) AS t0`;
+  }
+
+  /** A query the source does not merge with the one that wraps it (`barrier`). */
+  private closed(inner: string): string {
+    const barrier = this.engine.dialect.formulas?.barrier;
+    if (barrier === undefined) throw formulaNotInSource("barrier");
+    return barrier.replaceAll("{0}", () => inner);
+  }
+
+  /**
+   * Whether the columns of the table are calculated before anything else names them. A text is named by what reads
+   * it, by its join and by what groups by it. With a condition outside the dates it is not done: closing the query
+   * would hide from the source the index that finds those rows.
+   */
+  private readsOnce(filters: readonly SourceCondition[]): boolean {
+    const { grouping, formulas } = this.engine.dialect;
+    return (
+      grouping?.repeatsExpressions === true &&
+      formulas?.barrier !== undefined &&
+      this.readsText &&
+      !this.none &&
+      filters.length === 0 &&
+      this.filters.length === 0
     );
   }
 
@@ -790,10 +830,10 @@ export class SourceBuilder {
     for (const column of keys) {
       if (!join.columns.has(column)) join.columns.set(column, this.next("j"));
     }
-    const on = relation.on.map((pair) => {
-      const near = this.reference(parent, reverse ? pair.to : pair.from)();
-      return `${near} = ${join.alias}.${join.columns.get(reverse ? pair.from : pair.to)}`;
-    });
+    const nears = relation.on.map((pair) =>
+      this.reference(parent, reverse ? pair.to : pair.from)(),
+    );
+    const on = keys.map((column, i) => `${nears[i]} = ${join.alias}.${join.columns.get(column)}`);
 
     const { validity } = relation;
     const bounds: string[] = [];
@@ -869,17 +909,43 @@ export class SourceBuilder {
     const selected = [...join.columns].map(([column, name]) => `${read(column)} AS ${name}`);
     const source = this.embed(join.table, params);
     const inner = `SELECT ${[...selected, ...bounds].join(", ")}\nFROM ${source} AS x`;
-    const keyList = keys.map((column) => join.columns.get(column)).join(", ");
-    const repeated =
-      overlap?.(keyList) ??
-      `CASE WHEN COUNT(*) OVER (PARTITION BY ${keyList}) > 1 THEN 1 ELSE 0 END`;
-    const flag = this.next("p");
+    const keyNames = new Set(keys.map((column) => join.columns.get(column) ?? ""));
     const names = [...join.columns.values()];
-    const dates = bounds.length === 0 ? [] : reverse ? ["a", "o"] : ["s", "u"];
-    const table =
-      `(\nSELECT ${[...names, ...dates].join(", ")}, ${repeated} AS p\n` +
-      `FROM (\n${inner}\n) AS y${kept}\n)`;
-    return { sql: `\nLEFT JOIN ${table} AS ${join.alias} ON ${on.join(" AND ")}`, flag, outside };
+    const flag = this.next("p");
+    const joinedTo = (table: string) => ({
+      sql: `\nLEFT JOIN ${table} AS ${join.alias} ON ${on.join(" AND ")}`,
+      flag,
+      outside,
+    });
+    if (overlap === null) {
+      const rest = names.filter((name) => !keyNames.has(name));
+      return joinedTo(this.markedSql(inner, [...keyNames], rest));
+    }
+    const dates = reverse ? ["a", "o"] : ["s", "u"];
+    return joinedTo(
+      `(\nSELECT ${[...names, ...dates].join(", ")}, ${overlap([...keyNames].join(", "))} AS p\n` +
+        `FROM (\n${inner}\n) AS y${kept}\n)`,
+    );
+  }
+
+  /**
+   * The rows of a joined table with `p`: 1 where the key is repeated. By a window or, where the source shares the
+   * query out only without one (`anyInGroup`), by grouping them: a key with a single row is still that row. Both
+   * read the table once.
+   */
+  private markedSql(rows: string, keys: readonly string[], rest: readonly string[]): string {
+    const any = this.engine.dialect.grouping?.anyInGroup;
+    const key = keys.join(", ");
+    if (any === undefined) {
+      const repeated = `CASE WHEN COUNT(*) OVER (PARTITION BY ${key}) > 1 THEN 1 ELSE 0 END AS p`;
+      return `(\nSELECT ${[...keys, ...rest, repeated].join(", ")}\nFROM (\n${rows}\n) AS y\n)`;
+    }
+    const one = rest.map((name) => `${any.replaceAll("{x}", () => `y.${name}`)} AS ${name}`);
+    const repeated = "CASE WHEN COUNT(*) > 1 THEN 1 ELSE 0 END AS p";
+    return (
+      `(\nSELECT ${[...keys, ...one, repeated].join(", ")}\nFROM (\n${rows}\n) AS y\n` +
+      `GROUP BY ${key}\n)`
+    );
   }
 
   private pathOf(key: string): Path {
@@ -914,10 +980,8 @@ export class SourceBuilder {
     const selected = [...calendar.columns].map(([column, name]) => `${read(column)} AS ${name}`);
     const source = this.embed(spec.table, params);
     const keyed = read(spec.dayColumn);
-    const table2 =
-      `(\nSELECT ${[`${keyed} AS d`, ...selected].join(", ")}, ` +
-      `CASE WHEN COUNT(*) OVER (PARTITION BY ${keyed}) > 1 THEN 1 ELSE 0 END AS p\n` +
-      `FROM ${source} AS x\n)`;
+    const rows = `SELECT ${[`${keyed} AS d`, ...selected].join(", ")}\nFROM ${source} AS x`;
+    const table2 = this.markedSql(rows, ["d"], [...calendar.columns.values()]);
     const sql = `\nLEFT JOIN ${table2} AS ${calendar.alias} ON ${calendar.alias}.d = ${placed.value}`;
     return { sql, outside: placed.outside };
   }
@@ -940,7 +1004,8 @@ export class SourceBuilder {
     if (root.kind === "snapshot" && !(root.byHour && root.carry === null)) {
       rootDays = await engine.dayOf(root.table, root.date, root.dateKind);
     }
-    let from = this.rootSql(params, rootDays, own);
+    const start = this.rootSql(params, rootDays, own);
+    let from = "";
     const marks: string[] = [];
     if (root.kind === "snapshot") {
       const alias = this.next("p");
@@ -973,7 +1038,7 @@ export class SourceBuilder {
     }
     const columns = [...this.cells.values()].map(({ cell, sql }) => `${sql()} AS ${cell.alias}`);
     const first = [...columns, ...marks];
-    let sql = `SELECT ${first.length === 0 ? "1 AS one" : first.join(", ")}\nFROM ${from}`;
+    let sql = `SELECT ${first.length === 0 ? "1 AS one" : first.join(", ")}\nFROM ${start(this.readsOnce(filters))}${from}`;
     if (this.computedCells.length > 0) {
       const computed = this.computedCells.map(({ alias, sql: one }) => `${one} AS ${alias}`);
       sql = `SELECT l1.*, ${computed.join(", ")}\nFROM (\n${sql}\n) AS l1`;
@@ -995,8 +1060,6 @@ export class SourceBuilder {
     const formulas = this.formulaCells.length > 0;
     if (formulas) {
       const { dialect } = engine;
-      const barrier = dialect.formulas?.barrier;
-      if (barrier === undefined) throw formulaNotInSource("barrier");
       // The policy of each table already went through the gate (`Engine.use`): here it is only
       // written.
       const rows = accessibleRows({ sql, params }, dialect, access, filters);
@@ -1017,11 +1080,10 @@ export class SourceBuilder {
           read.push(`${this.read(cell.type, quoted)} AS ${cell.alias}`);
         }
       }
-      const closed = (inner: string) => barrier.replaceAll("{0}", () => inner);
-      const once = `SELECT l3.*, ${calculated.join(", ")}\nFROM (\n${closed(rows.sql)}\n) AS l3`;
+      const once = `SELECT l3.*, ${calculated.join(", ")}\nFROM (\n${this.closed(rows.sql)}\n) AS l3`;
       // The second barrier is so that each formula is calculated once per row, and not in each place
       // that uses its result.
-      sql = `SELECT l4.*, ${read.join(", ")}\nFROM (\n${closed(once)}\n) AS l4`;
+      sql = `SELECT l4.*, ${read.join(", ")}\nFROM (\n${this.closed(once)}\n) AS l4`;
       params.splice(0, params.length, ...all());
     }
     if (this.outerCells.length > 0) {

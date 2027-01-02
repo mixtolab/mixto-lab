@@ -429,6 +429,41 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     expect(result.rows).toHaveLength(7);
   });
 
+  describe("distinct values, counted in two steps (ADR 0479)", () => {
+    // Without approximate numbers, which are added in the order of their rows.
+    const EXACT = EVERY_MEASURE.filter(({ name }) => !["tasa", "media_t"].includes(name));
+    const COUNTS = EXACT.filter(({ agg }) => agg !== "sum" && agg !== "avg");
+    const nobody = [{ field: "sku", op: "eq" as const, value: value("no existe") }];
+    const shapes: Record<string, PageShape> = {
+      "by a text with capitals, accents and nulls": { groupBy: ["zona"], measures: EXACT },
+      "by two keys": { groupBy: ["zona", "activo"], measures: EXACT },
+      "with no groups and only counts": { measures: COUNTS },
+      "with no groups and with totals": { measures: EXACT },
+      "with no rows": { measures: COUNTS, filters: nobody },
+      "with no rows, by a key": { groupBy: ["zona"], measures: EXACT, filters: nobody },
+      "the first ones by an average, with the rest": {
+        groupBy: ["sku"],
+        measures: EXACT,
+        sort: [{ field: "media", direction: "desc" }],
+        limit: { count: 7, rest: true },
+      },
+      "the first ones by what is counted": {
+        groupBy: ["unidades"],
+        measures: COUNTS,
+        sort: [{ field: "zonas", direction: "desc" }],
+        limit: { count: 7, rest: false },
+      },
+      "the first ones that appear in the query": {
+        groupBy: ["sku"],
+        measures: COUNTS,
+        limit: { count: 7, rest: false },
+      },
+    };
+    it.each(Object.entries(shapes))("%s", async (_, shape) => {
+      await same(ana, grouped(shape));
+    });
+  });
+
   it("un número de precisión corta suma lo que dice su texto", async () => {
     const sum = [{ name: "peso", agg: "sum" as const, field: "peso" }];
     const { source, engine } = await both(ana, grouped({ groupBy: [], measures: sum }));

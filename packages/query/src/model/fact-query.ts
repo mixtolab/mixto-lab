@@ -4,7 +4,7 @@
  * what is asked of it is built and what comes back is read.
  */
 import type { CommonType, CommonValue, Row, SqlDialect } from "@mixto/connectors";
-import { formulaSql, formulaSummarySql } from "@mixto/connectors/formula";
+import { formulaSql, formulaSummarySql, type SqlFragment } from "@mixto/connectors/formula";
 import type { DataModelDateKind, DataModelNotice } from "@mixto/core/data-model";
 import {
   add,
@@ -511,6 +511,7 @@ function snapshotRoot(
   fact: FactPlan,
   carry: readonly string[] | null,
   photos: readonly string[] | null,
+  repeats = true,
 ): Root {
   const { definition, name } = fact.table;
   if (definition.kind !== "snapshot") throw modelError("unknown_name", { name });
@@ -523,6 +524,7 @@ function snapshotRoot(
     key: definition.key,
     carry,
     photos,
+    repeats,
   };
 }
 
@@ -546,7 +548,7 @@ async function choosePhotos(engine: Engine, fact: FactPlan, mode: PhotoMode): Pr
     builder = new SourceBuilder(engine, { kind: "days", table: name, date: column, days });
   } else {
     span = await writtenDays(engine, fact, { path: [], table: name, column, kind });
-    builder = new SourceBuilder(engine, snapshotRoot(fact, null, null));
+    builder = new SourceBuilder(engine, snapshotRoot(fact, null, null, false));
   }
   const photo = carry ? builder.column([], column) : builder.photo();
   const timeCuts = fact.cuts.filter((cut) => cut.ofTime);
@@ -612,7 +614,7 @@ async function missingKeys(
   const { fact, restrictions } = request;
   const { definition } = fact.table;
   if (definition.kind !== "snapshot" || photos.all || photos.chosen.length === 0) return new Map();
-  const builder = new SourceBuilder(engine, snapshotRoot(fact, null, null));
+  const builder = new SourceBuilder(engine, snapshotRoot(fact, null, null, false));
   await restrict(engine, builder, fact, restrictions);
   const photo = builder.photo();
   // A cut that whoever asks cannot see arrives empty in all the rows: it separates no period.
@@ -814,6 +816,10 @@ function totalOf(
   return mean([type === "float" ? Number(sum) : exactOf(String(sum))], Number(count));
 }
 
+/** Whether a fragment is that text and nothing else. */
+const isOnly = (value: SqlFragment, text: string): boolean =>
+  value.every((part) => typeof part === "string") && value.join("") === text;
+
 /** The columns of a formula per row, and the marks of the rows where it lacked a part. */
 async function formulaCells(
   engine: Engine,
@@ -827,7 +833,13 @@ async function formulaCells(
   const options = formulaOptions(engine, input.columns, (at) => builder.inFormula(builder.at(at)));
   const { type, value } = formulaSummarySql(input.summary, { ...options, kinds: input.kinds });
   if (value === null) throw modelError("formula_not_available", { name: input.summary.fn });
-  const cell = builder.formula(type, value);
+  // A formula that is only a column already comes read: another layer would read it again in each row.
+  const same = input.columns
+    .map((at) => builder.at(at))
+    .find(
+      (one) => one.clean === true && one.type === type && isOnly(value, builder.inFormula(one)),
+    );
+  const cell = same ?? builder.formula(type, value);
   if (input.missing === null) return { value: cell, missing: [] };
   const { formula, kinds } = input.missing;
   const flag = builder.formula("boolean", formulaSql(formula, { ...options, kinds })).alias;

@@ -11,6 +11,7 @@ export * from "./encryption-help";
 export * from "./errors";
 export * from "./fields";
 export * from "./formula-postgres";
+export * from "./grouping-postgres";
 export * from "./limits";
 export * from "./manifest";
 export * from "./redaction";

@@ -78,7 +78,7 @@ import {
 } from "./query-run";
 import { copyRows, isLate, type SavedCopy, savedStateOf } from "./saved-copy";
 import { summarizedDetail } from "./summary-check";
-import { type Turns, turnsOf } from "./turns";
+import { type Shared, sharedAsks, type Turns, turnsOf } from "./turns";
 
 export interface ModelQuestionRequest {
   modelId: string;
@@ -114,6 +114,8 @@ export interface ModelQuestionRequest {
    * Without them, as many as one person can have running.
    */
   turns?: Turns;
+  /** What the same request is asking for right now: one statement answers all who ask for it (ADR 0481). */
+  shared?: Shared;
   signal?: AbortSignal;
 }
 
@@ -325,6 +327,7 @@ async function askOnce(
 
   const { maxPerPerson, maxConcurrent } = deps.concurrency;
   const turns = request.turns ?? turnsOf(maxPerPerson ?? maxConcurrent);
+  const shared = request.shared ?? sharedAsks();
   const answer = await answerModelQuestion({
     ...input,
     datasets,
@@ -365,17 +368,19 @@ async function askOnce(
         access: statement.access,
         governed: statement.governed,
       } as const;
-      const result = await turns(() =>
-        runQuery(deps, actor, workspaceId, {
-          target,
-          params: {},
-          origin: request.origin,
-          ...(request.page === undefined ? {} : { page: request.page }),
-          ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
-          ...(request.beside === undefined ? {} : { beside: request.beside }),
-          ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
-          ...(signal === undefined ? {} : { signal }),
-        }),
+      const result = await shared(JSON.stringify(target), () =>
+        turns(() =>
+          runQuery(deps, actor, workspaceId, {
+            target,
+            params: {},
+            origin: request.origin,
+            ...(request.page === undefined ? {} : { page: request.page }),
+            ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+            ...(request.beside === undefined ? {} : { beside: request.beside }),
+            ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
+            ...(signal === undefined ? {} : { signal }),
+          }),
+        ),
       );
       asOf = older(asOf, runAsOf(result, input.now));
       return { rows: result.rows, truncated: result.truncated };

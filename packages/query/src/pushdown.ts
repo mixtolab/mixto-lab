@@ -804,7 +804,7 @@ export function compilePushdown(
   if (nestedSelects !== undefined && nestedSelectsIn(compiled.sql, dialect) > nestedSelects) {
     throw cannotShapeInSource("too_nested");
   }
-  return compiled;
+  return query.select.kind === "groups" ? { ...compiled, whole: true } : compiled;
 }
 
 /** A policy over a number the source rounds would leave other rows than the engine. */
@@ -816,6 +816,89 @@ export function assertPoliciesFit(
   const policies = access?.rows.kind === "filtered" ? access.rows.filters : [];
   if (dialect.grouping?.textRoundsFloats && policies.some((p) => floats?.includes(p.column))) {
     throw cannotShapeInSource("filter_not_in_source");
+  }
+}
+
+/**
+ * Whether distinct values are counted in two steps (`ordersToCountDistinct`): only of one column, which is what the
+ * rows are grouped by first. Measured over real questions (ADR 0479):
+ *
+ * - With groups it always pays: the source orders by them and by the value, with every other column in tow.
+ * - Without groups, only if nothing else is added up: a total for each distinct value is more work than one order.
+ *
+ * Approximate numbers are added in the order of their rows: in steps the last digit could be another. And a minimum
+ * of rows is looked at over the rows themselves.
+ */
+function countsInSteps(
+  { select, minimum }: PushdownQuery,
+  dialect: SqlDialect,
+  emptyKey: readonly boolean[],
+  emptyMeasure: readonly boolean[],
+): boolean {
+  if (dialect.grouping?.ordersToCountDistinct !== true) return false;
+  if (select.kind !== "groups" || minimum !== undefined) return false;
+  const read = select.measures.filter((_, at) => emptyMeasure[at] !== true);
+  const distinct = read.filter(({ agg }) => agg === "count_distinct");
+  if (new Set(distinct.map(({ column }) => column?.name)).size !== 1) return false;
+  const added = read.filter(({ agg }) => agg === "sum" || agg === "avg");
+  if (added.some(({ column }) => column?.type === "float")) return false;
+  return added.length === 0 || emptyKey.includes(false);
+}
+
+/** The measures of a group written over what each distinct value of it brings. */
+class DistinctSteps {
+  /** What is summarized of each distinct value, by its text, with its name. */
+  private readonly partial = new Map<string, string>();
+  private distinct: string | null = null;
+
+  constructor(
+    private readonly dialect: SqlDialect,
+    private readonly count: string,
+  ) {}
+
+  reads(value: string, total: string, compared: string) {
+    return {
+      count_rows: () => this.counted("*"),
+      count: () => this.counted(value),
+      count_distinct: () => {
+        this.distinct ??= compared;
+        return `${this.count}(u)`;
+      },
+      sum: () => `SUM(${this.of(`SUM(${total})`)})`,
+      min: () => `MIN(${this.of(`MIN(${value})`)})`,
+      max: () => `MAX(${this.of(`MAX(${value})`)})`,
+    };
+  }
+
+  average(total: string, value: string): string {
+    return `SUM(${this.of(`SUM(${total})`)}) / NULLIF(${this.counted(value)}, 0)`;
+  }
+
+  first(name: string): string {
+    return `MIN(${this.of(`MIN(${name})`)})`;
+  }
+
+  /** The rows, grouped by the keys (`by` is what separates them) and by the value that is counted. */
+  from(projected: string, keys: readonly string[], by: readonly string[]): string {
+    const value = this.distinct;
+    if (value === null) throw new AppError("internal", "There is no distinct value to count");
+    const read = [...this.partial].map(([text, name]) => `${text} AS ${name}`);
+    return (
+      `(\nSELECT ${[...keys, `${value} AS u`, ...read].join(", ")}\nFROM (\n${projected}\n) AS e\n` +
+      `GROUP BY ${[...by, value].join(", ")}\n)`
+    );
+  }
+
+  private of(text: string): string {
+    const name = this.partial.get(text) ?? `q${this.partial.size}`;
+    this.partial.set(text, name);
+    return name;
+  }
+
+  /** Adding counts gives another type, and nothing at all without rows. */
+  private counted(what: string): string {
+    const type = this.dialect.parameterTypes?.integer ?? "bigint";
+    return `CAST(COALESCE(SUM(${this.of(`${this.count}(${what})`)}), 0) AS ${type})`;
   }
 }
 
@@ -912,6 +995,9 @@ function writePushdown(
   let body = projected;
   if (select.kind === "groups") {
     const chosen = keys.map((_, at) => (emptyKey[at] ? `NULL AS k${at}` : `k${at}`));
+    const steps = countsInSteps(query, dialect, emptyKey, emptyMeasure)
+      ? new DistinctSteps(dialect, count)
+      : null;
     measures.forEach((measure, at) => {
       const value = `v${at}`;
       const type = measure.column?.type ?? "integer";
@@ -919,7 +1005,7 @@ function writePushdown(
         type === "integer" && integerTotals !== undefined
           ? `CAST(${value} AS ${integerTotals})`
           : value;
-      const single = {
+      const single = steps?.reads(value, total, comparedSql(dialect, type, value)) ?? {
         count_rows: () => `${count}(*)`,
         count: () => `${count}(${value})`,
         count_distinct: () => `${count}(DISTINCT ${comparedSql(dialect, type, value)})`,
@@ -933,7 +1019,7 @@ function writePushdown(
           ? [
               ["m", single.sum()],
               ["c", single.count()],
-              ["a", `AVG(${total})`],
+              ["a", steps?.average(total, value) ?? `AVG(${total})`],
             ]
           : [["m", single[measure.agg]()]];
       for (const [prefix, whole] of parts) {
@@ -947,7 +1033,7 @@ function writePushdown(
     // Without keys the response is one row, and only an aggregate makes the source give one: with
     // nothing to count, or every measure reading a column that arrives empty, none is written above.
     if (keys.length === 0 && emptyMeasure.every(Boolean)) chosen.push(`${count}(*) AS one`);
-    if (keepOrder) chosen.push("MIN(n) AS n");
+    if (keepOrder) chosen.push(`${steps?.first("n") ?? "MIN(n)"} AS n`);
     const groupBy = keys.flatMap(({ type }, at) => {
       if (emptyKey[at]) return [];
       const name = `k${at}`;
@@ -981,7 +1067,13 @@ function writePushdown(
         params: writer.values,
       };
     }
-    body = `SELECT ${chosen.join(", ")}\nFROM (\n${projected}\n) AS p${closing}`;
+    const grouped =
+      steps?.from(
+        projected,
+        keys.flatMap((_, at) => (emptyKey[at] ? [] : [`k${at}`])),
+        groupBy,
+      ) ?? `(\n${projected}\n)`;
+    body = `SELECT ${chosen.join(", ")}\nFROM ${grouped} AS p${closing}`;
   }
 
   const order = (query.order ?? []).flatMap(({ output, index, direction }) => {

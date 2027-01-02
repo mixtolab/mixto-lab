@@ -4304,6 +4304,79 @@ describe("comparar con otro período", () => {
     }
   });
 
+  it("a figure that only reads a column looks at its value once per row (ADR 0479)", async () => {
+    // The column already comes read: a layer of its own for the formula read it again in each row.
+    const question = { measures: ["solo"], by: [{ dimension: "tienda" }] };
+    const looks = async (formula: string) => {
+      const answer = await ask(question, { model: withFormulas({ solo: formula }) });
+      expect(answer.rows.length).toBeGreaterThan(1);
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return summed.query.sql.split("scale(").length - 1;
+    };
+    expect(await looks("SUM([lineas].[importe_neto])")).toBe(1);
+    // A calculation can give what is not a number: that one is looked at.
+    expect(await looks("SUM([lineas].[importe_neto] * 2)")).toBe(2);
+  });
+
+  it("knowing which snapshots there are does not look for repeated keys in all of them (ADR 0479)", async () => {
+    // Looking for them orders every row of every snapshot. They are looked for in the ones the figure uses.
+    const repeatedIn = (order: string): Setup => ({
+      queries: {
+        inventario: `select * from ref.inventario union all
+          (select * from ref.inventario order by fecha ${order}, tienda_id, variante_id limit 1)`,
+      },
+    });
+    const question = { measures: ["existencias"] };
+    const clean = await ask(question);
+    const looks = statements.filter(({ query }) => query.sql.includes("COUNT(*) OVER"));
+    expect(statements.length).toBeGreaterThan(looks.length);
+    expect(looks.every(({ query }) => query.sql.includes(" IN (CAST("))).toBe(true);
+    // In the last snapshot, the one that is used, a repeated key still delivers nothing.
+    expect(await reasonOf(ask(question, { setup: repeatedIn("desc") }))).toBe(
+      "relation_key_not_unique",
+    );
+    // In the first one, which this figure does not read, it changes nothing.
+    expect((await ask(question, { setup: repeatedIn("asc") })).rows).toEqual(clean.rows);
+  });
+
+  it("looking for repeated keys does not stop the source from sharing the query out (ADR 0482)", async () => {
+    // With a window function in any of its tables, a single process reads them all.
+    const question = { measures: ["venta"], by: [{ dimension: "region" }, { dimension: "marca" }] };
+    expect((await ask(question)).rows.length).toBeGreaterThan(1);
+    const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+    expect(summed.query.sql).not.toContain("OVER (");
+    // And each joined table is read once: it can be a query that takes long.
+    expect(summed.query.sql).toContain("COUNT(*) > 1 THEN 1 ELSE 0 END AS p");
+    expect(summed.query.sql.match(/LEFT JOIN/g)).toHaveLength(2);
+  });
+
+  it("a text the query calculates is calculated once per row, if nothing else filters (ADR 0479)", async () => {
+    const the = model(B, (m) => {
+      m.dimensions.moneda = { table: "pedidos", column: "moneda" };
+      m.measures.cuantos = {
+        table: "pedidos",
+        value: { kind: "aggregate", agg: "sum", column: "unidades" },
+      };
+    });
+    const closed = async (question: Record<string, unknown>) => {
+      const answer = await ask({ measures: ["cuantos"], ...question }, { model: the });
+      expect(answer.rows.length).toBeGreaterThan(0);
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return { closed: summed.query.sql.includes("OFFSET 0"), answer };
+    };
+    const byText = { by: [{ dimension: "moneda" }] };
+    const whole = await closed(byText);
+    expect(whole.closed).toBe(true);
+    // Without reading any text there is nothing to save.
+    expect((await closed({})).closed).toBe(false);
+    // With a condition the source may have an index for it: nothing is put in between.
+    const [one] = whole.answer.rows;
+    const only = { field: "moneda", op: "eq", value: one?.[0] };
+    const filtered = await closed({ ...byText, filters: [only] });
+    expect(filtered.closed).toBe(false);
+    expect(filtered.answer.rows).toEqual([one]);
+  });
+
   it("comparar no escribe una condición por cada día del rango", { timeout: 300_000 }, async () => {
     // An expression with thousands of branches is copied in each place that uses it, and the source
     // takes longer to prepare it than to add: with a year by day, half a minute.

@@ -427,7 +427,7 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
       opening = undefined;
     }
 
-    const open = ({ sql, params }: CompiledQuery): Promise<ResultCursor> => {
+    const open = ({ sql, params, whole = false }: CompiledQuery): Promise<ResultCursor> => {
       const timeoutMs = Math.max(1, Math.ceil(budget - (now() - started)));
       opening = execute.call(
         session,
@@ -440,6 +440,7 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
             timeoutMs,
             maxBytesRead: limits.maxBytesRead,
           },
+          ...(whole ? { whole } : {}),
         },
         call,
       );

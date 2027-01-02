@@ -98,7 +98,9 @@ async function mustNotStart(): Promise<string> {
   const output = run.output();
   // Neither the database address nor its password.
   expect(output).not.toContain(flowsDatabaseUrl(FLOWS_BOOT));
-  expect(output).not.toContain(new URL(ADMIN_DATABASE_URL).password);
+  // A database without a password has none to leak, and every text contains the empty one.
+  const { password } = new URL(ADMIN_DATABASE_URL);
+  if (password !== "") expect(output).not.toContain(password);
   return output;
 }
 
