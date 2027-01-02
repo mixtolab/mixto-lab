@@ -121,7 +121,10 @@
                               "last_days",
                               "this_week",
                               "this_month",
-                              "this_year"
+                              "this_year",
+                              "week_to_date",
+                              "month_to_date",
+                              "year_to_date"
                             ]
                           },
                           "days": {

@@ -76,6 +76,16 @@ export const RANGE_PRESETS = [
   "this_month",
   "this_year",
 ] as const;
+/**
+ * The ranges of a page: those of a parameter and the ones that end today (ADR 0469). A parameter of a
+ * dataset does not take them yet.
+ */
+export const PAGE_RANGE_PRESETS = [
+  ...RANGE_PRESETS,
+  "week_to_date",
+  "month_to_date",
+  "year_to_date",
+] as const;
 const rangeDefaultSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("fixed"), from: dateText, to: dateText }),
   z.strictObject({

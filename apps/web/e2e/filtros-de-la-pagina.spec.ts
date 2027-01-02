@@ -154,7 +154,12 @@ async function armarBarra(page: Page, dataset: string): Promise<void> {
       })),
     ],
     true,
-    Object.fromEntries(nombres.map((n) => [n, { type: "choice", label: n, default: null }])),
+    Object.fromEntries(
+      nombres.map((n) => [
+        n,
+        { type: "choice", label: `Agrupación ${n} de tiendas`, default: null },
+      ]),
+    ),
   );
 }
 

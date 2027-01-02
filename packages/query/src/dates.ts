@@ -7,7 +7,7 @@
  * which day is today: from there everything is day arithmetic, so a time change does not shift any
  * range. The zone is not fixed here: it arrives with the context of each query.
  */
-import { AppError, type DATE_PRESETS, type RANGE_PRESETS, zoneClock } from "@mixto/core";
+import { AppError, type DATE_PRESETS, type PAGE_RANGE_PRESETS, zoneClock } from "@mixto/core";
 
 const DAY_MS = 86_400_000;
 const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -95,10 +95,11 @@ export type DatePreset = (typeof DATE_PRESETS)[number];
  * - `today`, `yesterday`: a single day.
  * - `last_days`: the last N days, today included.
  * - `this_week`, `this_month`, `this_year`: the current calendar period, whole.
+ * - `week_to_date`, `month_to_date`, `year_to_date`: that same period up to today (ADR 0469).
  *
  * The list is that of the declaration, in `@mixto/core`.
  */
-export type RangePreset = (typeof RANGE_PRESETS)[number];
+export type RangePreset = (typeof PAGE_RANGE_PRESETS)[number];
 
 export interface DateRange {
   /** First day, included. */
@@ -131,7 +132,8 @@ export interface RangePresetRequest {
  * Resolves a relative range to two concrete dates.
  *
  * The equivalent previous period: for a day, the day before; for the last N days, the N days before
- * those; for a week, month or year, the previous calendar one, whole.
+ * those; for a week, month or year, the previous calendar one, whole; and for one of those up to
+ * today, the previous one up to the same day: of a shorter month, up to its last.
  */
 export function resolveRangePreset(
   request: RangePresetRequest,
@@ -179,6 +181,21 @@ export function resolveRangePreset(
       const year = Number(today.slice(0, 4)) - (request.previous ? 1 : 0);
       const from = monthStart(year, 1);
       return { from, to: addDays(monthStart(year, 12), 30) };
+    }
+    case "week_to_date": {
+      const { from } = resolveRangePreset({ ...request, preset: "this_week" }, calendar);
+      return { from, to: request.previous ? addDays(today, -7) : today };
+    }
+    case "month_to_date":
+    case "year_to_date": {
+      const whole = request.preset === "month_to_date" ? "this_month" : "this_year";
+      const { from } = resolveRangePreset({ ...request, preset: whole }, calendar);
+      if (!request.previous) return { from, to: today };
+      const [, todayMonth, day] = today.split("-").map(Number) as [number, number, number];
+      const [year, firstMonth] = from.split("-").map(Number) as [number, number];
+      const month = whole === "this_month" ? firstMonth : todayMonth;
+      const last = Math.min(day, daysInMonth(year, month));
+      return { from, to: addDays(monthStart(year, month), last - 1) };
     }
   }
 }

@@ -1,0 +1,108 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "shortcuts": {
+        "default": ["today", "last7", "last30", "thisMonth", "lastMonth", "thisYear"],
+        "minItems": 1,
+        "maxItems": 14,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "today",
+            "yesterday",
+            "last7",
+            "last30",
+            "last90",
+            "thisWeek",
+            "weekToDate",
+            "thisMonth",
+            "monthToDate",
+            "thisYear",
+            "yearToDate",
+            "lastWeek",
+            "lastMonth",
+            "lastYear"
+          ]
+        }
+      },
+      "custom": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "shortcuts": {
+        "defaultValue": ["today", "last7", "last30", "thisMonth", "lastMonth", "thisYear"],
+        "innerType": {
+          "checks": [
+            {
+              "check": "min_length",
+              "minimum": 1
+            },
+            {
+              "check": "max_length",
+              "maximum": 14
+            }
+          ],
+          "element": {
+            "entries": {
+              "today": "today",
+              "yesterday": "yesterday",
+              "last7": "last7",
+              "last30": "last30",
+              "last90": "last90",
+              "thisWeek": "thisWeek",
+              "weekToDate": "weekToDate",
+              "thisMonth": "thisMonth",
+              "monthToDate": "monthToDate",
+              "thisYear": "thisYear",
+              "yearToDate": "yearToDate",
+              "lastWeek": "lastWeek",
+              "lastMonth": "lastMonth",
+              "lastYear": "lastYear"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "custom": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["date_range"]
+    }
+  },
+  "areas": null
+}

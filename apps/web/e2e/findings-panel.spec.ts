@@ -264,7 +264,11 @@ async function prepareModel(page: Page, dataset: string): Promise<string> {
   const document = {
     schemaVersion: 3,
     tables: {
-      salas: { datasetId: dataset, kind: "rows", date: { column: "mes", kind: "local", grain: "month" } },
+      salas: {
+        datasetId: dataset,
+        kind: "rows",
+        date: { column: "mes", kind: "local", grain: "month" },
+      },
     },
     relations: {},
     dimensions: { sala: { table: "salas", column: "sala", label: "Sala" } },

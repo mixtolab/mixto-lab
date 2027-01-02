@@ -157,9 +157,11 @@ export function setComparison(
 
 /** Stops at the same point of the other period, or takes it whole. */
 export function setSamePoint(document: DocumentObject, id: string, on: boolean): DocumentObject {
-  return asking(document, id, (bound) => {
+  return asking(document, id, (bound, page) => {
     const { until: _until, ...rest } = record(bound.compare);
     bound.compare = on ? { ...rest, until: "same_point" } : rest;
+    // The first versions of a page only compared with the whole period.
+    if (on) toCurrentVersion(page);
   });
 }
 

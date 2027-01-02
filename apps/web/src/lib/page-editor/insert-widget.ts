@@ -672,7 +672,11 @@ function dataFor(
   };
 }
 
-/** The chosen comparison, if the type knows how to show it and the dataset has that period. */
+/**
+ * The chosen comparison, if the type knows how to show it and the dataset has that period. It stops at
+ * the same point, like every one the editor starts: a page does not compare half a month with a whole
+ * one in some widgets and not in others.
+ */
 function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   const { compare, dataset } = choice;
   if (type.data?.compare !== true || compare === undefined || dataset === null) return null;
@@ -680,6 +684,7 @@ function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   if (!periods.some((p) => p.name === compare.rangeParam)) return null;
   return {
     against: { kind: compare.against },
+    until: "same_point",
     // With a single period there is no need to say which (the document reads better that way).
     ...(periods.length > 1 ? { rangeParam: compare.rangeParam } : {}),
   };
@@ -876,9 +881,10 @@ export function addWidget(
       : { interactions: [{ on: "change", action: "set_variable", variable }] }),
   });
   next.datasets = datasets;
-  if (modelData !== null || filtersBy !== null || sets !== undefined) {
+  const compared = data?.compare !== undefined;
+  if (modelData !== null || filtersBy !== null || sets !== undefined || compared) {
     next.models = models;
-    // Asking a model or saying what a control filters belong to today's version.
+    // Asking a model, saying what a control filters and stopping at the same point belong to today's version.
     toCurrentVersion(next);
   }
   next.variables = variables;
