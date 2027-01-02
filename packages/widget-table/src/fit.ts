@@ -70,6 +70,8 @@ const WIDE = 620;
 const ALMOST = 48;
 /** The arrow of the order, beside the name of a column of texts. */
 const ARROW = 13;
+/** The same arrow before the name of a column of figures, which ends where they do. */
+export const ARROW_BEFORE = 11;
 /** The least of a name that is still read. */
 const LEAST_NAME = 92;
 /** The least between a figure and what goes beside it. */
@@ -160,7 +162,12 @@ export function fitColumns({
       const named = Math.max(...head.map(widthOf));
       const shape = { id: col.id, figure: col.figure, left, right, head };
       if (col.figure) {
-        const room = Math.ceil(Math.max(col.widest, named, col.asked ?? 0)) + 1;
+        // The arrow goes in the air before the name, and what is missing is kept for it also while the rows
+        // go by another column, so that sorting moves nothing. Beside the names of the rows only its own
+        // air counts: they stay in sight, over what goes under them.
+        const air = px(left) + (at > 1 ? side : 0);
+        const arrow = at === 0 ? 0 : Math.max(0, ARROW_BEFORE - air);
+        const room = Math.ceil(Math.max(col.widest, named + arrow, col.asked ?? 0)) + 1;
         const beside = col.beside > 0 && !tiny ? Math.ceil(col.beside) + (tight ? 7 : 10) : 0;
         return { ...shape, room, beside, wanted: room };
       }

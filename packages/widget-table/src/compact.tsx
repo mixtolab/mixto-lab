@@ -713,7 +713,7 @@ export function Compact({
     const arrow = (
       <Arrow
         up={direction === "ascending"}
-        className={ends(col) ? "absolute left-0.5 bottom-1.5" : ""}
+        className={ends(col) ? "absolute left-1 bottom-1.5" : ""}
       />
     );
     const look = `relative -mx-1 inline-block rounded-theme-small px-1 py-0.5 align-bottom ${

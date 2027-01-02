@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FitColumn, fitColumns, inTwo, type Side } from "./fit";
+import { ARROW_BEFORE, type FitColumn, fitColumns, inTwo, type Side } from "./fit";
 
 /** Every letter is as wide as the next: what is tried is how the room is split. */
 const widthOf = (text: string) => text.length * 7;
@@ -60,6 +60,25 @@ describe("how the room of a table is split", () => {
         if (track.beside > 0) expect(track.beside - px(track.right)).toBeGreaterThanOrEqual(44);
       }
       expect(found.total).toBe(Math.max(width, taken(found)));
+    },
+  );
+
+  it.each([1400, 1000, 700, 560, 480, 390, 320, 240])(
+    "keeps room for the arrow of the order beside any name, with %i pixels",
+    (width) => {
+      // Names wider than their figures: the room of the column is that of its name.
+      const columns = SIX.map((id) => figure(id, { label: "Borrowed", widest: 30, beside: 30 }));
+      const { tracks } = fit(width, [name(), ...columns]);
+      for (const [at, track] of tracks.entries()) {
+        if (at === 0) continue;
+        const before = tracks[at - 1];
+        // The names of the rows stay over what goes under them, with their air.
+        const air = px(track.left) + (at > 1 && before ? px(before.right) : 0);
+        const own = track.width - px(track.left);
+        expect(own + air - widthOf("Borrowed"), `column ${at}`).toBeGreaterThanOrEqual(
+          ARROW_BEFORE,
+        );
+      }
     },
   );
 
