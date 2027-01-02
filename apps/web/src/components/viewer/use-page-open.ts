@@ -2,13 +2,18 @@
 
 import { useEffect, useRef } from "react";
 import type { PageDataState } from "@/lib/viewer/data-state";
+import { dataArrived } from "@/lib/viewer/in-sight";
 import type { ViewWidget } from "@/lib/viewer/model";
 import { type PageOpenNote, pageOpenNote } from "@/lib/viewer/page-open";
 
-/** Notes that the page was opened (ADR 0401). Without `url`, as in the editor, it notes nothing. */
+/**
+ * Notes that the page was opened (ADR 0401). Without `url`, as in the editor, it notes nothing. It waits
+ * for what is in sight, once all of it is `drawn` (ADR 0459).
+ */
 export function usePageOpen(
   url: string | undefined,
-  widgets: readonly ViewWidget[],
+  inSight: readonly ViewWidget[],
+  drawn: boolean,
   data: PageDataState,
 ): void {
   const note = useRef<PageOpenNote | null>(null);
@@ -37,10 +42,8 @@ export function usePageOpen(
     };
   }, [url]);
 
-  const waited = widgets.some((widget) => widget.hasData);
-  const arrived = widgets.every(
-    ({ id, hasData }) => !hasData || (data[id] !== undefined && data[id].kind !== "loading"),
-  );
+  const waited = inSight.some((widget) => widget.hasData);
+  const arrived = drawn && dataArrived(inSight, data);
   // After the effect that makes the note: React runs them in this order.
   useEffect(() => {
     if (arrived) note.current?.ready(waited);

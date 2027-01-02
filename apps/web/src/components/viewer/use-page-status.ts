@@ -8,7 +8,7 @@ import { writers } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import type { PageDataState } from "@/lib/viewer/data-state";
-import type { ViewPage } from "@/lib/viewer/model";
+import type { ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { pageDataAsOf, pagePeriod, updatedParts } from "@/lib/viewer/page-status";
 
 /** What holds the line while there is nothing to read in it yet. */
@@ -20,6 +20,8 @@ const BLANK = "\u00a0";
  */
 export function usePageStatus(
   page: ViewPage,
+  /** What is drawn, or `null` while it is not all there: its data are the ones the line speaks of. */
+  inSight: readonly ViewWidget[] | null,
   data: PageDataState,
   format: WidgetFormat,
 ): string | null {
@@ -45,7 +47,7 @@ export function usePageStatus(
     });
     parts.push([summary.title, summary.detail].filter(Boolean).join(", "));
   }
-  const asOf = pageDataAsOf(page.widgets, data);
+  const asOf = inSight === null ? null : pageDataAsOf(inSight, data);
   if (asOf !== null) {
     const read = updatedParts(asOf, now, tolerantFormatter(format.environment));
     if (read !== null) {

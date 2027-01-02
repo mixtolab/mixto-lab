@@ -68,32 +68,39 @@ type Loaded =
   | { readonly kind: "ready"; readonly component: ViewComponent }
   | { readonly kind: "failed" };
 
-/** The component of the type, from when the cell gets near. `retry` asks for it again. */
+const LOADING: Loaded = { kind: "loading" };
+
+/**
+ * The component of the type, from when the cell wants it. `retry` asks for it again. A widget that
+ * becomes of another type while it is edited starts over: what it has is of the previous one.
+ */
 function useWidgetComponent(
   loader: ComponentLoader<ViewComponent>,
   type: string,
   wanted: boolean,
 ): { loaded: Loaded; retry: () => void } {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
+  const [found, setFound] = useState<{ type: string; loaded: Loaded }>({ type, loaded: LOADING });
+  const loaded = found.type === type ? found.loaded : LOADING;
   // It is asked for while it is «cargando»: retrying is going back to that state.
   const pending = wanted && loaded.kind === "loading";
   useEffect(() => {
     if (!pending) return;
     let current = true;
+    const keep = (next: Loaded) => {
+      if (current) setFound({ type, loaded: next });
+    };
     loader.load(type).then(
-      (component) => {
-        if (current) setLoaded({ kind: "ready", component });
-      },
+      (component) => keep({ kind: "ready", component }),
       (error: unknown) => {
         console.error(error);
-        if (current) setLoaded({ kind: "failed" });
+        keep({ kind: "failed" });
       },
     );
     return () => {
       current = false;
     };
   }, [loader, type, pending]);
-  return { loaded, retry: () => setLoaded({ kind: "loading" }) };
+  return { loaded, retry: () => setFound({ type, loaded: LOADING }) };
 }
 
 /** What the page editor puts on a cell, drawn by the editor's own code (ADR 0329). */
@@ -130,6 +137,11 @@ export interface WidgetCellProps {
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
+  /**
+   * The cell is on the page, and whether what it holds is too, if it is a container; `null` when it goes
+   * away. Its data are asked for from then on (ADR 0459).
+   */
+  readonly onSight?: ((id: string, drawn: boolean | null) => void) | undefined;
   /** Only in the page editor. */
   readonly editing?: CellEditing | undefined;
   /** It goes inside a panel that already is its card (the home, ADR 0306). */
@@ -185,10 +197,20 @@ export const TITLE_CLASS =
   "min-w-0 text-body-large font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
 export function WidgetCell(props: WidgetCellProps) {
-  const { widget, editing } = props;
+  const { widget, editing, onSight, loader } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
+  const container = widget.areas !== null;
+  const draws = widget.status === "ready" && editing?.instead === undefined;
+  // A container does not wait to be near: it weighs little, and until it is drawn nobody knows what it
+  // holds is seen. Each one of those waits on its own.
+  const component = useWidgetComponent(loader, widget.type, draws && (near || container));
+  const drawn = !container || !draws || component.loaded.kind !== "loading";
+  useEffect(() => {
+    onSight?.(widget.id, drawn);
+    return () => onSight?.(widget.id, null);
+  }, [onSight, widget.id, drawn]);
   const behind = useContext(ChartSurfaceContext);
   // The places of the title line that the widget may fill (ADR 0311 and 0424).
   const [lead, setLead] = useState<HTMLElement | null>(null);
@@ -236,7 +258,7 @@ export function WidgetCell(props: WidgetCellProps) {
       )}
       <CellHeadProvider value={head}>
         <ChartSurfaceProvider surface={frame.surface ?? behind}>
-          {editing?.instead ?? <WidgetBody {...props} near={near} cell={ref} />}
+          {editing?.instead ?? <WidgetBody {...props} {...component} cell={ref} />}
         </ChartSurfaceProvider>
       </CellHeadProvider>
     </section>
@@ -246,7 +268,8 @@ export function WidgetCell(props: WidgetCellProps) {
 function WidgetBody({
   widget,
   data,
-  loader,
+  loaded,
+  retry,
   format,
   onRetryData,
   variables,
@@ -255,9 +278,9 @@ function WidgetBody({
   orphans,
   imageSource,
   period,
-  near,
   cell,
-}: WidgetCellProps & { near: boolean; cell: RefObject<HTMLElement | null> }) {
+}: WidgetCellProps &
+  ReturnType<typeof useWidgetComponent> & { cell: RefObject<HTMLElement | null> }) {
   const t = useTranslations("viewer");
   const states = useTranslations("dataStates");
   const locale = useLocale();
@@ -265,7 +288,6 @@ function WidgetBody({
   const available = widget.status === "ready";
   const view = widget.hasData ? dataView(data) : null;
   const drawable = available && (view === null || view.instead === null);
-  const { loaded, retry } = useWidgetComponent(loader, widget.type, available && near);
   const result = view?.data?.main ?? null;
   const interactions = useMemo<WidgetInteractions>(
     () => ({
