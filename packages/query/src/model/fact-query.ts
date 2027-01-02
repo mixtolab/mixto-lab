@@ -24,6 +24,7 @@ import {
   type SourceCondition,
   type SourceMeasure,
   type SourceValue,
+  withTruths,
 } from "../pushdown";
 import { addExact, type Exact, finite, formatExact, parseExact, valueKey } from "../shape-values";
 import { filterCondition, sourceMeasureValue } from "../source-shape";
@@ -473,7 +474,10 @@ async function group(
     engine.dialect,
     built.access,
   );
-  const rows = await engine.run(query, built.applied, built.tables, built.summary);
+  const rows = withTruths(
+    await engine.run(query, built.applied, built.tables, built.summary),
+    keys,
+  );
   const width = keys.length + measures.reduce((sum, one) => sum + (one.agg === "avg" ? 2 : 1), 0);
   built.flags.forEach((flag, i) => {
     const seen = rows.reduce((max, row) => Math.max(max, Number(row[width + i] ?? 0)), 0);

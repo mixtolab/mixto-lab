@@ -149,6 +149,32 @@ export interface PushdownQuery {
   readonly formulas?: PushdownFormulas | undefined;
 }
 
+/**
+ * The rows with each yes or no said as one. A source without that type works it out as 1 or 0, and what is
+ * calculated in it (ADR 0520) is of the type its formula gives, not of the one it travels with. `columns` are
+ * the first ones of each row.
+ */
+export function withTruths<Cell>(
+  rows: readonly (readonly Cell[])[],
+  columns: readonly { readonly type: CommonType }[],
+): readonly (readonly (Cell | boolean)[])[] {
+  const places = columns.flatMap(({ type }, at) => (type === "boolean" ? [at] : []));
+  // A column says it in the same way in every row: the first one with a value is enough to know.
+  const asNumber = places.some((at) => {
+    const found = rows.find((row) => row[at] !== null && row[at] !== undefined)?.[at];
+    return found !== undefined && typeof found !== "boolean";
+  });
+  if (!asNumber) return rows;
+  return rows.map((row) => {
+    const out: (Cell | boolean)[] = [...row];
+    for (const at of places) {
+      const value = row[at];
+      if (value !== null && value !== undefined) out[at] = Number(value) !== 0;
+    }
+    return out;
+  });
+}
+
 // ── The error ───────────────────────────────────────────────────────────────────────────
 
 /** The result came cut and could not be calculated at the source. */

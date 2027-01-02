@@ -5,7 +5,7 @@
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
 import { isAppError } from "@mixto/core";
-import { compilePushdown, type SourceColumnRef } from "../pushdown";
+import { compilePushdown, type SourceColumnRef, withTruths } from "../pushdown";
 import { valueKey } from "../shape-values";
 import type { Engine } from "./engine-context";
 
@@ -59,7 +59,7 @@ async function readOrder(
     null,
   );
   try {
-    const rows = await engine.run(query, null, [table]);
+    const rows = withTruths(await engine.run(query, null, [table]), [value, order]);
     const known = new Map(
       rows.map((row) => [
         valueKey(value.type, (row[0] ?? null) as CommonValue),

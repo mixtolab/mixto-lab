@@ -43,6 +43,7 @@ import {
   plainColumn,
 } from "@mixto/core";
 import {
+  type Calculation,
   calculatedType,
   calculateRows,
   checkColumnFormula,
@@ -67,6 +68,7 @@ import {
   shapeInSource,
   shapeResult,
   withCalculatedColumns,
+  withTruths,
 } from "@mixto/query";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -352,8 +354,24 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       }
     }
 
-    async function both(request: ShapeRequest, access: AccessDecision | null, maxRows: number) {
-      const { columns, rows } = seen(access);
+    /** `calculation`: what the table calculates besides what its query brings. */
+    async function both(
+      request: ShapeRequest,
+      access: AccessDecision | null,
+      maxRows: number,
+      calculation: Calculation | null = null,
+    ) {
+      const queried = seen(access);
+      const whole =
+        calculation === null
+          ? null
+          : calculateRows<(typeof queried.columns)[number], Row[number]>(
+              queried.columns,
+              calculation,
+            );
+      const columns = whole?.columns ?? queried.columns;
+      const rows = whole === null ? queried.rows : queried.rows.map((row) => whole.complete(row));
+      const names = new Set(columns.map(({ name }) => name));
       const context: ShapeContext = contextFor(columns);
       const engine = await attempt(() =>
         shapeResult({ columns, rows, truncated: false }, request, context),
@@ -367,7 +385,17 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
           context,
           run: async (query) => {
             queries.push(query);
-            const origin = { sql: source.sql, params: [] };
+            const plain = { sql: source.sql, params: [] };
+            const origin =
+              calculation === null
+                ? plain
+                : withCalculatedColumns(
+                    plain,
+                    { ...calculation, types: real, datetimes: datetimeKinds(columns, rows) },
+                    names,
+                    source.dialect,
+                    { keepOrder: query.keepOrder },
+                  );
             // The cache key comes from the written question: nothing in it is lost on writing it.
             const written = JSON.parse(JSON.stringify(query)) as PushdownQuery;
             const answer = await execute(
@@ -644,7 +672,12 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
           );
           const answer = await execute(query, ROWS * 2);
           expect(answer.columns.map(({ name }) => name)).toEqual([...names]);
-          found = [...answer.rows].sort((x, y) => Number(x[0]) - Number(y[0]));
+          const declared = [...names].map((name) => ({
+            type: columns.find((one) => one.name === name)?.type ?? "text",
+          }));
+          found = [...withTruths(answer.rows, declared)].sort(
+            (x, y) => Number(x[0]) - Number(y[0]),
+          );
         } catch (error) {
           // It says it cannot, and whoever asks works it out with the rows: it never gives another figure.
           if (isSourceError(error) || (isAppError(error) && error.status < 500)) continue;
@@ -669,6 +702,34 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       }
       expect(different.slice(0, 5)).toEqual([]);
       expect(worked).toBeGreaterThan(30);
+    });
+
+    it("a yes or no that the table calculates tells groups and rows apart as what it is", async () => {
+      const columns = [
+        ...real.map(({ name, type }) => plainColumn(name, type)),
+        { ...plainColumn("grande", "boolean"), formula: read("[unidades] > 5") },
+      ];
+      const settings = { timezone: "America/Santiago", weekStart: 3, today: "2031-06-15" };
+      const grouped: PageShape = {
+        groupBy: ["grande"],
+        measures: [{ name: "filas", agg: "count_rows" }],
+        sort: [{ field: "filas", direction: "desc" }],
+      };
+      for (const shape of [
+        grouped,
+        {
+          ...grouped,
+          filters: [{ field: "grande", op: "eq", value: { kind: "value", value: true } }],
+        },
+        { ...grouped, limit: { count: 1, rest: true } },
+      ] satisfies PageShape[]) {
+        const asked = { shape, slots: { campos: ["grande", "filas"] } };
+        const found = await both(asked, OPEN, 50, { columns, settings });
+        if (!("result" in found.engine)) throw new Error(JSON.stringify(found.engine));
+        if (!("result" in found.source)) throw new Error(JSON.stringify(found.source));
+        expect(difference(found.engine.result, found.source.result)).toBeNull();
+        expect(found.engine.result.rows.map(([value]) => value)).toContain(true);
+      }
     });
 
     it("con formas al azar", { timeout: 240_000 }, async () => {
