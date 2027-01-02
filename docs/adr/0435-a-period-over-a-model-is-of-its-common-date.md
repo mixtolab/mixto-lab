@@ -19,6 +19,8 @@ And a control of a period asked for a table and a column, when what is wanted ov
 - **The day a date is joined to is that date.** If the column of the control is the date of each table a chart measures, or
   what that date is joined to, the chart is filtered by the common date. The model already says it with its relations: no name
   is looked at.
+- **The day of a calendar is the common date of every table with a date**, also of one that nobody joined to the calendar: a
+  table of snapshots has its own, and a page with sales and stock left the stock with the figures of all of history.
 - **A period without a column filters each chart over a model by its common date**, like it already filled the
   parameters of a dataset.
 - **Another date of the calendar is still another date.** It filters by that column, and it can be changed for the common one in the

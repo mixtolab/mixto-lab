@@ -12,7 +12,6 @@ import {
   isDate,
   isDeclaredMeasure,
   isNumeric,
-  namesFirst,
   usualCalculation,
 } from "./column-use";
 import { isRecord, nameFrom } from "./document";
@@ -333,24 +332,31 @@ export const looseRole = (model: EditorModel, loose: Loose): "measure" | "dimens
   loose.column === null ? "measure" : isJoin(model, loose) ? "dimension" : columnRole(loose.column);
 
 /**
- * Which tables are looked at first to complete a chart: those of what it already shows (`near`). For
- * what is told apart by its name (`named`), before them those that describe their rows: a place, and
- * not the number of each ticket, which is as many as there are rows.
+ * In which turn what separates a chart is proposed, the lowest first. `near`: the tables of what it
+ * already shows. Its own date goes first, then the names of what describes its rows (a place), then its
+ * own names, which are often the number of each ticket, as many as there are rows, and then the rest.
+ * `named`: what is asked for is told apart by its name, so dates go last. Without anything shown yet,
+ * the order is that of the model.
  */
-export function tableTurns(
+export function proposalTurns(
   model: EditorModel,
   near: ReadonlySet<string>,
-  named = false,
-): (table: string | undefined) => number {
-  const described = named ? (model.tables ?? []).filter(({ name }) => near.has(name)) : [];
-  const reached = new Set(described.flatMap(({ reaches = [] }) => reaches));
-  return (table) => (table === undefined ? 2 : reached.has(table) ? 0 : near.has(table) ? 1 : 2);
+  named: boolean,
+): (one: { readonly tables: readonly string[]; readonly date: boolean }) => number {
+  if (near.size === 0) return ({ date }) => (named && date ? 1 : 0);
+  const shown = (model.tables ?? []).filter(({ name }) => near.has(name));
+  const described = new Set(shown.flatMap(({ reaches = [] }) => reaches));
+  return ({ tables, date }) => {
+    const ours = tables.some((table) => near.has(table));
+    if (date) return (named ? 4 : 0) + (ours ? 0 : 4);
+    return tables.some((table) => described.has(table)) ? 1 : ours ? 2 : 3;
+  };
 }
 
 /**
  * The columns that can complete a chart without asking, the preferred first: to separate by, what is
- * not a number; to measure, what its table says can be added up and, without any, how many rows there
- * are. The tables go in turns (`tableTurns`), and for what is told apart by its name dates go last.
+ * not a number, by its turn (`proposalTurns`); to measure, what its table says can be added up and,
+ * without any, how many rows there are, first of the tables of what the chart already shows (`near`).
  */
 export function proposals(
   model: EditorModel,
@@ -358,8 +364,11 @@ export function proposals(
   near: ReadonlySet<string>,
   named = false,
 ): readonly Loose[] {
-  const turn = tableTurns(model, near, named);
-  const ordered = [...(model.tables ?? [])].sort((a, b) => turn(a.name) - turn(b.name));
+  const tables = model.tables ?? [];
+  const ordered = [
+    ...tables.filter((one) => near.has(one.name)),
+    ...tables.filter((one) => !near.has(one.name)),
+  ];
   const all = ordered
     .flatMap((table) => (table.columns ?? []).map((column) => ({ table, column })))
     .filter((one) => one.column.hidden !== true && !isJoin(model, one));
@@ -369,9 +378,11 @@ export function proposals(
       .map((table) => ({ table, column: null }));
     return [...all.filter((one) => isDeclaredMeasure(one.column)), ...rows];
   }
-  const words = all.filter((one) => !isNumeric(one.column));
+  const turn = proposalTurns(model, near, named);
+  const turnOf = ({ table, column }: (typeof all)[number]) =>
+    turn({ tables: [table.name], date: isDate(column) });
   return [
-    ...namesFirst({ named }, words, (one) => isDate(one.column)),
+    ...all.filter((one) => !isNumeric(one.column)).toSorted((a, b) => turnOf(a) - turnOf(b)),
     ...all.filter((one) => isNumeric(one.column) && one.column.role === "dimension"),
   ];
 }
