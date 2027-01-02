@@ -84,6 +84,16 @@ describe("el nombre de un período en la ficha", () => {
       title: "range.thisMonth",
       detail: null,
     });
+    // One that ends today says so, and so does the one before it, which an address may bring.
+    for (const [preset, now, before] of [
+      ["week_to_date", "range.weekToDate", "range.lastWeekToDate"],
+      ["month_to_date", "range.monthToDate", "range.lastMonthToDate"],
+      ["year_to_date", "range.yearToDate", "range.lastYearToDate"],
+    ] as const) {
+      const said = (previous: boolean) =>
+        periodSummary({ ...relative, preset, previous }, t, write, monday).title;
+      expect([said(false), said(true)]).toEqual([now, before]);
+    }
     // A reversed range is not given a made-up name.
     expect(of("2026-12-20", "2026-12-14").title).toBe("range.fixed");
   });

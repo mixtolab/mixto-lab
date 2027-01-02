@@ -5,9 +5,9 @@
 import {
   DATE_PRESETS,
   GRANULARITIES,
+  PAGE_RANGE_PRESETS,
   type Page,
   type PageVariableValue,
-  RANGE_PRESETS,
   SHIFT_UNITS,
 } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -61,7 +61,7 @@ const relative = (preset: string, days: number | null, previous: boolean) =>
 const ROUND_TRIPS: readonly [string, PageVariableValue][] = [
   ["rango", null],
   ["rango", { kind: "fixed", from: "2026-01-01", to: "2026-03-31" }],
-  ...RANGE_PRESETS.flatMap((preset) =>
+  ...PAGE_RANGE_PRESETS.flatMap((preset) =>
     [false, true].map((previous): [string, PageVariableValue] => [
       "rango",
       relative(preset, preset === "last_days" ? 30 : null, previous),

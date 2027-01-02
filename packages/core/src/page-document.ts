@@ -26,6 +26,7 @@ import {
   DATASET_COLUMN_LABEL_MAX_LENGTH,
   DATASET_COLUMN_NAME_MAX_LENGTH,
   DATE_PRESETS,
+  PAGE_RANGE_PRESETS,
   RANGE_PRESETS,
 } from "./datasets";
 import { defineDocument } from "./documents";
@@ -147,15 +148,20 @@ export const dateDefaultSchema = z.discriminatedUnion("kind", [
 ]);
 
 /** The same as the default range of a dataset parameter: `days` only with `last_days`. */
-export const rangeDefaultSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("fixed"), from: dateText, to: dateText }),
-  z.strictObject({
-    kind: z.literal("relative"),
-    preset: z.enum(RANGE_PRESETS),
-    days: z.number().int().min(1).max(3660).nullable(),
-    previous: z.boolean(),
-  }),
-]);
+const rangeOf = <const Presets extends readonly string[]>(presets: Presets) =>
+  z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("fixed"), from: dateText, to: dateText }),
+    z.strictObject({
+      kind: z.literal("relative"),
+      preset: z.enum(presets),
+      days: z.number().int().min(1).max(3660).nullable(),
+      previous: z.boolean(),
+    }),
+  ]);
+/** Up to version 8 of a page, and up to 1 of what is remembered of it. */
+export const rangeDefaultV8Schema = rangeOf(RANGE_PRESETS);
+/** Today's: a range may also end today (ADR 0469). */
+export const rangeDefaultSchema = rangeOf(PAGE_RANGE_PRESETS);
 
 /** What a period is compared against. `rule` names a saved rule of the workspace. */
 const periodComparisons = [
@@ -212,12 +218,12 @@ const offeredChoiceSchema = z.strictObject({
   label: lineText(80).optional(),
 });
 
+const rangeVariableV8Schema = z.strictObject({
+  ...variableCommon,
+  type: z.literal("date_range"),
+  default: rangeDefaultV8Schema.nullable(),
+});
 const variablesBeforeChoice = [
-  z.strictObject({
-    ...variableCommon,
-    type: z.literal("date_range"),
-    default: rangeDefaultSchema.nullable(),
-  }),
   z.strictObject({
     ...variableCommon,
     type: z.literal("date"),
@@ -278,12 +284,14 @@ const variablesAfterChoice = [
   }),
 ] as const;
 const pageVariableV8Schema = z.discriminatedUnion("type", [
+  rangeVariableV8Schema,
   ...variablesBeforeChoice,
   choiceVariableSchema,
   ...variablesAfterChoice,
 ]);
-/** Today's shape. From 9 on, a `choice` variable can say what it offers. */
+/** Today's shape. From 9 on, a `choice` variable can say what it offers, and a range may end today. */
 export const pageVariableSchema = z.discriminatedUnion("type", [
+  rangeVariableV8Schema.extend({ default: rangeDefaultSchema.nullable() }),
   ...variablesBeforeChoice,
   choiceVariableSchema.extend({
     choices: z.array(offeredChoiceSchema).min(1).max(MAX_FIELD_CHOICES).optional(),

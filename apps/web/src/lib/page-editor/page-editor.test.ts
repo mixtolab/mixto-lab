@@ -592,10 +592,12 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
   it("con un solo período no lo nombra; con dos, dice cuál", () => {
     expect(added(true, dataset(range("periodo", true)), "periodo").data?.compare).toEqual({
       against: { kind: "previous_period" },
+      until: "same_point",
     });
     const two = dataset(range("periodo", true), range("alta", true));
     expect(added(true, two, "alta").data?.compare).toEqual({
       against: { kind: "previous_period" },
+      until: "same_point",
       rangeParam: "alta",
     });
   });

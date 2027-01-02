@@ -14,7 +14,7 @@
  *    and that it does not take areas from a container: its children would be left without a place.
  * 5. That the component loads, within `loadTimeoutMs`.
  */
-import { jsonPointer, PAGE_BREAKPOINTS } from "@mixto/core";
+import { jsonPointer, PAGE_BREAKPOINTS, pageDocument } from "@mixto/core";
 import {
   areasOf,
   checkWidgetDefinition,
@@ -114,9 +114,12 @@ function examplePage(definition: WidgetDefinition, version: number, example: Wid
   );
   const { parts } = example;
   return {
-    schemaVersion: 1,
+    // Today's: a type may use what pages take now. What was saved before is valid in it as it is.
+    schemaVersion: pageDocument.currentVersion,
     title: "Ejemplo",
     datasets: parts.data ? { [parts.data.dataset]: { id: EXAMPLE_DATASET_ID } } : {},
+    models: {},
+    measures: {},
     variables: example.variables ?? {},
     widgets: [
       {

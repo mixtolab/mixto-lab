@@ -188,7 +188,11 @@ describe("comparing a widget over a model (ADR 0431)", () => {
   it("a figure that looks at the other period brings one, and only goes where it is drawn", () => {
     const document = overModel("bar-chart", "hours_change");
     expectValid(document);
-    expect(asked(document).compare).toEqual({ against: { kind: "previous_period" } });
+    // Like any other that is compared: half a month is not looked at against a whole one.
+    expect(asked(document).compare).toEqual({
+      against: { kind: "previous_period" },
+      until: "same_point",
+    });
     const [plain] = TYPES.filter((one) => one.data?.model === true && one.data.compare === false);
     const slot = plain?.data?.slots.find((one) => one.roles.includes("measure"));
     if (!slot) throw new Error("no type without a comparison");

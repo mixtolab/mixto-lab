@@ -45,6 +45,7 @@ const GOOD: readonly [PageVariable["type"], unknown][] = [
   ["choice", "c".repeat(200)],
   ["list", []],
   ["list", Array.from({ length: 100 }, () => "x".repeat(200))],
+  ["date_range", { kind: "relative", preset: "month_to_date", days: null, previous: false }],
   ["comparison", { kind: "previous_year" }],
   ["comparison", { kind: "shift", amount: 1000, unit: "week" }],
   ["comparison", { kind: "rule", name: "semana_comparable" }],
