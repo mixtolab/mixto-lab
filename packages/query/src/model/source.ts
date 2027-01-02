@@ -276,7 +276,9 @@ export class SourceBuilder {
     if (this.bounded.has(column)) return quoted;
     const type = this.ownType(column);
     this.readsText ||= type === "text";
-    return this.read(type, quoted);
+    return this.summary === null
+      ? this.engine.tableColumn(this.root.table, column, quoted)
+      : this.read(type, quoted);
   }
 
   /**
@@ -653,7 +655,7 @@ export class SourceBuilder {
       const compiled = place.compile(params.length + 1, rates.table, read);
       const wrapped = compilePushdown(
         { filters: [], select: { kind: "rows", fields }, keepOrder: false },
-        { sql: compiled.sql, params: [...params, ...compiled.params] },
+        { ...compiled, params: [...params, ...compiled.params] },
         dialect,
         table.decision,
       );
@@ -842,7 +844,7 @@ export class SourceBuilder {
     const { reverse } = join.step;
     const parent = join.parent === "" ? [] : this.pathOf(join.parent);
     const read = (column: string) =>
-      this.read(engine.columnType(join.table, column), `x.${this.quoted(column)}`);
+      engine.tableColumn(join.table, column, `x.${this.quoted(column)}`);
     const keys = relation.on.map((pair) => (reverse ? pair.from : pair.to));
     // The key columns come out of the join even if no one else asks for them.
     for (const column of keys) {
@@ -996,7 +998,7 @@ export class SourceBuilder {
     } else day = await engine.dayOf(table, date.column, date.kind);
     const placed = (calendar.placed ?? day)(moment);
     const read = (column: string) =>
-      this.read(engine.columnType(spec.table, column), `x.${this.quoted(column)}`);
+      engine.tableColumn(spec.table, column, `x.${this.quoted(column)}`);
     const selected = [...calendar.columns].map(([column, name]) => `${read(column)} AS ${name}`);
     const source = this.embed(spec.table, params, [spec.dayColumn, ...calendar.columns.keys()]);
     const keyed = read(spec.dayColumn);

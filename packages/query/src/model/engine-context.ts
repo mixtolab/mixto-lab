@@ -60,6 +60,8 @@ const computes = ({ dialect: { grouping, parameters } }: ModelPlace): boolean =>
 
 export class Engine {
   private readonly ranges = new Map<string, Promise<readonly [string, string] | null>>();
+  /** Of each column a dataset calculates, whether the query of its table delivers it clean. */
+  private readonly clean = new Map<string, boolean>();
   /** The place where the question is read: the one the first table that goes in prefers. */
   private source: ModelPlace | null = null;
   /** The tables the question reads or is going to read. */
@@ -212,6 +214,25 @@ export class Engine {
   columnValue(type: CommonType, quoted: string): string {
     if (this.dialect.grouping === undefined) throw modelError("needs_saved_copy");
     return columnValueSql(this.dialect, type, quoted);
+  }
+
+  /** A column of a table, already quoted, as the connector would deliver it. */
+  tableColumn(table: string, column: string, quoted: string): string {
+    const type = this.columnType(table, column);
+    return this.isClean(table, column) ? quoted : this.columnValue(type, quoted);
+  }
+
+  /** Whether the query of the table already delivers it clean: only one that its dataset calculates can (ADR 0520). */
+  private isClean(table: string, column: string): boolean {
+    if (this.table(table).columns.get(column)?.formula === undefined) return false;
+    const key = JSON.stringify([table, column]);
+    let known = this.clean.get(key);
+    if (known === undefined) {
+      const { place } = this.use(table);
+      known = place.compile(1, table, new Set([column])).clean?.has(column) === true;
+      this.clean.set(key, known);
+    }
+    return known;
   }
 
   columnType(table: string, column: string): CommonType {

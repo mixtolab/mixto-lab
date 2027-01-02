@@ -153,7 +153,8 @@ export function sourceWithFormulas(
   const inside = new Map<string, string>();
   const read = (prefix: "c" | "p", column: SourceColumnRef): string => {
     const quoted = `d.${quoteIdentifier(dialect, column.name)}`;
-    const text = prefix === "p" ? quoted : columnValueSql(dialect, column.type, quoted);
+    const asItIs = prefix === "p" || source.clean?.has(column.name) === true;
+    const text = asItIs ? quoted : columnValueSql(dialect, column.type, quoted);
     const name = inside.get(text) ?? `${prefix}${inside.size}`;
     inside.set(text, name);
     return `f.${name}`;
@@ -171,10 +172,18 @@ export function sourceWithFormulas(
   };
 
   const outputs: { readonly name: string; readonly value: SqlFragment }[] = [];
+  const clean = new Set<string>();
+  /** What a formula gives over clean values is clean too. */
+  const made = (name: string, value: SqlFragment) => {
+    outputs.push({ name, value });
+    clean.add(name);
+  };
   const kept = new Set(request.keep);
   for (const name of kept) {
     const column = columnOf(name);
-    if (!masked.has(name)) outputs.push({ name, value: [read("p", column)] });
+    if (masked.has(name)) continue;
+    outputs.push({ name, value: [read("p", column)] });
+    if (source.clean?.has(name)) clean.add(name);
   }
 
   const nowMasked = new Set(masked);
@@ -190,7 +199,7 @@ export function sourceWithFormulas(
     const kind = request.kinds.get(formula);
     if (!kind) throw new AppError("internal", "The formula was not checked before writing it");
     if (touchesMasked(formula)) nowMasked.add(name);
-    else outputs.push({ name, value: formulaSql(formula, options) });
+    else made(name, formulaSql(formula, options));
     // A whole calculation is done in decimal: it may not fit in the source's integer.
     return { name, type: kind.type === "integer" ? "decimal" : kind.type };
   });
@@ -208,7 +217,7 @@ export function sourceWithFormulas(
     }
     const { aggregate, type, value } = formulaSummarySql(node, options);
     if (value === null || aggregate === "count_rows") return { agg: "count_rows", column: null };
-    outputs.push({ name, value });
+    made(name, value);
     return { agg: aggregate, column: { name, type } };
   });
 
@@ -233,6 +242,7 @@ export function sourceWithFormulas(
         `${head}SELECT ${selected.join(", ")}\nFROM (\nSELECT ${request.distinctInputs ? "DISTINCT " : ""}${columns.join(", ")}\n` +
         `FROM (\n${inner}\n) AS d\n) AS f${tail}`,
       params: params(),
+      clean,
     },
     access:
       access === null

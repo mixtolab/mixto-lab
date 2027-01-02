@@ -7,11 +7,22 @@ import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-pos
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
 import type { ConnectorSession, SqlDialect } from "@mixto/connectors";
 import { createTestContext } from "@mixto/connectors/testing";
-import type { AccessSubject, DataAccessPolicy, DatasetColumn } from "@mixto/core";
+import {
+  type AccessSubject,
+  type DataAccessPolicy,
+  type DatasetColumn,
+  plainColumn,
+} from "@mixto/core";
 import type { DataModel, DataModelAnswer } from "@mixto/core/data-model";
 import { parseFormula } from "@mixto/core/formula";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import { compileQuery, executeQuery, parseTemplate, resolveParameters } from "@mixto/query";
+import {
+  compileQuery,
+  executeQuery,
+  parseTemplate,
+  resolveParameters,
+  withCalculatedColumns,
+} from "@mixto/query";
 import {
   answerModelQuestion,
   type ModelDataset,
@@ -115,7 +126,7 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
           location,
           saved: location === "copias",
           dialect: setup.dialect ?? POSTGRES_MANIFEST.dialect,
-          compile: (firstParameter) => {
+          compile: (firstParameter, _table, names) => {
             const template = parseTemplate(text, POSTGRES_MANIFEST.dialect);
             const declarations = text.includes("{{")
               ? [
@@ -134,7 +145,7 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
               workspace: { timezone: "UTC", weekStart: 1 },
               now: new Date("2026-10-01T00:00:00Z"),
             };
-            return compileQuery({
+            const query = compileQuery({
               template,
               declarations,
               values: resolveParameters(
@@ -146,6 +157,17 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
               dialect: POSTGRES_MANIFEST.dialect,
               firstParameter,
             });
+            return withCalculatedColumns(
+              query,
+              {
+                columns: dataset.definition.columns,
+                settings: { timezone: "UTC", weekStart: 1, today: "2026-10-01" },
+                datetimes: {},
+              },
+              names,
+              POSTGRES_MANIFEST.dialect,
+              { keepOrder: false, firstParameter },
+            );
           },
         })),
       };
@@ -4321,6 +4343,48 @@ describe("comparar con otro período", () => {
     expect(await looks("SUM([lineas].[importe_neto])")).toBe(1);
     // A calculation can give what is not a number: that one is looked at.
     expect(await looks("SUM([lineas].[importe_neto] * 2)")).toBe(2);
+  });
+
+  it("what a calculated column gives is not looked at again (ADR 0520)", async () => {
+    // Only what its query brings has to be looked at. The source copies the formula in each place that names it.
+    const formulaOf = (text: string) => {
+      const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+      if (!parsed.ok) throw new Error(parsed.problem.reason);
+      return parsed.formula;
+    };
+    const the = model(A, (m) => {
+      m.dimensions.letra = { table: "tiendas", column: "letra" };
+      m.measures.doble = {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column: "doble" },
+      };
+    });
+    const doble: DatasetColumn = plainColumn("doble", "decimal");
+    const letra: DatasetColumn = plainColumn("letra", "text");
+    const question = { measures: ["doble"], by: [{ dimension: "letra" }] };
+    const looked = async (setup: Setup) => {
+      const { rows } = await ask(question, { model: the, setup });
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return { rows, scales: summed.query.sql.split("scale(").length - 1, sql: summed.query.sql };
+    };
+    const written = await looked({
+      extra: { venta_lineas: [doble], tiendas: [letra] },
+      queries: {
+        venta_lineas: "select *, importe_neto * 2 as doble from ref.venta_lineas",
+        tiendas: "select *, upper(left(nombre, 1)) as letra from ref.tiendas",
+      },
+    });
+    const made = await looked({
+      extra: {
+        venta_lineas: [{ ...doble, formula: formulaOf("[importe_neto] * 2") }],
+        tiendas: [{ ...letra, formula: formulaOf("UPPER(LEFT([nombre], 1))") }],
+      },
+    });
+    expect(made.rows).toEqual(written.rows);
+    expect(made.rows.length).toBeGreaterThan(1);
+    expect([written.scales, made.scales]).toEqual([1, 1]);
+    // And its text, where it is read: by its name.
+    expect(made.sql).toMatch(/x\."letra" AS /);
   });
 
   it("knowing which snapshots there are does not look for repeated keys in all of them (ADR 0479)", async () => {

@@ -5,7 +5,7 @@
  */
 import { POSTGRES_FORMULAS, type SqlDialect } from "@mixto/connectors";
 import type { FormulaDatetime } from "@mixto/connectors/formula";
-import { type AccessDecision, isAppError, zoneClock } from "@mixto/core";
+import { type AccessDecision, isAppError, plainColumn, zoneClock } from "@mixto/core";
 import {
   checkFormula,
   type FormulaCallNode,
@@ -14,8 +14,9 @@ import {
   parseFormula,
 } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
+import { withCalculatedColumns } from "./calculated-columns";
 import { type FormulaSourceRequest, sourceWithFormulas } from "./formula-source";
-import { compilePushdown } from "./pushdown";
+import { compilePushdown, type PushdownQuery, rowsThatMeet } from "./pushdown";
 import { NUMBERED, POSITIONAL } from "./testing/dialects";
 
 const COLUMNS = [
@@ -98,6 +99,11 @@ function build(
   };
   return sourceWithFormulas(source, { ...request, kinds: new Map(kinds) }, dialect, access);
 }
+const formulaOf = (text: string) => {
+  const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.problem));
+  return parsed.formula;
+};
 function reasonOf(run: () => unknown): unknown {
   try {
     run();
@@ -155,6 +161,83 @@ describe("la consulta", () => {
     // The policy is applied only once, inside.
     expect(sql.match(/IN \(\$/g)).toHaveLength(1);
     expect(sql).toContain("GROUP BY k0");
+  });
+});
+
+describe("lo que da una fórmula se lee tal cual (ADR 0520)", () => {
+  /** How many values are looked at before using them. */
+  const looks = (sql: string) =>
+    sql.split(" = 0 THEN ").length - 1 + sql.split("exact(").length - 1;
+  const written = (query: Omit<PushdownQuery, "keepOrder">, made: ReturnType<typeof build>) =>
+    compilePushdown({ ...query, keepOrder: false }, made.source, DIALECT, made.access).sql;
+
+  it("al sumarla, al agrupar por ella y al filtrar: solo se mira lo que trae la consulta", () => {
+    const made = build({ doble: "[monto] * 2", lugar: '[zona] & "!"' }, ["SUM([monto] * 3)"]);
+    expect(looks(made.source.sql)).toBe(2);
+    const [doble, lugar] = made.calculated;
+    if (doble === undefined || lugar === undefined) throw new Error("Faltan las calculadas");
+    const sql = written(
+      {
+        filters: [{ kind: "compare", column: doble, op: ">", to: { type: "decimal", value: "1" } }],
+        select: {
+          kind: "groups",
+          keys: [lugar],
+          measures: [...made.measures, { agg: "avg", column: doble }],
+        },
+      },
+      made,
+    );
+    expect(looks(sql)).toBe(2);
+  });
+
+  it("una columna que solo pasa se sigue mirando", () => {
+    const made = build({ doble: "[monto] * 2" }, [], { keep: ["zona"] });
+    const sql = written(
+      {
+        filters: [],
+        select: { kind: "groups", keys: [{ name: "zona", type: "text" }], measures: [] },
+      },
+      made,
+    );
+    expect(looks(sql)).toBe(2);
+  });
+
+  it("lo sigue siendo a través de un filtro y de otra fórmula encima", () => {
+    const columns = [
+      { ...plainColumn("monto", "decimal") },
+      { ...plainColumn("doble", "decimal"), formula: formulaOf("[monto] * 2") },
+    ];
+    const settings = { timezone: "UTC", weekStart: 1, today: "2031-05-06" };
+    const own = withCalculatedColumns(
+      SOURCE,
+      { columns, settings, datetimes: {} },
+      new Set(["monto", "doble"]),
+      DIALECT,
+      { keepOrder: false },
+    );
+    // The one that only passes is still of the source.
+    expect([...(own.clean ?? [])]).toEqual(["doble"]);
+    const few = rowsThatMeet(own, DIALECT, null, [
+      { kind: "null", column: { name: "doble", type: "decimal" }, negated: true },
+    ]);
+    const over = withCalculatedColumns(
+      few,
+      {
+        columns: [
+          ...columns,
+          { ...plainColumn("cuatro", "decimal"), formula: formulaOf("[doble] * 2") },
+        ],
+        settings,
+        datetimes: {},
+        ready: new Set(["doble"]),
+      },
+      new Set(["doble", "cuatro"]),
+      DIALECT,
+      { keepOrder: false },
+    );
+    // The source one, in each formula that reads it; the calculated one, never.
+    expect(looks(over.sql)).toBe(2);
+    expect([...(over.clean ?? [])].sort()).toEqual(["cuatro", "doble"]);
   });
 });
 

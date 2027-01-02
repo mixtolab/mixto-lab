@@ -24,6 +24,10 @@ filters, the other tables and the agents have to find it as one more.
   access gate looks at them. What is grouped, filtered in the source or joined by a model is calculated by the source, with
   `sourceWithFormulas` around the query of the table. Conformance already demands that both agree in each source. A source
   that cannot calculate (today, the warehouse) is read by rows, as before.
+- **What a formula gives is not looked at again.** Its inputs were already looked at ([ADR 0479](0479-each-value-is-looked-at-once.md)),
+  and from finite numbers and exact texts a formula gives the same or nothing. The query says which columns it delivers clean, and
+  whoever groups, filters or joins them names them as they are. Measured over 1.2 million rows, the second look was half of
+  the time.
 - **The source receives only the columns that the question uses.** One whose inputs the source no longer brings does not take
   down the others: it is missing, as the column it came from is, and the notice of the schema says it.
 - **Its access is the strictest of what it uses.** With a hidden column inside, it is hidden; with a sensitive one, it arrives
