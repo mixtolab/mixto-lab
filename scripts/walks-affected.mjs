@@ -10,14 +10,15 @@
 // its walks read:
 //   - `docs/` and the `*.md` at the root of the repo;
 //   - `apps/desktop/`, the desktop app;
-//   - `apps/chart-gallery/`, the gallery of the charting layer.
+//   - `apps/chart-gallery/`, the gallery of the charting layer;
+//   - `apps/site/`, the website.
 // Their own tests are not skipped, the gate runs them, and `Build` builds whatever of them has a build.
 // A new place falls on the `yes` side: adding to this list is a decision written here, with its test.
 import { calledDirectly } from "../deploy/direct-call.mjs";
 import { affectedBetween } from "./image-affected.mjs";
 
 /** The apps that are not part of the web app. Nothing it is built from may use them (a test says so). */
-export const APART = ["apps/desktop/", "apps/chart-gallery/"];
+export const APART = ["apps/desktop/", "apps/chart-gallery/", "apps/site/"];
 
 const exempt = (file) =>
   file.startsWith("docs/") ||

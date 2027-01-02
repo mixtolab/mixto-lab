@@ -1,5 +1,5 @@
-import { ARCHES, glassOf, type Rgb, sunAt, toLight } from "../src/components/arch-light/scene";
-import { FRAGMENT, VERTEX } from "../src/components/arch-light/shader";
+import { ARCHES, glassOf, type Rgb, sunAt, toLight } from "@mixto/arch-light/scene";
+import { FRAGMENT, VERTEX } from "@mixto/arch-light/shader";
 import { expect, type Page, test } from "./fixtures";
 
 /**

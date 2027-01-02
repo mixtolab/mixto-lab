@@ -1,5 +1,5 @@
 {
-  "$comment": "Agnosticism rule. 'blockedHashes' are SHA-256 of words forbidden in the whole repo that may be public. Names of other people's clients or products do not go here, because a hash of a short word can be guessed: they go in MIXTO_BLOCKED_HASHES or in scripts/agnostic.local.json, outside git (ADR 0216). Hash of a word: node scripts/check-agnostic.mjs --hash word. 'platforms' are names of platforms the product ('productDirs') cannot name, neither in its text nor in its paths; a name with symbols, like 'fly.io', is searched as is. 'platformAllowedDirs' are the folders where they can be named: deployment examples per platform, documentation and the folder of a typeface whose license names one as the copyright holder, which has to travel as is (ADR 0222). A connector (packages/connector-*) names the public addresses of its own source by declaring its platforms in its package.json (\"mixto\": { \"platforms\": [...] }), not in this list (ADR 0044).",
+  "$comment": "Agnosticism rule. 'blockedHashes' are SHA-256 of words forbidden in the whole repo that may be public. Names of other people's clients or products do not go here, because a hash of a short word can be guessed: they go in MIXTO_BLOCKED_HASHES or in scripts/agnostic.local.json, outside git (ADR 0216). Hash of a word: node scripts/check-agnostic.mjs --hash word. 'platforms' are names of platforms the product ('productDirs') cannot name, neither in its text nor in its paths; a name with symbols, like 'fly.io', is searched as is. 'platformAllowedDirs' are the folders where they can be named: deployment examples per platform, documentation, the website, whose privacy policy says who serves it (ADR 0402), and the folder of a typeface whose license names one as the copyright holder, which has to travel as is (ADR 0222). A connector (packages/connector-*) names the public addresses of its own source by declaring its platforms in its package.json (\"mixto\": { \"platforms\": [...] }), not in this list (ADR 0044).",
   "blockedHashes": [],
   "productName": {
     "short": "Mixto",
@@ -32,5 +32,5 @@
     "digitalocean"
   ],
   "productDirs": ["apps", "packages", "deploy"],
-  "platformAllowedDirs": ["deploy/examples", "apps/web/src/fonts/geist", "docs"]
+  "platformAllowedDirs": ["deploy/examples", "apps/site", "apps/web/src/fonts/geist", "docs"]
 }

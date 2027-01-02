@@ -1,0 +1,20 @@
+{
+  "name": "@mixto/site",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "mixtolab.com: what Mixto Lab is, its download and its privacy policy. Plain files, without a server. It is not part of the product: nobody imports it and the app does not serve it (ADR 0402)",
+  "type": "module",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "check:published": "tsx scripts/check-published.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/arch-light": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

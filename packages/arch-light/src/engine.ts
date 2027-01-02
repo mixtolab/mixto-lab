@@ -51,7 +51,6 @@ function compile(gl: WebGL2RenderingContext): Uniforms | null {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  // biome-ignore lint/correctness/useHookAtTopLevel: it is of WebGL, not of React.
   gl.useProgram(program);
   return Object.fromEntries(
     UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]),

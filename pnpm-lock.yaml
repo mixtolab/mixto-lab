@@ -83,6 +83,16 @@ importers:
         specifier: 2.13.1
         version: 2.13.1
 
+  apps/site:
+    dependencies:
+      '@mixto/arch-light':
+        specifier: workspace:*
+        version: link:../../packages/arch-light
+    devDependencies:
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+
   apps/web:
     dependencies:
       '@codemirror/autocomplete':
@@ -109,6 +119,9 @@ importers:
       '@mixto/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@mixto/arch-light':
+        specifier: workspace:*
+        version: link:../../packages/arch-light
       '@mixto/charts':
         specifier: workspace:*
         version: link:../../packages/charts
@@ -326,6 +339,8 @@ importers:
       '@mixto/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/arch-light: {}
 
   packages/charts:
     dependencies:
