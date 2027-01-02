@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./calendar": "./src/calendar.ts",
+    "./close-names": "./src/close-names.ts",
     "./data-model": "./src/data-model-entry.ts",
     "./exact": "./src/exact.ts",
     "./format": "./src/format.ts",

@@ -1,6 +1,6 @@
 /**
- * The names most similar to one that does not exist: the hint that lets an agent correct itself. It
- * compares without case, accents or separators. The list passed to it is that of what the person
+ * The names most similar to one that does not exist: the hint that lets an agent, or whoever writes a formula,
+ * correct themselves. It compares without case, accents or separators. The list passed to it is that of what the person
  * can see: a suggestion does not reveal that something exists.
  */
 const MAX_NAME = 100;
@@ -26,13 +26,14 @@ export interface NameWork {
 }
 
 /**
- * How many one-letter changes (remove, put, change) there are from one text to the other, or null
- * if they are more than `most`. It only fills the band where there can be an answer and stops on
+ * How many one-letter changes (remove, put, change, or two that were typed in the other order) there are
+ * from one text to the other, or null if they are more than `most`. It only fills the band where there can be an answer and stops on
  * going past.
  */
 function distance(a: string, b: string, most: number, work: NameWork): number | null {
   if (Math.abs(a.length - b.length) > most) return null;
   const beyond = most + 1;
+  let earlier: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, j) => Math.min(j, beyond));
   for (let i = 1; i <= a.length; i += 1) {
     const row = new Array<number>(b.length + 1).fill(beyond);
@@ -41,11 +42,19 @@ function distance(a: string, b: string, most: number, work: NameWork): number | 
     for (let j = Math.max(1, i - most); j <= Math.min(b.length, i + most); j += 1) {
       work.steps += 1;
       const change = (previous[j - 1] ?? beyond) + (a[i - 1] === b[j - 1] ? 0 : 1);
-      const cell = Math.min(change, (previous[j] ?? beyond) + 1, (row[j - 1] ?? beyond) + 1);
+      const crossed = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
+      const cell = Math.min(
+        change,
+        (previous[j] ?? beyond) + 1,
+        (row[j - 1] ?? beyond) + 1,
+        crossed ? (earlier[j - 2] ?? beyond) + 1 : beyond,
+      );
       row[j] = cell;
       best = Math.min(best, cell);
     }
-    if (best > most) return null;
+    // Two crossed letters skip a row: both have to be too far.
+    if (best > most && Math.min(...previous) >= most) return null;
+    earlier = previous;
     previous = row;
   }
   const total = previous[b.length] ?? beyond;
