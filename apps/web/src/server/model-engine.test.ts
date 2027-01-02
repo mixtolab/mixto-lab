@@ -4981,6 +4981,64 @@ describe("how far the other period goes, and the order by what changed (ADR 0431
     expect(whole.comparison).not.toHaveProperty("samePoint");
   });
 
+  it.each([
+    ["a whole month", september],
+    ["the month up to today", during("2026-09-01", "2026-09-15")],
+  ])("the same point is the last day with data, in %s (ADR 0470)", async (_, chosen) => {
+    // It is the 15th, and what was sold that day has not been loaded: 14 days against 14.
+    const question = {
+      measures: ["venta", "boletas"],
+      compare: oneMonth,
+      filters: [chosen],
+      until: "same_point",
+    };
+    const answer = await ask(question, { ...middle, setup: loadedUntil("2026-09-14") });
+    expect([cents(answer.rows[0]?.[0]), cents(answer.rows[0]?.[1])]).toEqual([
+      net("2026-09-01", "2026-09-14"),
+      net("2026-08-01", "2026-08-14"),
+    ]);
+    expect(answer.comparison).toMatchObject({
+      compared: { from: "2026-08-01", to: "2026-08-14" },
+      inProgress: true,
+      samePoint: true,
+    });
+    // By day, the one before does not go on past them either.
+    const daily = { ...question, measures: ["venta"], by: [{ dimension: "fecha", level: "day" }] };
+    const days = await ask(daily, { ...middle, setup: loadedUntil("2026-09-14") });
+    const before = days.rows.flatMap((row) => (row[2] === null ? [] : [cents(row[2])]));
+    expect(before.reduce((sum, one) => sum + one, 0)).toBe(net("2026-08-01", "2026-08-14"));
+  });
+
+  it("with nothing loaded in the period, it stops at today", async () => {
+    const answer = await ask(
+      { measures: ["venta"], compare: oneMonth, filters: [september], until: "same_point" },
+      { ...middle, setup: loadedUntil("2026-08-31") },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(cents(answer.rows[0]?.[1])).toBe(net("2026-08-01", "2026-08-15"));
+  });
+
+  it("each table stops at its own last day, and the period that is told is the longest", async () => {
+    const photos = data.records("inventario").map((row) => row.fecha as string);
+    const [first, last] = [must(photos.sort()[0]), must(photos.sort().at(-1))];
+    const to = plus(last, 1);
+    const days = Math.round((utc(to).getTime() - utc(first).getTime()) / 86_400_000);
+    const answer = await ask(
+      {
+        measures: ["venta", "existencias"],
+        compare: { kind: "shift", amount: 7, unit: "day" },
+        filters: [during(plus(to, -3), to)],
+        until: "same_point",
+      },
+      { now: `${to}T18:00:00Z`, setup: loadedUntil(plus(last, -1)) },
+    );
+    expect(days).toBeGreaterThan(10);
+    expect(cents(answer.rows[0]?.[1])).toBe(net(plus(to, -10), plus(last, -8)));
+    expect(answer.comparison).toMatchObject({
+      compared: { from: plus(to, -10), to: plus(last, -7) },
+    });
+  });
+
   it("of a period that has already ended, it changes nothing", async () => {
     const question = {
       measures: ["venta"],
