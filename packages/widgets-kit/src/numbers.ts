@@ -57,6 +57,26 @@ export function comparedValue(result: WidgetResult, row: number, name: string): 
   return at < 0 ? undefined : (comparison.values[row]?.[at] ?? null);
 }
 
+/**
+ * Whether each side of the comparison is all there is to look at, and so is in the rows (ADR 0471):
+ * then a row with no figure on one side had nothing, and is not a datum still to come. Not so while
+ * the period goes on and is compared with a whole one, nor if a part of the other is in no row.
+ */
+export function isSettled(result: WidgetResult): boolean {
+  const comparison = result.comparison;
+  if (comparison === undefined || "failed" in comparison) return false;
+  const { periods, complete } = comparison;
+  return (
+    complete === true && periods !== null && (!periods.inProgress || periods.samePoint === true)
+  );
+}
+
+/** Whether a part of the other period is in no row: what the rows add up to is not its total. */
+export function isShortOfThen(result: WidgetResult): boolean {
+  const comparison = result.comparison;
+  return comparison !== undefined && !("failed" in comparison) && comparison.complete === false;
+}
+
 /** The shape asked to be compared and it could not be: the widget says so. */
 export const comparisonFailed = (result: WidgetResult): boolean =>
   result.comparison !== undefined && "failed" in result.comparison;

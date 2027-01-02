@@ -311,9 +311,9 @@ export function Lines({
 
   /** The figures of several lines as one: those that are not seen, or all of them. */
   const together = (rows: readonly number[]) => {
-    const only = ({ column, values }: Measure): Measure => ({
-      column,
-      values: values.map((value, row) => (rows.includes(row) ? value : null)),
+    const only = <T extends Measure>(one: T): T => ({
+      ...one,
+      values: one.values.map((value, row) => (rows.includes(row) ? value : null)),
     });
     return canTotal(own.column) ? summaryOf(only(own), contrast && only(contrast), "total") : null;
   };

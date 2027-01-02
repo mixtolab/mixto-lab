@@ -3,7 +3,7 @@ import { Bar, barShare, maxAbsOf } from "@mixto/widgets-kit/bar";
 import { periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote, type ComparisonNoteProps } from "@mixto/widgets-kit/comparison-note";
 import { Delta } from "@mixto/widgets-kit/delta";
-import { type Contrast, measureOf } from "@mixto/widgets-kit/figures";
+import { type Contrast, measureOf, sidesOf } from "@mixto/widgets-kit/figures";
 import { pickRows, sortedBy } from "@mixto/widgets-kit/gathered";
 import { columnLabel } from "@mixto/widgets-kit/name";
 import {
@@ -46,7 +46,14 @@ function contrastIn(
   const period = periodName(main, chosen.showPeriods, write, t, chosen.comparedName);
   const values = main.rows.map((_, row) => comparedValue(main, row, main.slots.value?.[0] ?? ""));
   if (period && values.some((value) => toNumber(value) !== null)) {
-    return { key: "comparison", ...period, position: null, column: own.column, values };
+    return {
+      key: "comparison",
+      ...period,
+      ...sidesOf(main),
+      position: null,
+      column: own.column,
+      values,
+    };
   }
   const other = measureOf(main, "against", 0);
   // In another currency or unit there is no difference to say.

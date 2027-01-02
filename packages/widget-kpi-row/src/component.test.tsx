@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { type CellHead, CellHeadProvider } from "@mixto/widgets-kit/cell-head";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,6 +58,7 @@ function render(
   problems: string[] = [],
   interactions?: WidgetInteractions,
   extra: Record<string, WidgetResult> = {},
+  head: CellHead | null = null,
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
@@ -79,7 +81,9 @@ function render(
       timeZone="UTC"
       onError={(error) => problems.push(error.message)}
     >
-      <KpiRow {...props} />
+      <CellHeadProvider value={head}>
+        <KpiRow {...props} />
+      </CellHeadProvider>
     </NextIntlClientProvider>,
   ).replace(/\s/g, " ");
 }
@@ -497,6 +501,33 @@ describe("the strip (version 5, ADR 0311)", () => {
     const html = compared({ ...YEARS, inProgress: true });
     expect(html).toMatch(/data-tone="plain"[^>]*>\+7,0/);
     expect(plain(html)).toContain("in 2025, whole");
+  });
+
+  it("under a title, leaves the period to be said once beside it (ADR 0472)", () => {
+    const two = (given: Partial<WidgetResult> = {}): WidgetResult => ({
+      ...main,
+      slots: { values: ["sales", "share"] },
+      comparison: {
+        periods: YEARS,
+        against: { kind: "previous_year" },
+        measures: ["sales", "share"],
+        values: [["500000", "0.5"]],
+      } as unknown as NonNullable<WidgetResult["comparison"]>,
+      ...given,
+    });
+    const under = (given: WidgetResult, title: string | null, options: object = {}) => {
+      const head = title === null ? null : { title, lead: null, beside: null, aside: null };
+      const html = render("en", given, { look: "strip", ...options }, [], undefined, {}, head);
+      return [...html.matchAll(/data-tone="plain"[^>]*>([^<]*)</g)].map(([, text]) => text);
+    };
+    const [sales] = under(two(), "Sales so far");
+    expect(sales).toMatch(/^500\D?000$/);
+    expect(under(two(), null)[0]).toMatch(/^500\D?000 in 2025$/);
+    // Without the value there is no second line left.
+    expect(under(two(), "Sales so far", { showComparedValue: false })).toEqual([]);
+    // With only one figure, what it was goes with when.
+    const one = two({ slots: { values: ["sales"] } });
+    expect(under(one, "Sales so far")[0]).toMatch(/in 2025$/);
   });
 
   it("draws how each one is coming along, if the page brings it and it is not turned off", () => {

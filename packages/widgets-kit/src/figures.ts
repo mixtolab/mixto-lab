@@ -28,7 +28,15 @@ import {
 } from "./columns";
 import type { PeriodName } from "./compared-name";
 import { startsOf } from "./gathered";
-import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
+import {
+  comparedValue,
+  isSettled,
+  isShortOfThen,
+  oneForm,
+  slotIndex,
+  toNumber,
+  type Writers,
+} from "./numbers";
 import { monthsText } from "./period";
 import {
   type FigureTone,
@@ -73,6 +81,10 @@ export interface Contrast extends Measure {
   readonly dated?: boolean | undefined;
   /** How it is called where its dates do not fit. */
   readonly brief?: string | undefined;
+  /** A row without a figure had nothing (`isSettled`), and the rows add up to the whole of each. */
+  readonly settled?: boolean | undefined;
+  /** A part of it is in no row (`isShortOfThen`). */
+  readonly short?: boolean | undefined;
   /** The place of its measure in `values`; `null`, the comparison of the query. */
   readonly position: number | null;
 }
@@ -117,6 +129,12 @@ export function companionsOf(
   });
 }
 
+/** What is known of the two sides of the comparison of the query, for its contrast. */
+export const sidesOf = (main: WidgetResult): Pick<Contrast, "settled" | "short"> => ({
+  settled: isSettled(main),
+  short: isShortOfThen(main),
+});
+
 /** What `part` is compared with: the period of the query first, and then the quiet lines. */
 export function contrastsOf(
   main: WidgetResult,
@@ -130,7 +148,14 @@ export function contrastsOf(
   const found: Contrast[] = [];
   const values = main.rows.map((_, row) => comparedValue(main, row, field));
   if (period && values.some((value) => toNumber(value) !== null)) {
-    found.push({ key: "comparison", ...period, position: null, column: own.column, values });
+    found.push({
+      key: "comparison",
+      ...period,
+      ...sidesOf(main),
+      position: null,
+      column: own.column,
+      values,
+    });
   }
   for (const other of quiet) {
     const measure = measureOf(main, other.slot, other.position);
@@ -152,9 +177,9 @@ export interface Summary {
   readonly value: unknown;
   /** The row it is of; `null`, all of them. */
   readonly row: number | null;
-  /** Of the rows that have both: with some missing on either side, the rest is not compared. */
+  /** Of all the rows, or of those that have both while it is not known what the others had. */
   readonly pair: { readonly value: unknown; readonly base: unknown } | null;
-  /** Whether some row of the figure has nothing to be compared with. */
+  /** Whether the change is only of some: of a row nobody knows what there was, or it is in none. */
   readonly partial: boolean;
 }
 
@@ -171,7 +196,7 @@ export interface WholeFigure {
  */
 export function summaryOf(
   { column, values }: Measure,
-  contrast: Measure | null,
+  contrast: (Measure & Pick<Contrast, "settled" | "short">) | null,
   how: "total" | "last",
   whole?: WholeFigure | null,
 ): Summary | null {
@@ -195,7 +220,8 @@ export function summaryOf(
     };
   }
   const all = { from: 0, to: values.length - 1 };
-  const pair = contrast ? gatherPair(column, values, contrast.values, all) : null;
+  const settled = contrast?.settled === true;
+  const pair = contrast ? gatherPair(column, values, contrast.values, all, settled) : null;
   const both = pair !== null && toNumber(pair.value) !== null ? pair : null;
   return {
     value: gather(column, values, all),
@@ -203,9 +229,11 @@ export function summaryOf(
     pair: both,
     partial:
       both !== null &&
-      values.some(
-        (value, row) => toNumber(value) !== null && toNumber(contrast?.values[row]) === null,
-      ),
+      !settled &&
+      (contrast?.short === true ||
+        values.some(
+          (value, row) => toNumber(value) !== null && toNumber(contrast?.values[row]) === null,
+        )),
   };
 }
 
@@ -572,7 +600,9 @@ function rowsOf(
     return { above, below };
   }
   const pairsOf = (contrast: Contrast) =>
-    groups.map((group) => gatherPair(line.column, line.values, contrast.values, group));
+    groups.map((group) =>
+      gatherPair(line.column, line.values, contrast.values, group, contrast.settled),
+    );
   const amounts = (contrast: Contrast) =>
     row(
       line.column,

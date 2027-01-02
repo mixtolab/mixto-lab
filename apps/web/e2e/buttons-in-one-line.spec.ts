@@ -90,6 +90,7 @@ test("no button draws its text outside itself", async ({ page }) => {
   await invitar(page, "beto@ejemplo.test", "Editor");
   const copy = page.getByRole("button", { name: es.settings.invitations.copy, exact: true });
   await expect(copy).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("invitation.png"), scale: "css" });
   await look("an invitation");
   await page.setViewportSize({ width: 1280, height: 900 });
   // The field gives way, and the button keeps the room its text needs.

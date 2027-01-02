@@ -885,9 +885,10 @@ const failed = (error: AppError): NonNullable<WidgetResult["comparison"]> => {
  */
 function modelComparison(
   model: DataModel,
-  { columns, rows, comparison, notices }: DataModelAnswer,
+  answer: DataModelAnswer,
   apart: ComparedApart | undefined,
 ): WidgetResult["comparison"] {
+  const { columns, rows, comparison, notices } = answer;
   if (apart?.kind === "failed") return failed(apart.error);
   if (apart?.kind === "measure") {
     const base = columns.findIndex((one) => one.name === apart.field && one.role === "measure");
@@ -935,7 +936,28 @@ function modelComparison(
     },
     measures: sides.map(({ name }) => name),
     values: rows.map((row) => sides.map(({ at }) => row[at] ?? null)),
+    ...allOfThen(answer),
   };
+}
+
+/** The levels a date without its pair falls in all the same: it counts in their rows (ADR 0255). */
+const WITH_ALL_DATES: ReadonlySet<string> = new Set(["month", "quarter", "year"]);
+
+/** Whether all that the other period had is in some row; nothing if rows were left out. */
+function allOfThen({
+  columns,
+  rows,
+  restRow,
+  rowsBeforeLimit,
+  comparison,
+  notices,
+}: DataModelAnswer): { readonly complete?: boolean } {
+  const cut =
+    (restRow === null && rows.length < rowsBeforeLimit) ||
+    notices.some(({ code }) => code === "truncated");
+  if (cut || comparison === null) return {};
+  const byDay = columns.some(({ level }) => level !== undefined && !WITH_ALL_DATES.has(level));
+  return { complete: !byDay || comparison.unpaired.compared.length === 0 };
 }
 
 /** The answer of the engine as the result a widget draws. */
@@ -1059,7 +1081,7 @@ export function errorPart(widget: string, error: AppError, naming = false): Widg
 /** The comparison as a widget receives it: without what only serves the engine. */
 function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult["comparison"]> {
   if (!outcome.ok) return failed(outcome.error);
-  const { against, measures, values, periods } = outcome.comparison;
+  const { against, measures, values, periods, complete } = outcome.comparison;
   // The engine delivers the previous year as a one-year shift: it is named for what it is, whether
   // the page or a saved rule asked for it that way.
   const aYear = against.kind === "shift" && against.unit === "year" && against.amount === 1;
@@ -1074,6 +1096,7 @@ function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult[
     measures,
     values,
     periods,
+    ...(complete === undefined ? {} : { complete }),
   };
 }
 
