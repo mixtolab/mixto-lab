@@ -1,4 +1,4 @@
-import type { WidgetResult } from "@mixto/widgets";
+import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { readPercentBars } from "./model";
 
@@ -42,15 +42,19 @@ const sharesOf = (model: Model, values: readonly number[]) =>
 const shape = (model: Model) =>
   model.series.map((s) => [s.name, s.values, sharesOf(model, s.values)]);
 
+const alone = (main: WidgetResult): WidgetData => ({ main, extra: {} });
+
 describe("lo que dibujan las barras al 100 %", () => {
   it("con una dimensión de series, cada valor suyo es un tramo y cada barra suma 1", () => {
     const model = readPercentBars(
-      long([
-        ["Norte", "Web", "30"],
-        ["Norte", "Local", 70],
-        ["Sur", "Local", 20],
-        ["Sur", "Web", 60],
-      ]),
+      alone(
+        long([
+          ["Norte", "Web", "30"],
+          ["Norte", "Local", 70],
+          ["Sur", "Local", 20],
+          ["Sur", "Web", 60],
+        ]),
+      ),
       12,
       6,
     );
@@ -69,10 +73,12 @@ describe("lo que dibujan las barras al 100 %", () => {
 
   it("sin dimensión de series, cada medida es un tramo con el nombre de su columna", () => {
     const model = readPercentBars(
-      wide([
-        ["Norte", 25, 75],
-        ["Sur", "10", "30"],
-      ]),
+      alone(
+        wide([
+          ["Norte", 25, 75],
+          ["Sur", "10", "30"],
+        ]),
+      ),
       12,
       6,
     );
@@ -86,12 +92,14 @@ describe("lo que dibujan las barras al 100 %", () => {
 
   it("las filas que repiten categoría y serie se suman, y la combinación que falta vale cero", () => {
     const model = readPercentBars(
-      long([
-        ["Norte", "Web", 10],
-        ["Norte", "Web", 30],
-        ["Norte", "Local", 60],
-        ["Sur", "Web", 5],
-      ]),
+      alone(
+        long([
+          ["Norte", "Web", 10],
+          ["Norte", "Web", 30],
+          ["Norte", "Local", 60],
+          ["Sur", "Web", 5],
+        ]),
+      ),
       12,
       6,
     );
@@ -103,10 +111,12 @@ describe("lo que dibujan las barras al 100 %", () => {
 
   it("un negativo no compone y se cuenta; una barra sin total queda vacía, no rota", () => {
     const model = readPercentBars(
-      wide([
-        ["Norte", -20, 50],
-        ["Sur", 0, null],
-      ]),
+      alone(
+        wide([
+          ["Norte", -20, 50],
+          ["Sur", 0, null],
+        ]),
+      ),
       12,
       6,
     );
@@ -122,7 +132,7 @@ describe("lo que dibujan las barras al 100 %", () => {
     const rows = ["A", "B", "C", "D"].flatMap((tienda) =>
       ["Web", "Local", "Teléfono", "Catálogo"].map((canal) => [tienda, canal, 10]),
     );
-    const model = readPercentBars(long(rows), 3, 2);
+    const model = readPercentBars(alone(long(rows)), 3, 2);
     expect(model.categories.map((c) => [c.name, c.rest])).toEqual([
       ["A", false],
       ["B", false],
@@ -137,15 +147,17 @@ describe("lo que dibujan las barras al 100 %", () => {
 
   it("un tramo dice su fila solo si lo dibuja una sola; uno que suma varias o de «Otros», ninguna", () => {
     const model = readPercentBars(
-      long([
-        ["Norte", "Web", 10],
-        ["Norte", "Web", 30],
-        ["Norte", "Local", 60],
-        ["Sur", "Web", 5],
-        ["Sur", "Local", -2],
-        ["Este", "Web", 7],
-        ["Oeste", "Web", 1],
-      ]),
+      alone(
+        long([
+          ["Norte", "Web", 10],
+          ["Norte", "Web", 30],
+          ["Norte", "Local", 60],
+          ["Sur", "Web", 5],
+          ["Sur", "Local", -2],
+          ["Este", "Web", 7],
+          ["Oeste", "Web", 1],
+        ]),
+      ),
       3,
       6,
     );
@@ -156,10 +168,12 @@ describe("lo que dibujan las barras al 100 %", () => {
       ["Local", [2, null, null], 0],
     ]);
     const capped = readPercentBars(
-      long([
-        ["Norte", "Web", 10],
-        ["Norte", "Local", 5],
-      ]),
+      alone(
+        long([
+          ["Norte", "Web", 10],
+          ["Norte", "Local", 5],
+        ]),
+      ),
       12,
       1,
     );
@@ -168,10 +182,12 @@ describe("lo que dibujan las barras al 100 %", () => {
 
   it("sin dimensión de series, los tramos de una categoría son de la misma fila, cada uno con su medida", () => {
     const model = readPercentBars(
-      wide([
-        ["Norte", 20, 50],
-        ["Sur", 0, 10],
-      ]),
+      alone(
+        wide([
+          ["Norte", 20, 50],
+          ["Sur", 0, 10],
+        ]),
+      ),
       12,
       6,
     );
@@ -182,8 +198,107 @@ describe("lo que dibujan las barras al 100 %", () => {
   });
 
   it("sin filas no hay barras ni series", () => {
-    const model = readPercentBars(long([]), 12, 6);
+    const model = readPercentBars(alone(long([])), 12, 6);
     expect(model.categories).toEqual([]);
     expect(model.series).toEqual([]);
+  });
+});
+
+describe("when the parts of a bar do not add up to it (ADR 0403)", () => {
+  const AVG: Partial<WidgetColumn> = { agg: "avg" };
+  const DISTINCT: Partial<WidgetColumn> = { agg: "count_distinct" };
+  const withMeasure = (main: WidgetResult, measure: Partial<WidgetColumn>): WidgetResult => ({
+    ...main,
+    columns: main.columns.map((column) =>
+      column.role === "measure" ? { ...column, ...measure } : column,
+    ),
+  });
+  const rows = [
+    ["Norte", "Web", 30],
+    ["Norte", "Local", 70],
+    ["Sur", "Web", 20],
+    ["Sur", "Local", 60],
+  ];
+  /** What the source says of each bar and of each series. */
+  const told = (bars: unknown[][], series: unknown[][], measure = DISTINCT): WidgetData => {
+    const main = withMeasure(long(rows), measure);
+    const without = (name: string, slot: string, left: unknown[][]): WidgetResult => ({
+      ...main,
+      columns: main.columns.filter((column) => column.name !== name),
+      rows: left,
+      slots: Object.fromEntries(Object.entries(main.slots).filter(([one]) => one !== slot)),
+    });
+    return {
+      main,
+      extra: {},
+      wholes: {
+        bars: without("canal", "series", bars),
+        series: without("tienda", "category", series),
+      },
+    };
+  };
+  const BARS = [
+    ["Norte", 100],
+    ["Sur", 80],
+  ];
+  const SERIES = [
+    ["Web", 50],
+    ["Local", 130],
+  ];
+
+  it("there is no 100 % of an average, nor of people who are in two parts", () => {
+    expect(readPercentBars(told(BARS, SERIES, AVG), 12, 6).apart).toBe(true);
+    expect(
+      readPercentBars(
+        told(
+          [
+            ["Norte", 82],
+            ["Sur", 80],
+          ],
+          SERIES,
+        ),
+        12,
+        6,
+      ).apart,
+    ).toBe(true);
+    expect(readPercentBars(told(BARS, SERIES), 12, 6)).toMatchObject({ apart: false, over: 0 });
+  });
+
+  it("the bars past the cap are only put together when each series adds up over them", () => {
+    const three = told(
+      [...BARS, ["Este", 10]],
+      [
+        ["Web", 41],
+        ["Local", 130],
+      ],
+    );
+    const main = { ...three.main, rows: [...three.main.rows, ["Este", "Web", 10]] };
+    const apart = readPercentBars({ ...three, main }, 2, 6);
+    expect(apart).toMatchObject({ apart: false, over: 2 });
+    expect(apart.categories).toEqual([{ name: "Norte", rest: false }]);
+
+    const together = told(
+      [...BARS, ["Este", 10]],
+      [
+        ["Web", 60],
+        ["Local", 130],
+      ],
+    );
+    const whole = readPercentBars({ ...together, main }, 2, 6);
+    expect(whole.over).toBe(0);
+    expect(whole.categories.at(-1)).toEqual({ name: null, rest: true });
+  });
+
+  it("two measures of one row stay side by side, and two rows of one bar do not", () => {
+    const main = withMeasure(
+      wide([
+        ["Norte", 25, 75],
+        ["Sur", 10, 30],
+      ]),
+      AVG,
+    );
+    expect(readPercentBars(alone(main), 12, 6).apart).toBe(false);
+    const twice = { ...main, rows: [...main.rows, ["Sur", 20, 20]] };
+    expect(readPercentBars(alone(twice), 12, 6).apart).toBe(true);
   });
 });

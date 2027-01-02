@@ -7,6 +7,7 @@
  */
 import type { ChartOption } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
+import { toNumber } from "@mixto/widgets-kit/numbers";
 import type { TreemapModel } from "./model";
 import type { Labels } from "./options";
 
@@ -36,10 +37,13 @@ export function treemapOption(
   labels: Labels,
   valueFormat: ValueFormat | null,
 ): ChartOption {
+  // What is not added up says its figure apart from its area, and the rectangle around all of them
+  // says the one of the source instead of the sum the library makes (ADR 0403).
+  const sized = (area: number, figure: unknown) => (model.adds ? area : [area, toNumber(figure)]);
   const leavesOf = (index: number) =>
     (model.groups[index]?.leaves ?? []).map((leaf, at) => ({
       name: names.leaves[index]?.[at] ?? "",
-      value: leaf.value,
+      value: sized(leaf.value, leaf.value),
       ...(leaf.row === null ? {} : { row: leaf.row }),
     }));
   const data =
@@ -48,8 +52,12 @@ export function treemapOption(
       : model.groups.map((group, index) =>
           // «Otros» is a loose rectangle at the end: it is not a group with parts to name.
           group.rest
-            ? { name: names.groups[index] ?? "", value: group.value }
-            : { name: names.groups[index] ?? "", value: group.value, children: leavesOf(index) },
+            ? { name: names.groups[index] ?? "", value: sized(group.value, group.value) }
+            : {
+                name: names.groups[index] ?? "",
+                value: sized(group.value, group.told),
+                children: leavesOf(index),
+              },
         );
   return {
     tooltip: { trigger: "item" },
@@ -58,6 +66,7 @@ export function treemapOption(
         type: "treemap",
         name: seriesName.label ?? seriesName.value,
         labelShows: labels,
+        ...(model.adds ? {} : { wholeValue: toNumber(model.whole) }),
         breadcrumb: { show: false },
         roam: false,
         nodeClick: false,

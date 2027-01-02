@@ -228,6 +228,26 @@ describe("the bars on an axis (version 3, ADR 0336)", () => {
     expect(plain(html)).toBe("Sold 1 of 2 reach Goal");
   });
 
+  it("a stack with an average in it is not added up over its rows, whichever goes first", () => {
+    const totalOf = (aggs: readonly ("sum" | "avg")[]) => {
+      let measure = 0;
+      const columns = main.columns.map((column) =>
+        column.role === "measure" ? { ...column, agg: aggs[measure++] } : column,
+      );
+      return plain(
+        render(
+          "en",
+          { main: { ...main, columns }, extra: {} },
+          { headline: "total", stacked: true, names: ["Sold", "Goal"] },
+        ),
+      );
+    };
+    // 200 and 190: as two sums, they are 390.
+    expect(totalOf(["sum", "sum"])).toContain("390");
+    expect(totalOf(["sum", "avg"])).not.toContain("390");
+    expect(totalOf(["avg", "sum"])).not.toContain("390");
+  });
+
   it("a goal that nobody reaches says how many do", () => {
     const html = render(
       "en",

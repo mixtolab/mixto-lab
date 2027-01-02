@@ -60,6 +60,8 @@ export const widget: WidgetDefinition = {
           },
         },
         extra: {},
+        // What goes in the middle, and what each part is a share of (ADR 0403).
+        wholes: { whole: {} },
       },
       // The click on a part (ADR 0195 and 0205): it brings its row and, as value, the value field.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
@@ -147,7 +149,7 @@ export const widget: WidgetDefinition = {
           ],
           legendValues: { option: "showLegend", is: true },
         },
-        empty: { totalLabel: t("Total", "Total") },
+        empty: { totalLabel: t("Total, promedio…", "Total, average…") },
       },
     },
   },

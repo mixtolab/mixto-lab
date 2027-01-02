@@ -535,6 +535,14 @@ describe("los módulos de las tareas 14 y 15", () => {
     rejects(tiles(true), "series[0].labelShows");
     rejects({ series: [{ type: "pie", labelShows: "share", data: [1] }] }, "series[0].labelShows");
     rejects({ ...FIXTURES.treemap, labelShows: "share" }, "labelShows");
+    // What is not a sum has no share, and only a treemap has a rectangle around the others.
+    const apart = (series: object) => ({
+      ...FIXTURES.treemap,
+      series: FIXTURES.treemap.series.map((s) => ({ ...s, ...series })),
+    });
+    rejects(apart({ labelShows: "share", wholeValue: 3 }), "series[0].labelShows");
+    rejects(apart({ wholeValue: "3" }), "series[0].wholeValue");
+    rejects({ series: [{ type: "pie", wholeValue: 3, data: [] }] }, "series[0].wholeValue");
     // A bar is part of its stack: without a stack there is nothing to be part of. And it does not
     // say only its name.
     rejects({ series: [{ type: "bar", labelShows: "share", data: [1] }] }, "series[0].labelShows");

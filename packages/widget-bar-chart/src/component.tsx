@@ -1,7 +1,7 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { CellAside } from "@mixto/widgets-kit/cell-head";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
-import type { ColumnGroup } from "@mixto/widgets-kit/columns";
+import { type ColumnGroup, stackColumn } from "@mixto/widgets-kit/columns";
 import { comparedNames, periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { pointSelection } from "@mixto/widgets-kit/control";
@@ -163,7 +163,7 @@ export default function BarChart({
               ? {
                   name: f("sum"),
                   measure: {
-                    column: first?.own.column,
+                    column: stackColumn(together),
                     values: sumOf(seen.shown.map((one) => one.own.values)),
                   } satisfies Measure,
                 }

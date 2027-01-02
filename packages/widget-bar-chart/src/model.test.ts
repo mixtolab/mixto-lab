@@ -1,5 +1,6 @@
 /** What some bars are measured against, how they go together and which columns they can take (ADR 0336). */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import { gather, stackColumn } from "@mixto/widgets-kit/columns";
 import { measureOf } from "@mixto/widgets-kit/figures";
 import { columnsIn, nameNeeds, spanIn } from "@mixto/widgets-kit/named-columns";
 import { writers } from "@mixto/widgets-kit/numbers";
@@ -285,5 +286,23 @@ describe("the columns some rows can take", () => {
     );
     // One long word is cut with a hyphen: it does not need a column as wide as itself.
     expect(nameNeeds("Circunvalación", 70, widthOf)).toBe(50);
+  });
+});
+
+describe("a stack with a part that is not added up (ADR 0403)", () => {
+  const AVERAGE: WidgetColumn = { ...summed("b"), agg: "avg" };
+  it("is written like its first part, and is added up over several rows only if all of them are", () => {
+    expect(stackColumn([summed("a"), summed("c")])).toEqual(summed("a"));
+    for (const order of [
+      [summed("a"), AVERAGE],
+      [AVERAGE, summed("a")],
+    ]) {
+      const column = stackColumn(order);
+      expect(column?.name).toBe(order[0]?.name);
+      expect(gather(column, [10, 20], { from: 0, to: 1 })).toBeNull();
+      // A single row is what whoever built it stacked.
+      expect(gather(column, [10, 20], { from: 1, to: 1 })).toBe(20);
+    }
+    expect(gather(stackColumn([summed("a"), summed("c")]), [10, 20], { from: 0, to: 1 })).toBe(30);
   });
 });

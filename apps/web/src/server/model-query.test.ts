@@ -1399,6 +1399,111 @@ describe("un widget de una página que pregunta al modelo", () => {
     ]);
   });
 
+  describe("with what its rows are parts of (ADR 0403)", () => {
+    const own = (agg: string) => ({
+      columns: {
+        _figure: { kind: "measure", table: "lineas", column: "importe_neto", agg },
+        _people: { kind: "measure", table: "lineas", column: "tienda_id", agg: "count_distinct" },
+      },
+      by: [{ dimension: "region" }],
+    });
+    /** What a table over the model is given, and how many questions it took. */
+    const read = async (
+      modelData: Record<string, unknown>,
+      actor: Actor = ana,
+      model = modelId,
+    ) => {
+      const deps = {
+        db,
+        widgets: mockRegistry({ table: { all: {}, each: { rows: 1 } } }),
+        reviewer: runner,
+      };
+      const made = await createPage(deps, ana, {
+        workspaceId,
+        name: `Parts ${uuidv7()}`,
+        slug: `parts-${uuidv7().slice(-12)}`,
+        folder: null,
+        document: {
+          ...documentOf([table("w1", 0, modelData)], model),
+          schemaVersion: 8,
+          measures: {},
+        },
+      });
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(deps, ana, { ...target, versionId: made.version.id });
+      const parts = await servePageData(
+        deps,
+        actor,
+        target,
+        { versionId: made.version.id, widgets: ["w1"], variables: {}, strict: true },
+        pageDataProvider(makeDeps(), actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+        }),
+      );
+      for await (const part of parts) {
+        if (part.status === "ok") return part.data;
+        throw new Error(JSON.stringify(part));
+      }
+      throw new Error("The widget has no data");
+    };
+    const oneOf = async (expression: string, where = "true") =>
+      Number(
+        (
+          await oracle(`select ${expression} from ref.venta_lineas l
+            left join ref.tiendas s on s.tienda_id = l.tienda_id where ${where}`)
+        )[0]?.[0],
+      );
+    const slots = (measure: string) => ({
+      measures: [measure],
+      slots: { rows: ["region"], values: [measure] },
+    });
+
+    it("an average is that of every line, and not what the averages add up to", async () => {
+      const data = await read({ ...own("avg"), ...slots("_figure") });
+      const all = data.wholes?.all;
+      expect(Number(all?.rows[0]?.[0])).toBeCloseTo(await oneOf("avg(l.importe_neto)"), 6);
+      expect(all?.columns).toMatchObject([{ name: "_figure", agg: "avg" }]);
+      const added = data.main.rows.reduce((sum, [, value]) => sum + Number(value), 0);
+      expect(added).toBeGreaterThan(Number(all?.rows[0]?.[0]) * 1.5);
+      expect(data.wholes).not.toHaveProperty("each");
+    });
+
+    it("each person is given the whole of the rows they see", async () => {
+      const data = await read({ ...own("avg"), ...slots("_figure") }, beto);
+      expect(Number(data.wholes?.all?.rows[0]?.[0])).toBeCloseTo(
+        await oneOf("avg(l.importe_neto)", `s.region = '${region}'`),
+        6,
+      );
+    });
+
+    it("a distinct count is asked for too, and a sum the model declares is not", async () => {
+      const people = await read({ ...own("avg"), ...slots("_people") });
+      expect(Number(people.wholes?.all?.rows[0]?.[0])).toBe(
+        await oneOf("count(distinct l.tienda_id)"),
+      );
+      expect(await read(byRegion)).not.toHaveProperty("wholes");
+    });
+
+    it("says how a measure of the model is put together, which its rows do not", async () => {
+      const highest = await publishedModelOf("Highest", {
+        ...serializeDataModel(
+          (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel(),
+        ),
+        measures: {
+          top: {
+            table: "lineas",
+            value: { kind: "aggregate", agg: "max", column: "importe_neto" },
+          },
+        },
+      });
+      const data = await read({ by: [{ dimension: "region" }], ...slots("top") }, ana, highest);
+      expect(data.main.columns.at(-1)).not.toHaveProperty("agg");
+      expect(data.wholes?.all?.columns).toMatchObject([{ name: "top", agg: "max" }]);
+    });
+  });
+
   describe("with a measure of the page (ADR 0390)", () => {
     const written = (text: string, change: Record<string, unknown> = {}) => {
       const parsed = parseFormula(text, { kind: "model" });

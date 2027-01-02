@@ -29,7 +29,7 @@ import type {
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { resolveVariables, type VariableResolution } from "@/lib/viewer/variables-resolve";
 import { defaultValues, visibleWidgets } from "@/lib/viewer/visibility";
-import { dataFingerprint, pagePeriodDates } from "./page-data";
+import { dataFingerprint, pagePeriodDates, type WidgetWholes } from "./page-data";
 import { getPage, getPageVersion, openPageDraft, type PageDeps, type PageTarget } from "./pages";
 
 const notFound = () => new AppError("not_found", "Page not found");
@@ -46,6 +46,8 @@ export interface PublishedPage {
    * the image route reads the address the author wrote (ADR 0212).
    */
   readonly shownWidgets: readonly PageWidget[];
+  /** The wholes each widget may need from its source, by its id (ADR 0403). */
+  readonly wholes?: WidgetWholes | undefined;
   /** The value of each page variable it is drawn with, already checked against its type. */
   readonly variables: PageVariableValues;
   /** What the check of some widget threw, for the log. */
@@ -328,7 +330,7 @@ async function drawn(
         if (!editing || w.status !== "ready") return view;
         return {
           ...view,
-          ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget) } : {}),
+          ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget, w.wholes) } : {}),
           ...(written.get(w.widget.id) === w.widget.typeVersion
             ? {}
             : { converted: convertedParts(w.widget) }),
@@ -343,6 +345,11 @@ async function drawn(
       w.status === "ready" && hasData(w.widget) ? [w.widget] : [],
     ),
     shownWidgets: shown.flatMap((w) => (w.status === "ready" ? [w.widget] : [])),
+    wholes: new Map(
+      shown.flatMap((w) =>
+        w.status === "ready" && w.wholes ? [[w.widget.id, w.wholes] as const] : [],
+      ),
+    ),
     variables: values,
     errors: prepared.errors,
   };

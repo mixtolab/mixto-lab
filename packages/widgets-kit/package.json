@@ -52,7 +52,8 @@
     "./spark": "./src/spark.ts",
     "./sparkline": "./src/sparkline.tsx",
     "./tint": "./src/tint.tsx",
-    "./told": "./src/told.tsx"
+    "./told": "./src/told.tsx",
+    "./wholes": "./src/wholes.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

@@ -7,7 +7,7 @@ import type { ChartHandle, ChartPick } from "@mixto/charts";
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { ACCENTS, type GoodWhen } from "@mixto/widgets-kit/choices";
-import { type ColumnGroup, gather, isShaded } from "@mixto/widgets-kit/columns";
+import { type ColumnGroup, gather, isShaded, stackColumn } from "@mixto/widgets-kit/columns";
 import {
   amountOf,
   type FiguresView,
@@ -117,20 +117,20 @@ export function columnsFor(
       margins: chosen.margins,
       more: (groups, row) => {
         const rows: PlotRow[] = [];
-        const column = own?.measure.column ?? lines[0]?.column;
         if (own && contrast && chosen.showComparedValue) {
           const levels = levelsAgainst(own.measure, contrast, groups);
           rows.push({ key: "compared", name: contrast.lead, ...row(contrast.column, levels) });
         }
         if (seen.together === "stack" && told && chosen.showShare) {
           const all = sumOf(seen.shown.map((one) => one.own.values));
+          const stacked = stackColumn(seen.shown.map((one) => one.own.column));
           rows.push({
             key: "share",
             name: texts.share,
             figures: groups.map((group) => {
-              const [value, whole] = [told.own.values, all].map((values) =>
-                toNumber(gather(column, values, group)),
-              );
+              // The part may add up over several rows while another one of the stack does not.
+              const value = toNumber(gather(told.own.column, told.own.values, group));
+              const whole = toNumber(gather(stacked, all, group));
               const known = value !== null && value !== undefined && whole;
               return { text: known ? write.share(value / whole) : "–" };
             }),
@@ -384,7 +384,13 @@ function UprightCard({
   const text = (value: unknown, sign = false, of = column) =>
     write.value(of, chosen.form, sign)(value);
   const amounts = measures.map((measure) => measure.values[at]);
-  const shares = together === "stack" ? sharesOf(drawn.rows, { column, values: amounts }) : null;
+  const shares =
+    together === "stack"
+      ? sharesOf(drawn.rows, {
+          column: stackColumn(measures.map((measure) => measure.column)),
+          values: amounts,
+        })
+      : null;
   const lines = shown.map((one, order): CardLine => {
     const share = shares?.[order] ?? null;
     const amount = text(amounts[order], false, measures[order]?.column);

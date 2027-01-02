@@ -6,7 +6,7 @@ import { countUp } from "@mixto/widgets-kit/entrance";
 import { Figure } from "@mixto/widgets-kit/figure";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import { columnLabel } from "@mixto/widgets-kit/name";
-import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
+import { writers as makeWriters, toNumber } from "@mixto/widgets-kit/numbers";
 import { written } from "@mixto/widgets-kit/parts";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
@@ -27,8 +27,9 @@ const totalSize = ({ length }: string): string => {
 
 /**
  * The donut (ADR 0193): the parts of a total, with the total in the hole and, beside it, the list
- * of parts with their value and their share of the total. What is not greater than zero is not
- * drawn and it is said. States are drawn by the viewer; every text comes from the language keys,
+ * of parts with their value and their share of the total. What does not add up (an average, a ratio)
+ * has in the hole what the source says of everything, and no shares (ADR 0403). What is not greater
+ * than zero is not drawn and it is said; what is below zero is still in the total. States are drawn by the viewer; every text comes from the language keys,
  * every number from the format function and every color from the theme (ADR 0173 and 0194).
  */
 export default function Donut({
@@ -43,7 +44,7 @@ export default function Donut({
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   const model = useMemo(
-    () => (data ? readDonut(data.main, chosen.maxSlices) : null),
+    () => (data ? readDonut(data, chosen.maxSlices) : null),
     [data, chosen.maxSlices],
   );
   const others = shared("others");
@@ -82,6 +83,10 @@ export default function Donut({
   const share = write.share;
   const details = model.slices.map((slice) => {
     const value = writeValue(slice.raw);
+    // What does not add up to the whole has no share: the value is not said as if it were one.
+    if (slice.share === null) {
+      return chosen.legendValues === "both" || chosen.legendValues === "value" ? value : null;
+    }
     const part = share(slice.share);
     const said = { both: t("legend", { value, share: part }), value, share: part, none: null };
     return said[chosen.legendValues];
@@ -90,10 +95,15 @@ export default function Donut({
   let turned = 0;
   const arrivals = model.slices.map((slice) => {
     const at = turned;
-    turned += slice.share;
+    turned += slice.turn;
     return at;
   });
-  const showTotal = chosen.showTotal && chosen.shape === "donut" && model.slices.length > 0;
+  // One the source could not give leaves the hole empty: another figure there would be a wrong one.
+  const showTotal =
+    chosen.showTotal &&
+    chosen.shape === "donut" &&
+    model.slices.length > 0 &&
+    toNumber(model.whole) !== null;
 
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2">
@@ -104,7 +114,7 @@ export default function Donut({
           <div className="relative flex min-h-0 min-w-0 flex-1">
             <WidgetChart
               option={option}
-              label={chartLabel(t("label"))}
+              label={chartLabel(t(model.adds ? "label" : "labelApart"))}
               locale={locale}
               format={format}
               onPick={onPick}
@@ -113,13 +123,13 @@ export default function Donut({
               <p className="pointer-events-none absolute inset-0 m-0 flex items-center justify-center text-center">
                 <span className="@container flex aspect-square h-full max-w-full flex-col items-center justify-center">
                   <Figure
-                    text={writeTotal(model.rawTotal)}
-                    count={countUp(model.rawTotal, writeTotal)}
-                    size={`${totalSize(writeTotal(model.rawTotal))} font-emphasis`}
+                    text={writeTotal(model.whole)}
+                    count={countUp(model.whole, writeTotal)}
+                    size={`${totalSize(writeTotal(model.whole))} font-emphasis`}
                     wholeUnit
                   />
                   <span className="text-caption text-muted-foreground">
-                    {written(chosen.totalLabel) ?? t("total")}
+                    {written(chosen.totalLabel) ?? shared("whole", { kind: model.kind })}
                   </span>
                 </span>
               </p>
@@ -132,6 +142,19 @@ export default function Donut({
           ) : null}
         </div>
       )}
+      {model.over > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsOver", { count: model.over })}
+        </p>
+      ) : null}
+      {model.below.count > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsBelow", {
+            count: model.below.count,
+            value: writeTotal(-model.below.value),
+          })}
+        </p>
+      ) : null}
       {model.skipped > 0 ? (
         <p className="m-0 text-caption text-muted-foreground">
           {t("skipped", { count: model.skipped })}

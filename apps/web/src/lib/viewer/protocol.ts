@@ -167,7 +167,10 @@ function isData(value: unknown): value is WidgetData {
     isRecord(value) &&
     isResult(value.main) &&
     isRecord(value.extra) &&
-    Object.values(value.extra).every(isResult)
+    Object.values(value.extra).every(isResult) &&
+    (value.wholes === undefined ||
+      (isRecord(value.wholes) &&
+        Object.values(value.wholes).every((whole) => whole === null || isResult(whole))))
   );
 }
 

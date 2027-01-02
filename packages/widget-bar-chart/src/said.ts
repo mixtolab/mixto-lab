@@ -4,7 +4,7 @@
  */
 import type { WidgetResult } from "@mixto/widgets";
 import type { GoodWhen } from "@mixto/widgets-kit/choices";
-import { type ColumnGroup, canTotal } from "@mixto/widgets-kit/columns";
+import { type ColumnGroup, canTotal, stackColumn } from "@mixto/widgets-kit/columns";
 import {
   amountOf,
   calledDifference,
@@ -97,7 +97,10 @@ export function sayParts(
   const summed = parts.map((one) => ({ one, said: sumUp(one.own, period(one), range, sayer) }));
   const amounts = summed.map(({ said }) => said?.value ?? null);
   // As if each part were a row: a share is only said of what adds up to a whole.
-  const shares = sharesOf(view, { column: parts[0]?.own.column, values: amounts });
+  const shares = sharesOf(view, {
+    column: stackColumn(parts.map(({ own }) => own.column)),
+    values: amounts,
+  });
   return summed.map(({ one, said }, at): SaidPart => {
     const { part, own, key, swatch, accent } = one;
     const share = shares?.[at] ?? null;
