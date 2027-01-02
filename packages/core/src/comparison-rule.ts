@@ -68,6 +68,8 @@ export function pageComparisonRuleNames(page: Pick<Page, "variables" | "widgets"
       const against = result?.compare?.against;
       if (against?.kind === "rule") names.add(against.name);
     }
+    const ofSets = widget.modelData?.setsPeriod?.against;
+    if (ofSets?.kind === "rule") names.add(ofSets.name);
   }
   return [...names].sort();
 }

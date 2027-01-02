@@ -1641,6 +1641,35 @@ describe("un widget de una página que pregunta al modelo", () => {
       expect(now).not.toEqual(await sums(SEPTEMBER));
     });
 
+    it("one that is not compared shows the same stores as the one next to it (ADR 0467)", async () => {
+      const sets = [{ kind: "value", value: "comparables" }];
+      const contra = { kind: "variable", name: "contra" };
+      const chosen = { contra: oneMonth };
+      const beside = await publish(asked({ compare: { against: contra }, sets }));
+      const { now } = read(await open(beside, chosen));
+      const alone = await open(
+        await publish(asked({ sets, setsPeriod: { against: contra } })),
+        chosen,
+      );
+      expect(alone.main).not.toHaveProperty("comparison");
+      const figures = new Map(alone.main.rows.map(([name, value]) => [name, Number(value)]));
+      expect(figures).toEqual(now);
+      expect(figures).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("a saved rule of its sets has to exist, and one that is compared too", async () => {
+      const against = { kind: "rule", name: "nobody_saved_it" };
+      for (const key of ["compare", "setsPeriod"]) {
+        const details = (await failure(publish(asked({ [key]: { against } })))).details;
+        expect(details.problems).toEqual([
+          expect.objectContaining({
+            path: `/widgets/0/modelData/${key}/against/name`,
+            reason: "unknown_comparison_rule",
+          }),
+        ]);
+      }
+    });
+
     it("against another of its measures, without another period", async () => {
       const data = await open(
         await publish(

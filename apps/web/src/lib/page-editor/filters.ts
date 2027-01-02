@@ -25,6 +25,7 @@ import type {
   EditorParameter,
 } from "./model";
 import { bringing, cutColumns, looseAt, modelOf, pruneColumns } from "./own-columns";
+import { looksAtSets, periodAgainst, settledSets } from "./sets-period";
 
 export interface FilterCatalog {
   readonly datasets: readonly EditorDataset[];
@@ -520,6 +521,41 @@ function withSets(
   return put(modelData, "sets", sets.length > 0 ? sets : undefined);
 }
 
+/** The same with its comparison said by the control, or as the page starts; `null` if it has none. */
+function following(
+  said: unknown,
+  variable: string,
+  on: boolean,
+  fallback: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const against = record(record(said).against);
+  const applies = on
+    ? against.kind === "variable" || PERIOD_KINDS.includes(String(against.kind))
+    : against.kind === "variable" && against.name === variable;
+  if (!applies) return null;
+  return { ...record(said), against: on ? { kind: "variable", name: variable } : fallback };
+}
+
+/**
+ * What a widget asks its model with that control saying its other period: that of its figures or, if they
+ * are not compared, that of its sets. On stopping, it says neither of them.
+ */
+function periodSaid(
+  modelData: Record<string, unknown>,
+  variable: string,
+  on: boolean,
+  fallback: Record<string, unknown>,
+): Record<string, unknown> {
+  const compare = following(modelData.compare, variable, on, fallback);
+  const next = compare === null ? modelData : { ...modelData, compare };
+  if (on && compare !== null) return next;
+  const said = on
+    ? (next.setsPeriod ?? { against: fallback, until: "same_point" })
+    : next.setsPeriod;
+  const setsPeriod = following(said, variable, on, fallback);
+  return setsPeriod === null ? next : { ...next, setsPeriod };
+}
+
 /** The widgets a control can filter, and which ones it filters. */
 export function filterTargets(
   document: DocumentObject,
@@ -537,14 +573,19 @@ export function filterTargets(
       widgetType: String(widget.type),
     };
     if (control.kind === "comparison") {
-      const against = compared(widget);
-      if (against === null) return [];
+      // One whose figures are not compared can still look at its sets in another period (ADR 0467).
+      const ofSets = looksAtSets(widget.modelData, askedModel(document, widget, catalog));
+      const own = compared(widget);
+      if (own === null && !ofSets) return [];
+      const against = own ?? periodAgainst(record(widget.modelData).setsPeriod);
       return [
         {
           ...base,
           on: reads(widget, control.variable),
           locked: false,
-          match: sameComparison(against, startingComparison(document, control.variable)),
+          match:
+            against === null ||
+            sameComparison(against, startingComparison(document, control.variable)),
           choices: [],
           column: null,
           param: null,
@@ -655,23 +696,18 @@ export function connectOperations(
   if (on && control.kind === "column" && field === null) return [];
 
   const fallback = startingComparison(document, variable);
-  /** What the result is compared with said by the control, or as the page starts. */
-  const following = (result: Record<string, unknown>): Record<string, unknown> => {
-    const against = record(record(result.compare).against);
-    const applies = on
-      ? against.kind === "variable" || PERIOD_KINDS.includes(String(against.kind))
-      : against.kind === "variable" && against.name === variable;
-    if (!applies) return result;
-    const value = on ? { kind: "variable", name: variable } : fallback;
-    return { ...result, compare: { ...record(result.compare), against: value } };
-  };
 
   if (isRecord(widget.modelData)) {
     if (control.kind === "comparison" || control.kind === "set") {
       const value =
         control.kind === "comparison"
-          ? following(widget.modelData)
-          : withSets(widget.modelData, variable, offered(document, variable), on);
+          ? periodSaid(widget.modelData, variable, on, fallback)
+          : settledSets(
+              document,
+              widgetId,
+              withSets(widget.modelData, variable, offered(document, variable), on),
+              askedModel(document, widget, catalog),
+            );
       return [{ op: "widget.set", id: widgetId, path: "/modelData", value }];
     }
     const kept = without(widget.modelData.filters, variable);
@@ -690,7 +726,10 @@ export function connectOperations(
     return [{ op: "widget.set", id: widgetId, path: "/modelData", value: next }];
   }
   const next = eachResult(record(widget.data), (result) => {
-    if (control.kind === "comparison") return following(result);
+    if (control.kind === "comparison") {
+      const compare = following(result.compare, variable, on, fallback);
+      return compare === null ? result : { ...result, compare };
+    }
     const shape = record(result.shape);
     const kept = without(shape.filters, variable);
     const filters = on && field !== null ? [...kept, ruleFor(field, variable, type)] : kept;

@@ -5250,6 +5250,111 @@ describe("the sets of a model (ADR 0430)", () => {
     expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
   });
 
+  describe("in another period than its figures (ADR 0467)", () => {
+    const among = { against: oneMonth };
+    const periods = () => {
+      const rows = moved();
+      const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+      const inside = (list: readonly Line[], stores: ReadonlySet<string>) =>
+        list.filter((row) => stores.has(row.tienda ?? ""));
+      return { rows, now, before, inside };
+    };
+
+    it("a figure that is not compared is of those in both, and is still not compared", async () => {
+      const { now, before, inside } = periods();
+      const stores = both(now, before);
+      const question = { measures: ["venta"], sets: ["comparables"], filters: [september] };
+      const options = { model: withSets(), setup: moving() };
+      const answer = await ask({ ...question, setsPeriod: among }, options);
+      expect(answer.columns.map((one) => one.part)).toEqual([undefined]);
+      expect(answer.comparison).toBeNull();
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(now, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      // Without saying it they are others: the one that opened this month is in too.
+      const alone = await ask(question, options);
+      expect(cents(alone.rows[0]?.[0])).toBe(net(inside(now, storesOf(now))));
+      expect(alone.rows).not.toEqual(answer.rows);
+    });
+
+    it("also for the set of a measure, and next to one that looks at everything", async () => {
+      const { now, before, inside } = periods();
+      const answer = await ask(
+        { measures: ["venta", "venta_comparable"], filters: [september], setsPeriod: among },
+        { model: withSets(), setup: moving() },
+      );
+      expect(answer.rows[0]?.map(cents)).toEqual([net(now), net(inside(now, both(now, before)))]);
+    });
+
+    it("compared with one period, and with the stores of another", async () => {
+      const { rows, now, before, inside } = periods();
+      const stores = both(now, before);
+      const earlier = rows.filter((row) => row.day >= "2026-08-25" && row.day <= "2026-09-23");
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          compare: weekBefore,
+          filters: [september],
+          setsPeriod: among,
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(now, stores)));
+      expect(cents(answer.rows[0]?.[1])).toBe(net(inside(earlier, stores)));
+      expect(answer.comparison?.compared).toEqual({ from: "2026-08-25", to: "2026-09-23" });
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    });
+
+    it("in none, they are those of the period asked for, whatever it is compared with", async () => {
+      const { now } = periods();
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          compare: oneMonth,
+          filters: [september],
+          setsPeriod: { against: null },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+    });
+
+    it("looking before, the other period is that of the days asked for", async () => {
+      const { rows, now, before, inside } = periods();
+      const stores = both(now, before);
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          by: [{ dimension: "fecha", level: "month" }],
+          filters: [september],
+          before: { amount: 2 },
+          setsPeriod: among,
+        },
+        { model: withSets(), setup: moving() },
+      );
+      const since = rows.filter((row) => row.day >= "2026-07-01" && row.day <= "2026-09-30");
+      expect(total(answer.rows, (row) => cents(row[1]))).toBe(net(inside(since, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    });
+
+    it("without a period to move, only what depends on the set goes empty, and it is said", async () => {
+      const answer = await ask(
+        { measures: ["venta", "venta_comparable"], setsPeriod: among },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(moved()));
+      expect(answer.rows[0]?.[1]).toBeNull();
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "venta_comparable",
+        reason: "set_not_available",
+        name: "comparables",
+      });
+    });
+  });
+
   describe("looking before the days asked for (ADR 0457)", () => {
     const byWeek = (day: string) => {
       const date = new Date(`${day}T00:00:00Z`);

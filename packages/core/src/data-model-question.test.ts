@@ -29,6 +29,7 @@ describe("la pregunta a un modelo", () => {
         relations: [],
         currency: null,
         sets: [],
+        setsPeriod: null,
         compare: null,
         until: null,
         before: null,
@@ -208,5 +209,12 @@ describe("la pregunta a un modelo", () => {
     expect(result.ok ? [] : result.problems).toEqual([
       { path: "/compare", reason: "time_required", params: {} },
     ]);
+    // Its sets have no other period either (ADR 0467); without one, they need no date.
+    const sets = (against: unknown) =>
+      validateDataModelQuestion({ ...asked, compare: null, setsPeriod: { against } }, timeless);
+    expect(sets(compare)).toMatchObject({
+      problems: [{ path: "/setsPeriod", reason: "time_required" }],
+    });
+    expect(sets(null).ok).toBe(true);
   });
 });

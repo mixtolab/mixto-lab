@@ -13,6 +13,11 @@ import {
   setComparison,
   setLookBack,
   setSamePoint,
+  setSetsAgainst,
+  setSetsSamePoint,
+  setsAgainstOf,
+  setsStopAtSamePoint,
+  settleSets,
   setWithin,
   stopsAtSamePoint,
   turnComparisonOn,
@@ -20,7 +25,7 @@ import {
 } from "./compare-widget";
 import { emptyPageDocument } from "./document";
 import { setModelField } from "./edit-widget";
-import { connect, filterControls, filterTargets } from "./filters";
+import { connect, filterControls, filterTargets, reads } from "./filters";
 import { addWidget, type WidgetChoice } from "./insert-widget";
 import type {
   DocumentObject,
@@ -190,7 +195,7 @@ describe("comparing a widget over a model (ADR 0431)", () => {
 
   it("choosing another figure keeps what it was compared with and who it looks at", () => {
     let document = setComparison(overModel(), "bar_chart", null, { kind: "previous_year" });
-    document = setWithin(document, "bar_chart", { kind: "value", name: "both" });
+    document = setWithin(document, "bar_chart", { kind: "value", name: "both" }, MODEL);
     const type = typeOf("bar-chart");
     const choice = initialModelChoice(type, MODEL);
     const { name } = measureSlot("bar-chart");
@@ -203,14 +208,111 @@ describe("comparing a widget over a model (ADR 0431)", () => {
 
 describe("which set it looks at (ADR 0430)", () => {
   it("one of its model, one that a control says, or everything", () => {
-    const one = setWithin(overModel(), "bar_chart", { kind: "value", name: "both" });
+    const one = setWithin(overModel(), "bar_chart", { kind: "value", name: "both" }, MODEL);
     expectValid(one);
     expect(withinOf(widgetIn(one, "bar_chart"))).toEqual({ kind: "value", name: "both" });
-    const all = setWithin(one, "bar_chart", null);
+    const all = setWithin(one, "bar_chart", null, MODEL);
     expect(withinOf(widgetIn(all, "bar_chart"))).toBeNull();
     expect(asked(all)).not.toHaveProperty("sets");
     const sets = [1, 2].map((n) => ({ kind: "value", value: `s${n}` }));
     expect(withinOf({ modelData: { sets } })).toBe("other");
+  });
+});
+
+describe("in which other period its sets are looked at (ADR 0467)", () => {
+  const BOTH = { kind: "value", name: "both" } as const;
+  const SAID = { kind: "variable", name: "control_comparison" };
+  const ofPage = { against: SAID, until: "same_point" };
+  const within = (document: DocumentObject) => setWithin(document, "bar_chart", BOTH, MODEL);
+
+  it("one that is not compared takes the period the page speaks of, its control or the last one", () => {
+    const controlled = within(add(overModel(), "control-comparison"));
+    expectValid(controlled);
+    expect(asked(controlled).setsPeriod).toEqual(ofPage);
+    expect(asked(controlled)).not.toHaveProperty("compare");
+
+    const beside = setComparison(
+      overModel("kpi-card", "hours", overModel()),
+      "kpi_card",
+      null,
+      STARTING_SHIFT,
+    );
+    // The other one takes the whole period: one day less, and they would be others.
+    expect(asked(within(beside)).setsPeriod).toEqual({ against: STARTING_SHIFT });
+    // Nobody is compared with anything: there is no other period to speak of.
+    expect(asked(within(overModel()))).not.toHaveProperty("setsPeriod");
+  });
+
+  it("one that is compared says it only if it is with another", () => {
+    const followed = within(
+      setComparison(add(overModel(), "control-comparison"), "bar_chart", null, SAID as never),
+    );
+    expect(asked(followed)).not.toHaveProperty("setsPeriod");
+    const own = within(
+      setComparison(add(overModel(), "control-comparison"), "bar_chart", null, {
+        kind: "previous_period",
+      }),
+    );
+    expectValid(own);
+    expect(asked(own).compare).toEqual({ against: { kind: "previous_period" } });
+    expect(asked(own).setsPeriod).toEqual(ofPage);
+  });
+
+  it("on stopping to compare, they are still those of the page; without sets, nothing is left", () => {
+    const followed = within(
+      setComparison(add(overModel(), "control-comparison"), "bar_chart", null, SAID as never),
+    );
+    const stopped = settleSets(
+      setComparison(followed, "bar_chart", null, null),
+      "bar_chart",
+      MODEL,
+    );
+    expectValid(stopped);
+    expect(asked(stopped).setsPeriod).toEqual(ofPage);
+    expect(asked(setWithin(stopped, "bar_chart", null, MODEL))).not.toHaveProperty("setsPeriod");
+  });
+
+  it("it is chosen by hand, and what was chosen stays", () => {
+    const document = within(add(overModel(), "control-comparison"));
+    const year = setSetsAgainst(document, "bar_chart", { kind: "previous_year" });
+    expectValid(year);
+    expect(setsAgainstOf(widgetIn(year, "bar_chart"))).toEqual({ kind: "previous_year" });
+    expect(setsStopAtSamePoint(widgetIn(year, "bar_chart"))).toBe(true);
+    const whole = setSetsSamePoint(year, "bar_chart", false);
+    expect(asked(whole).setsPeriod).toEqual({ against: { kind: "previous_year" } });
+    expect(settleSets(whole, "bar_chart", MODEL)).toBe(whole);
+  });
+
+  it("whichever of the two controls arrives first, the widget ends with both", () => {
+    const orders = [
+      ["control-comparison", "control-segmented"],
+      ["control-segmented", "control-comparison"],
+    ] as const;
+    for (const order of orders) {
+      let document = overModel();
+      for (const type of order) {
+        document = add(document, type, type === "control-segmented" ? { sets: MODEL } : {});
+      }
+      expectValid(document);
+      expect(asked(document).sets).toEqual([{ kind: "variable", name: "control_segmented" }]);
+      expect(asked(document).setsPeriod).toEqual(ofPage);
+      // And so does what is added later.
+      const later = overModel("kpi-card", "hours", document);
+      expect(asked(later, "kpi_card").setsPeriod).toEqual(ofPage);
+      const off = connect(document, "control_comparison", "bar_chart", false, CATALOG);
+      expect(off && asked(off).setsPeriod).not.toEqual(ofPage);
+      expect(off && reads(off.widgets, "control_comparison")).toBe(false);
+    }
+  });
+
+  it("a measure that is only of a set counts as much as the set of the widget", () => {
+    const model = {
+      ...MODEL,
+      fields: MODEL.fields.map((one) => (one.name === "hours" ? { ...one, within: true } : one)),
+    } as EditorModel;
+    const document = add(overModel(), "control-comparison");
+    expect(asked(settleSets(document, "bar_chart", model)).setsPeriod).toEqual(ofPage);
+    expect(settleSets(document, "bar_chart", MODEL)).toBe(document);
   });
 });
 
@@ -240,7 +342,7 @@ describe("a control that says which set the page looks at (ADR 0432)", () => {
   });
 
   it("takes the place of what the widget said by itself, and leaving it takes nothing else", () => {
-    const alone = setWithin(overModel(), "bar_chart", { kind: "value", name: "both" });
+    const alone = setWithin(overModel(), "bar_chart", { kind: "value", name: "both" }, MODEL);
     const document = add(alone, "control-segmented", { sets: MODEL });
     expect(asked(document).sets).toEqual([{ kind: "variable", name: "control_segmented" }]);
     const off = connect(document, "control_segmented", "bar_chart", false, CATALOG);

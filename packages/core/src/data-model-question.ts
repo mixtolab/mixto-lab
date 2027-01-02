@@ -103,6 +103,18 @@ export const dataModelQuestionSchema = z.strictObject({
    */
   until: z.literal("same_point").nullable().default(null),
   /**
+   * In which other period the sets are looked at (ADR 0467), when it is not the one the figures are
+   * compared with: a figure nobody compares can still be of the stores open in both. `against: null`, in
+   * none. Without it, in the one of `compare`.
+   */
+  setsPeriod: z
+    .strictObject({
+      against: comparisonSchema.nullable(),
+      until: z.literal("same_point").nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  /**
    * How far back it also looks, before the days it asks for (ADR 0457): what happened now is unusual or
    * not by what came before. Without `unit`, in the periods the common date is cut by: a question that
    * is not cut by them has none to bring, and looks only at its days.
@@ -244,6 +256,7 @@ export function validateDataModelQuestion(
   });
 
   if (question.compare && !model.time) bad(["compare"], "time_required");
+  if (question.setsPeriod?.against && !model.time) bad(["setsPeriod"], "time_required");
   if (question.before) {
     if (!model.time) bad(["before"], "time_required");
     // Each date would have two others: the one it is compared with, and those that came before it.

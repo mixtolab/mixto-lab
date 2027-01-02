@@ -170,7 +170,9 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   const paginaInvitada = await invitada.newPage();
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
   await paginaInvitada.goto(direccionDelDataset);
-  await expect(paginaInvitada.getByRole("heading", { name: "Ventas del mes" })).toBeVisible();
+  await expect(
+    paginaInvitada.getByRole("heading", { name: "Ventas del mes", exact: true }),
+  ).toBeVisible();
   await showQuery(paginaInvitada);
   await expect(consulta(paginaInvitada)).toContainText("{{desde}}");
   await expect(consulta(paginaInvitada)).not.toContainText("order by dia");
@@ -351,8 +353,8 @@ test("a query nobody ran is run before it is published, and its columns go with 
         tablet: { x: 0, y: 0, w: 8, h: 4 },
         desktop: { x: 0, y: 0, w: 12, h: 4 },
       },
-      options: { columns: [{ field: "dia" }, { field: "total" }] },
-      data: { dataset: "ventas", params: {} },
+      options: {},
+      data: { dataset: "ventas", params: {}, slots: { columns: ["dia", "total"] } },
     },
   ]);
   await page.goto(own);

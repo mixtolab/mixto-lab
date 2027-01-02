@@ -20,6 +20,7 @@ import type {
   EditorModelField,
   EditorWidgetType,
 } from "./model";
+import { comparisonVariable, settledSets } from "./sets-period";
 import { boundOf, widgetIn } from "./widget-options";
 
 type Dict = Record<string, unknown>;
@@ -42,13 +43,16 @@ export const STARTING_SHIFT = { kind: "shift", amount: 52, unit: "week" } as con
 /** The furthest a shift goes (the page contract). */
 export const MAX_SHIFT = 1000;
 
-/** What it is compared with. `other`: with something that is only chosen in the code. */
-export function againstOf(widget: Dict | null): Against | "other" | null {
-  const { compare } = boundOf(widget);
-  if (compare === undefined) return null;
-  const against = record(record(compare).against);
+/** The other period something says. `other`: one that is only chosen in the code. */
+function byHand(said: unknown): Against | "other" | null {
+  if (said === undefined) return null;
+  const against = record(record(said).against);
   return BY_HAND.includes(String(against.kind)) ? (against as unknown as Against) : "other";
 }
+
+/** What it is compared with. */
+export const againstOf = (widget: Dict | null): Against | "other" | null =>
+  byHand(boundOf(widget).compare);
 
 /** Whether it stops at the same point while the period has not ended (ADR 0312). */
 export const stopsAtSamePoint = (widget: Dict | null): boolean =>
@@ -165,10 +169,8 @@ export function setSamePoint(document: DocumentObject, id: string, on: boolean):
  * all, the year before, which has the same seasons.
  */
 function pageAgainst(document: DocumentObject, id: string): Against {
-  const control = Object.entries(record(document.variables)).find(
-    ([, variable]) => record(variable).type === "comparison",
-  );
-  if (control !== undefined) return { kind: "variable", name: control[0] };
+  const control = comparisonVariable(document);
+  if (control !== undefined) return { kind: "variable", name: control };
   const others = list(document.widgets).map(record);
   const known = others.flatMap((widget) => {
     const against = widget.id === id ? null : againstOf(widget);
@@ -271,14 +273,72 @@ export function withinOf(widget: Dict | null): Within | "other" | null {
 export const setReference = ({ kind, name }: Within): Dict =>
   kind === "variable" ? { kind, name } : { kind, value: name };
 
+/** What it asks with its sets settled: in the other period the rest of the page shows, if it says none. */
+export function settleSets(
+  document: DocumentObject,
+  id: string,
+  model: EditorModel | null,
+): DocumentObject {
+  const asked = widgetIn(document, id)?.modelData;
+  if (!isRecord(asked)) return document;
+  const settled = settledSets(document, id, asked, model ?? undefined);
+  return settled === asked
+    ? document
+    : asking(document, id, (_bound, page) => {
+        const widget = widgetIn(page, id);
+        if (widget !== null) widget.modelData = settled;
+      });
+}
+
 /** Looks only at that set, or at everything. */
 export function setWithin(
   document: DocumentObject,
   id: string,
   within: Within | null,
+  model: EditorModel | null,
 ): DocumentObject {
-  return asking(document, id, (bound) => {
+  const next = asking(document, id, (bound) => {
     if (within === null) delete bound.sets;
     else bound.sets = [setReference(within)];
+  });
+  return settleSets(next, id, model);
+}
+
+/** In which other period its sets are looked at (ADR 0467); `null`, in the one it is compared with. */
+export const setsAgainstOf = (widget: Dict | null): Against | "other" | null =>
+  byHand(record(widget?.modelData).setsPeriod);
+
+/** Whether its sets stop at the same point of that other period while this one has not ended. */
+export const setsStopAtSamePoint = (widget: Dict | null): boolean =>
+  record(record(widget?.modelData).setsPeriod).until === "same_point";
+
+/** Looks at its sets in that other period, or in the one it is compared with. */
+export function setSetsAgainst(
+  document: DocumentObject,
+  id: string,
+  against: Against | null,
+): DocumentObject {
+  return asking(document, id, (bound) => {
+    if (against === null) {
+      delete bound.setsPeriod;
+      return;
+    }
+    const before = bound.setsPeriod;
+    bound.setsPeriod = {
+      ...(before === undefined ? { until: "same_point" } : record(before)),
+      against,
+    };
+  });
+}
+
+/** Stops at the same point of the other period of its sets, or takes it whole. */
+export function setSetsSamePoint(
+  document: DocumentObject,
+  id: string,
+  on: boolean,
+): DocumentObject {
+  return asking(document, id, (bound) => {
+    const { until: _until, ...rest } = record(bound.setsPeriod);
+    bound.setsPeriod = on ? { ...rest, until: "same_point" } : rest;
   });
 }
