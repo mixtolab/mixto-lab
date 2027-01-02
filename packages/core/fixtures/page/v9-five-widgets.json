@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 9,
+  "title": "Ventas",
+  "datasets": {
+    "ventas_diarias": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  },
+  "variables": {
+    "periodo": {
+      "type": "date_range",
+      "default": {
+        "kind": "relative",
+        "preset": "last_days",
+        "days": 7,
+        "previous": false
+      }
+    }
+  },
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "kpi-card",
+      "typeVersion": 1,
+      "title": "Venta neta",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 2
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        }
+      },
+      "data": {
+        "dataset": "ventas_diarias",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "measures": [
+            {
+              "name": "venta_neta",
+              "agg": "sum",
+              "field": "venta_neta"
+            }
+          ]
+        },
+        "slots": {
+          "value": [
+            "venta_neta"
+          ]
+        },
+        "compare": {
+          "against": {
+            "kind": "previous_year"
+          },
+          "rangeParam": "rango"
+        }
+      },
+      "options": {
+        "format": "currency"
+      }
+    },
+    {
+      "id": "w2",
+      "type": "table",
+      "typeVersion": 1,
+      "title": "Por tienda",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 2,
+          "w": 6,
+          "h": 6
+        },
+        "desktop": {
+          "x": 3,
+          "y": 0,
+          "w": 9,
+          "h": 6
+        }
+      },
+      "data": {
+        "dataset": "ventas_diarias",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "groupBy": [
+            "tienda"
+          ],
+          "measures": [
+            {
+              "name": "venta_neta",
+              "agg": "sum",
+              "field": "venta_neta"
+            }
+          ],
+          "sort": [
+            {
+              "field": "venta_neta",
+              "direction": "desc"
+            }
+          ]
+        },
+        "slots": {
+          "rows": [
+            "tienda"
+          ],
+          "values": [
+            "venta_neta"
+          ]
+        }
+      },
+      "options": {
+        "totals": true
+      }
+    },
+    {
+      "id": "w3",
+      "type": "table",
+      "typeVersion": 1,
+      "title": "Por marca",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 6,
+          "y": 2,
+          "w": 6,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 6,
+          "w": 6,
+          "h": 6
+        }
+      },
+      "data": {
+        "dataset": "ventas_diarias",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "groupBy": [
+            "marca"
+          ],
+          "measures": [
+            {
+              "name": "venta_neta",
+              "agg": "sum",
+              "field": "venta_neta"
+            }
+          ],
+          "sort": [
+            {
+              "field": "venta_neta",
+              "direction": "desc"
+            }
+          ]
+        },
+        "slots": {
+          "rows": [
+            "marca"
+          ],
+          "values": [
+            "venta_neta"
+          ]
+        }
+      },
+      "options": {
+        "totals": true
+      }
+    },
+    {
+      "id": "w4",
+      "type": "line",
+      "typeVersion": 1,
+      "title": "Evolución",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 14,
+          "w": 12,
+          "h": 4
+        },
+        "tablet": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 4
+        },
+        "desktop": {
+          "x": 6,
+          "y": 6,
+          "w": 6,
+          "h": 6
+        }
+      },
+      "data": {
+        "dataset": "ventas_diarias",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "groupBy": [
+            "fecha"
+          ],
+          "measures": [
+            {
+              "name": "venta_neta",
+              "agg": "sum",
+              "field": "venta_neta"
+            }
+          ],
+          "sort": [
+            {
+              "field": "fecha",
+              "direction": "asc"
+            }
+          ]
+        },
+        "slots": {
+          "axis": [
+            "fecha"
+          ],
+          "values": [
+            "venta_neta"
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": "w5",
+      "type": "bar",
+      "typeVersion": 1,
+      "title": "Ranking",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 18,
+          "w": 12,
+          "h": 5
+        },
+        "tablet": {
+          "x": 0,
+          "y": 12,
+          "w": 12,
+          "h": 5
+        },
+        "desktop": {
+          "x": 0,
+          "y": 12,
+          "w": 12,
+          "h": 5
+        }
+      },
+      "data": {
+        "dataset": "ventas_diarias",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "groupBy": [
+            "tienda"
+          ],
+          "measures": [
+            {
+              "name": "venta_neta",
+              "agg": "sum",
+              "field": "venta_neta"
+            }
+          ],
+          "sort": [
+            {
+              "field": "venta_neta",
+              "direction": "desc"
+            }
+          ],
+          "limit": {
+            "count": 10,
+            "rest": true
+          }
+        },
+        "slots": {
+          "axis": [
+            "tienda"
+          ],
+          "values": [
+            "venta_neta"
+          ]
+        }
+      },
+      "options": {
+        "orientation": "horizontal"
+      }
+    }
+  ],
+  "models": {},
+  "measures": {}
+}

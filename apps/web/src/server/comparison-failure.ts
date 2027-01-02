@@ -63,6 +63,8 @@ export function comparisonFailure({ code, details }: AppError): ComparisonFailur
   const [first] = Array.isArray(details.problems) ? details.problems : [];
   const reason = (first as { readonly reason?: unknown } | undefined)?.reason;
   if (isReason(reason)) return OF_REASON[reason];
+  // The engine of the models says it without a list of problems.
+  if (isReason(details.reason)) return OF_REASON[details.reason];
   if (details.problem === "truncated_input") return "too_much_data";
   if (details.reason === "shape_too_heavy") {
     return details.limit === "time" ? "busy" : "too_much_data";

@@ -10,8 +10,11 @@ export {
   type DataModelAggregateMeasure,
   type DataModelFormulaMeasure,
   isFormulaMeasure,
+  isPlainMeasure,
   type ModelFormulaKinds,
+  measureBases,
   measureDivides,
+  measureSets,
   usesComparison,
   withOwnUnit,
 } from "./data-model-formulas";

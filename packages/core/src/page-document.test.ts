@@ -245,6 +245,25 @@ describe("documentos válidos", () => {
     "v8-page-measures",
   ])("%s valida", (name) => {
     const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(8);
+    const { schemaVersion, ...same } = fixture(name);
+    expect(schemaVersion).toBe(8);
+    expect(result.ok && result.page).toEqual(same);
+  });
+
+  it.each([
+    "v9-five-widgets",
+    "v9-all-parts",
+    "v9-empty",
+    "v9-formulas",
+    "v9-same-point",
+    "v9-date-level",
+    "v9-model-metrics",
+    "v9-own-columns",
+    "v9-page-measures",
+    "v9-model-compared",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(null);
   });
 
@@ -265,6 +284,84 @@ describe("documentos válidos", () => {
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
+  });
+});
+
+describe("a widget over a model is compared and looks at its sets (ADR 0410 and 0411)", () => {
+  const comparing = (change: (data: Json, doc: Json) => void = () => {}) => {
+    const doc = structuredClone(fixture("v9-model-compared"));
+    change(obj(widget(doc, 0).modelData), doc);
+    return doc;
+  };
+  const at = "/widgets/0/modelData";
+
+  it("before version 9 a page cannot ask for it", () => {
+    const doc = comparing();
+    doc.schemaVersion = 8;
+    expect(pathAndReason(doc)).toEqual(
+      expect.arrayContaining([
+        [`${at}/compare`, "unknown_key"],
+        [`${at}/sets`, "unknown_key"],
+      ]),
+    );
+  });
+
+  it("against another measure it asks for", () => {
+    const doc = comparing((data) => {
+      data.compare = { against: { kind: "measure", field: "unidades" } };
+      data.sort = [{ field: "venta", direction: "desc" }];
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+
+  it.each<[string, (data: Json, doc: Json) => void, [string, string][]]>([
+    [
+      "a comparison variable nobody declared",
+      (data) => {
+        data.compare = { against: { kind: "variable", name: "otra" } };
+      },
+      [[`${at}/compare/against/name`, "unknown_variable"]],
+    ],
+    [
+      "a comparison variable of another type",
+      (data) => {
+        data.compare = { against: { kind: "variable", name: "universo" } };
+      },
+      [[`${at}/compare/against/name`, "wrong_variable_type"]],
+    ],
+    [
+      "a measure the widget does not ask for, or a cut, to compare with",
+      (data) => {
+        data.compare = { against: { kind: "measure", field: "region" } };
+        delete data.sort;
+      },
+      [[`${at}/compare/against/field`, "unknown_field"]],
+    ],
+    [
+      "to order by what changed without another period",
+      (data) => {
+        delete data.compare;
+      },
+      [[`${at}/sort/0/part`, "formula_not_in_widget"]],
+    ],
+    [
+      "a set that says it is chosen with a text",
+      (data, doc) => {
+        obj(doc.variables).libre = { type: "text", default: null };
+        data.sets = [{ kind: "variable", name: "libre" }];
+      },
+      [[`${at}/sets/0/name`, "wrong_variable_type"]],
+    ],
+    [
+      "the same set twice",
+      (data) => {
+        const one = { kind: "value", value: "con_meta" };
+        data.sets = [one, one];
+      },
+      [[`${at}/sets/1`, "duplicate_name"]],
+    ],
+  ])("refuses %s", (_name, change, expected) => {
+    expect(pathAndReason(comparing(change))).toEqual(expected);
   });
 });
 
@@ -1788,11 +1885,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 9)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 10)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 9, currentVersion: 8 },
+        params: { schemaVersion: 10, currentVersion: 9 },
       },
     ]);
   });

@@ -135,6 +135,32 @@ describe("what a model loses", () => {
     expect(Object.fromEntries(dataModelLosses(model, gone).dimensions)).toEqual({ zone: null });
   });
 
+  it("a set falls with what it is made of, and so does what looks only at it", () => {
+    const { rain, warmth, rows } = model.measures;
+    const withSet = read({
+      schemaVersion: 3,
+      measures: {
+        rain,
+        warmth,
+        rows,
+        rain_there: { ...rain, sets: ["wet"] },
+        twice_there: {
+          value: { kind: "formula", formula: { kind: "measure", name: "rain_there" } },
+        },
+      },
+      sets: { wet: { label: "Wet zones", dimension: "zone", has: "warmth" } },
+    });
+    const gone = dataModelLosses(withSet, datasets({ stations: ["zone"] }));
+    expect(Object.fromEntries(gone.sets)).toEqual({ wet: "zone" });
+    expect([...gone.measures.keys()].sort()).toEqual(["rain_there", "twice_there"]);
+    const cold = dataModelLosses(withSet, datasets({ readings: ["warmth"] }));
+    expect(Object.fromEntries(cold.sets)).toEqual({ wet: "warmth" });
+    expect(lostInQuestion(withSet, cold, { ...question(["rain"]), sets: ["wet"] })).toEqual([
+      { label: "Wet zones", column: "warmth" },
+    ]);
+    expect(lostInQuestion(withSet, cold, question(["rain"]))).toEqual([]);
+  });
+
   it("a column that changed type is lost without being missing", () => {
     const changed = datasets();
     changed.set(

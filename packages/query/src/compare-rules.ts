@@ -165,6 +165,33 @@ export interface ComparisonSources {
   readonly rule: (name: string) => ComparisonRule | undefined;
 }
 
+/** What a period is compared with, as the document or the value of a variable write it. */
+export type ChosenPeriod = Exclude<PageCompare["against"], { kind: "measure" | "variable" }>;
+
+/**
+ * The period a page says to compare with, with what its variable has chosen, or `null` if it is
+ * unchosen. `at` is the path of `against` in the document.
+ */
+export function chosenPeriod(
+  against: Exclude<PageCompare["against"], { kind: "measure" }>,
+  sources: Pick<ComparisonSources, "variables" | "pageRules">,
+  at: string,
+): ChosenPeriod | null {
+  if (against.kind !== "variable") return against;
+  const { name } = against;
+  if (!Object.hasOwn(sources.variables, name)) {
+    throw comparisonProblem(`${at}/name`, "unknown_variable", { name });
+  }
+  const value = sources.variables[name];
+  if (value === null) return null;
+  const chosen = comparisonValue(value);
+  if (chosen === undefined) throw comparisonProblem(`${at}/name`, "invalid_value", { name });
+  if (chosen.kind === "rule" && !sources.pageRules.has(chosen.name)) {
+    throw comparisonProblem(`${at}/name`, "rule_not_in_page", { name: chosen.name });
+  }
+  return chosen;
+}
+
 /**
  * The comparison of a result, or `null` if the variable that decides it is unchosen. `path` is the
  * path of `compare` in the document.
@@ -176,25 +203,9 @@ export function resolveComparison(
 ): ResolvedComparison | null {
   const against = compare.against;
   if (against.kind === "measure") return { kind: "measure", field: against.field };
-
-  let chosen: Exclude<PageCompare["against"], { kind: "measure" | "variable" }>;
-  let at = `${path}/against`;
-  if (against.kind === "variable") {
-    at = `${at}/name`;
-    if (!Object.hasOwn(sources.variables, against.name)) {
-      throw comparisonProblem(at, "unknown_variable", { name: against.name });
-    }
-    const value = sources.variables[against.name];
-    if (value === null) return null;
-    const parsed = comparisonValue(value);
-    if (parsed === undefined) throw comparisonProblem(at, "invalid_value", { name: against.name });
-    chosen = parsed;
-    if (chosen.kind === "rule" && !sources.pageRules.has(chosen.name)) {
-      throw comparisonProblem(at, "rule_not_in_page", { name: chosen.name });
-    }
-  } else {
-    chosen = against;
-  }
+  const chosen = chosenPeriod(against, sources, `${path}/against`);
+  if (chosen === null) return null;
+  const at = against.kind === "variable" ? `${path}/against/name` : `${path}/against`;
 
   switch (chosen.kind) {
     case "previous_period":

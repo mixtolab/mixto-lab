@@ -55,13 +55,16 @@ import {
   isOwnName,
   measureDivides,
   type OwnColumns,
+  usesComparison,
   withOwnColumns,
 } from "@mixto/core/data-model";
 import { formulaDivides } from "@mixto/core/formula";
 import { workspace } from "@mixto/db";
 import {
   type CalendarContext,
+  type ChosenPeriod,
   calendarDateIn,
+  chosenPeriod,
   type PageCompare,
   resolveDatePreset,
   resolveRangePreset,
@@ -560,15 +563,24 @@ function withSettings(
 
 type ModelBinding = NonNullable<PageWidget["modelData"]>;
 
+/**
+ * What a widget is compared with that is not in its question: another measure of the same answer, or
+ * nothing, because what its page says could not be read.
+ */
+type ComparedApart =
+  | { readonly kind: "measure"; readonly field: string }
+  | { readonly kind: "failed"; readonly error: AppError };
+
 interface ModelAsk {
   readonly widget: string;
   readonly slots: ModelBinding["slots"];
+  readonly apart?: ComparedApart | undefined;
   /** What its rows may not give added up (ADR 0403): which ones, the published model says. */
   readonly wholes?: WholesDeclaration | undefined;
 }
 
 type ModelWidgetQuestion = Readonly<Record<string, unknown>> &
-  CutQuestion & { readonly columns?: OwnColumns };
+  CutQuestion & { readonly columns?: OwnColumns; readonly compare: ChosenPeriod | null };
 
 export interface ModelGroup {
   readonly modelId: string;
@@ -576,20 +588,48 @@ export interface ModelGroup {
   readonly asks: ModelAsk[];
 }
 
+/** What the page names and the values chosen on it: with that, a binding becomes a question. */
+interface PageChoices {
+  readonly variables: Record<string, unknown>;
+  /** The named rules the page names (`pageComparisonRuleNames`). */
+  readonly pageRules: ReadonlySet<string>;
+}
+
+/** What a widget over a model is compared with: a period goes in its question, the rest does not. */
+function comparedOf(
+  { compare }: ModelBinding,
+  choices: PageChoices,
+): { readonly period: ChosenPeriod | null; readonly apart?: ComparedApart } {
+  if (compare === undefined) return { period: null };
+  const { against } = compare;
+  if (against.kind === "measure") return { period: null, apart: against };
+  try {
+    return { period: chosenPeriod(against, choices, "/compare/against") };
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return { period: null, apart: { kind: "failed", error } };
+  }
+}
+
 /**
  * The question of a widget with the values of its variables. Which filters apply is decided as in
- * the shape of a dataset (`filterOperand`).
+ * the shape of a dataset (`filterOperand`), and the sets in the same way.
  */
 function questionOf(
   page: Pick<Page, "measures">,
   data: ModelBinding,
   variables: Record<string, unknown>,
+  period: ChosenPeriod | null,
 ): ModelWidgetQuestion {
   const columns = questionColumns(page, data);
   const filters = (data.filters ?? []).flatMap((filter): Record<string, unknown>[] => {
     if (!("value" in filter)) return [{ field: filter.field, op: filter.op }];
     const chosen = filterOperand(filter.value, variables);
     return chosen === null ? [] : [{ field: filter.field, op: filter.op, value: chosen.value }];
+  });
+  const sets = (data.sets ?? []).flatMap((set) => {
+    const chosen = filterOperand(set, variables);
+    return chosen === null ? [] : [chosen.value];
   });
   // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
@@ -599,7 +639,10 @@ function questionOf(
     filters,
     relations: data.relations ?? [],
     currency: data.currency ?? null,
-    compare: null,
+    // Two widgets may choose the same one, one of them with a variable.
+    sets: [...new Set(sets)],
+    compare: period,
+    until: period === null ? null : (data.compare?.until ?? null),
     sort: data.sort ?? [],
     limit: data.limit ?? null,
   };
@@ -609,7 +652,7 @@ function questionOf(
 export function groupModelWidgets(
   widgets: readonly PageWidget[],
   page: Pick<Page, "models" | "measures">,
-  variables: Record<string, unknown>,
+  choices: PageChoices,
   wholes: WidgetWholes = new Map(),
 ): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
@@ -620,7 +663,8 @@ export function groupModelWidgets(
     // The published document already validated that the alias exists.
     if (model === undefined) continue;
     const modelId = model.id.toLowerCase();
-    const question = questionOf(page, data, variables);
+    const { period, apart } = comparedOf(data, choices);
+    const question = questionOf(page, data, choices.variables, period);
     const key = canonical([modelId, question]);
     const group = groups.get(key) ?? { modelId, question, asks: [] };
     groups.set(key, group);
@@ -628,6 +672,7 @@ export function groupModelWidgets(
     group.asks.push({
       widget: widget.id,
       slots: data.slots,
+      ...(apart === undefined ? {} : { apart }),
       ...(needed === undefined ? {} : { wholes: needed }),
     });
   }
@@ -678,13 +723,85 @@ export function modelColumn(
   };
 }
 
+const isNumeric = ({ type }: DataModelAnswer["columns"][number]): boolean =>
+  type === "integer" || type === "decimal" || type === "float";
+
+const failed = (error: AppError): NonNullable<WidgetResult["comparison"]> => {
+  const cause = comparisonFailure(error);
+  return { failed: true, ...(cause === undefined ? {} : { cause }) };
+};
+
+/**
+ * What the figures of an answer are compared with, as a widget reads that of a dataset (ADR 0264 and
+ * 0411). `undefined`: it is not compared.
+ */
+function modelComparison(
+  model: DataModel,
+  { columns, rows, comparison, notices }: DataModelAnswer,
+  apart: ComparedApart | undefined,
+): WidgetResult["comparison"] {
+  if (apart?.kind === "failed") return failed(apart.error);
+  if (apart?.kind === "measure") {
+    const base = columns.findIndex((one) => one.name === apart.field && one.role === "measure");
+    const against = columns[base];
+    const measures = columns.filter((one) => one.role === "measure" && one !== against);
+    const compared = measures.filter(isNumeric);
+    if (against === undefined || !isNumeric(against) || compared.length === 0) {
+      return { failed: true, cause: "nothing_to_compare" };
+    }
+    return {
+      against: apart,
+      periods: null,
+      measures: compared.map((one) => one.name),
+      values: rows.map((row) => compared.map(() => row[base] ?? null)),
+    };
+  }
+  if (comparison === null) return undefined;
+  const sides = columns.flatMap((one, at) =>
+    one.part === "comparison" ? [{ name: one.name, at }] : [],
+  );
+  const lost = new Map(
+    notices.flatMap((one) =>
+      one.code === "measure_not_available" ? [[one.measure, one.reason] as const] : [],
+    ),
+  );
+  if (sides.length > 0 && sides.every(({ name }) => lost.has(name))) {
+    const late = [...lost.values()].includes("after_today");
+    return { failed: true, ...(late ? { cause: "after_today" } : {}) };
+  }
+  // One that already looks at the other period brings only its own figure, and it is not an error.
+  if (
+    sides.length === 0 &&
+    !columns.some((one) => one.role === "measure" && usesComparison(model, one.name))
+  ) {
+    return { failed: true, cause: "nothing_to_compare" };
+  }
+  const { against, current, compared, inProgress, samePoint } = comparison;
+  return {
+    against: { kind: against },
+    periods: {
+      current,
+      comparison: compared,
+      inProgress,
+      ...(samePoint === undefined ? {} : { samePoint }),
+    },
+    measures: sides.map(({ name }) => name),
+    values: rows.map((row) => sides.map(({ at }) => row[at] ?? null)),
+  };
+}
+
 /** The answer of the engine as the result a widget draws. */
 export function modelResult(
   model: DataModel,
   answer: DataModelAnswer,
   slots: ModelBinding["slots"],
+  apart?: ComparedApart,
 ): WidgetResult {
-  const names = answer.columns.map((column) => column.name);
+  // What comparing adds to each measure travels in `comparison`, as in a dataset.
+  const own = answer.columns.flatMap((column, at) =>
+    column.part === undefined ? [{ column, at }] : [],
+  );
+  const names = own.map(({ column }) => column.name);
   // Without a chosen currency, a measure with several arrives in several columns of the same name:
   // a widget cannot know which to draw, and adding them up would be wrong.
   if (new Set(names).size !== names.length) {
@@ -692,13 +809,18 @@ export function modelResult(
       details: { reason: "mixed_currencies" },
     });
   }
+  const comparison = modelComparison(model, answer, apart);
   return {
-    columns: answer.columns.map((column) => modelColumn(model, column)),
-    rows: answer.rows,
+    columns: own.map(({ column }) => modelColumn(model, column)),
+    rows:
+      own.length === answer.columns.length
+        ? answer.rows
+        : answer.rows.map((row) => own.map(({ at }) => row[at] ?? null)),
     slots,
     restRow: answer.restRow,
     rowsBeforeLimit: answer.rowsBeforeLimit,
     truncated: answer.notices.some((notice) => notice.code === "truncated"),
+    ...(comparison === undefined ? {} : { comparison }),
   };
 }
 
@@ -741,6 +863,13 @@ function tooMuchData({ details }: AppError): boolean {
  */
 const KEPT_CAUSES = ["saved_copy_missing", "needs_saved_copy", "nothing_kept"] as const;
 
+/** Asking in another way may be answered: nobody cut it, and nothing has to be waited for. */
+const ofTheQuestion = ({ code, details }: AppError): boolean =>
+  code !== "internal" &&
+  code !== "rate_limited" &&
+  details.reason !== "cancelled" &&
+  !KEPT_CAUSES.some((cause) => cause === details.reason);
+
 /**
  * The field a widget asks for and is not there, by the name it is asked with: a column of its
  * dataset, or a metric or a cut of its model. It is not told apart from one whoever asks cannot see.
@@ -779,10 +908,7 @@ export function errorPart(widget: string, error: AppError, naming = false): Widg
 
 /** The comparison as a widget receives it: without what only serves the engine. */
 function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult["comparison"]> {
-  if (!outcome.ok) {
-    const cause = comparisonFailure(outcome.error);
-    return { failed: true, ...(cause === undefined ? {} : { cause }) };
-  }
+  if (!outcome.ok) return failed(outcome.error);
   const { against, measures, values, periods } = outcome.comparison;
   // The engine delivers the previous year as a one-year shift: it is named for what it is, whether
   // the page or a saved rule asked for it that way.
@@ -935,7 +1061,9 @@ async function* serve(
   const wholes = forAgent ? undefined : open.page.wholes;
   const { datasets } = open.page.document;
   const groups = groupWidgets(open.widgets, datasets, values.param, variables, { wholes, fields });
-  const modelGroups = groupModelWidgets(open.widgets, open.page.document, values.shape, wholes);
+  const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
+  const choices = { variables: values.shape, pageRules };
+  const modelGroups = groupModelWidgets(open.widgets, open.page.document, choices, wholes);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
   const failureOf = (error: unknown, context: Record<string, string>): AppError => {
@@ -949,7 +1077,6 @@ async function* serve(
     return error;
   };
 
-  const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
   // Whoever only sees the page runs its datasets through it (ADR 0183): the engine checks that the
   // published version declares them.
   const via = { pageId: open.page.view.id };
@@ -1127,12 +1254,30 @@ async function* serve(
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
 
+  /**
+   * The answer to a question that compares. If it cannot be answered with the other period, it is asked
+   * without it: the current figures arrive all the same, and only the comparison is left failed, as in a
+   * dataset. What fails because of something else fails the same again, and that is what is told.
+   */
+  const askCompared = async (group: ModelGroup) => {
+    const { modelId, question } = group;
+    try {
+      return { ...(await askModel(modelId, question)), failure: undefined };
+    } catch (error) {
+      if (question.compare === null || !isAppError(error) || !ofTheQuestion(error)) throw error;
+      const plain = await askModel(modelId, { ...question, compare: null, until: null });
+      return { ...plain, failure: { kind: "failed", error } as const };
+    }
+  };
+
   /** The wholes of the widgets of a group, one question after the other: each one takes a turn. */
   const wholesOf = async (group: ModelGroup, model: DataModel) => {
     const answers = new Map<string, Awaited<ReturnType<typeof askModel>> | null>();
     const found = new Map<ModelAsk, Record<string, WidgetResult | null>>();
     for (const ask of group.asks) {
-      const wanted = modelWholes(model, group.question, ask.slots, ask.wholes ?? {});
+      // A whole says how much all the parts are: only the parts are compared, as in a dataset.
+      const whole = { ...group.question, compare: null, until: null };
+      const wanted = modelWholes(model, whole, ask.slots, ask.wholes ?? {});
       const own: Record<string, WidgetResult | null> = {};
       for (const { name, question, slots } of wanted) {
         const key = canonical(question);
@@ -1155,11 +1300,13 @@ async function* serve(
 
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model, saved, asOf } = await askModel(group.modelId, group.question);
+      const { answer, model, saved, asOf, failure } = await askCompared(group);
       const found = await wholesOf(group, model);
-      const notices = [...new Set(answer.notices.map((notice) => notice.code))].filter(
-        (code) => code !== "truncated",
+      // A figure without the one it is compared with is there: each chart says that of its own.
+      const own = answer.notices.filter(
+        (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),
       );
+      const notices = [...new Set(own.map((notice) => notice.code))];
       return group.asks.map((ask) => {
         const own = found.get(ask);
         try {
@@ -1167,7 +1314,7 @@ async function* serve(
             widget: ask.widget,
             status: "ok",
             data: {
-              main: modelResult(model, answer, ask.slots),
+              main: modelResult(model, answer, ask.slots, ask.apart ?? failure),
               extra: {},
               ...(own === undefined ? {} : { wholes: own }),
             },

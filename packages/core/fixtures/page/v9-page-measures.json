@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 9,
+  "title": "Medidas de la página",
+  "datasets": {},
+  "variables": {},
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "clima",
+        "measures": [
+          "lluvia",
+          "_agua_por_estacion"
+        ],
+        "by": [
+          {
+            "dimension": "region"
+          }
+        ],
+        "sort": [
+          {
+            "field": "_agua_por_estacion",
+            "direction": "desc"
+          }
+        ],
+        "slots": {
+          "columns": [
+            "region",
+            "lluvia",
+            "_agua_por_estacion"
+          ]
+        }
+      }
+    },
+    {
+      "id": "w2",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 6,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 6,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 6,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "clima",
+        "measures": [
+          "_altura"
+        ],
+        "by": [
+          {
+            "dimension": "_zona"
+          }
+        ],
+        "slots": {
+          "columns": [
+            "_zona",
+            "_altura"
+          ]
+        },
+        "columns": {
+          "_zona": {
+            "kind": "dimension",
+            "table": "estaciones",
+            "column": "zona"
+          }
+        }
+      }
+    }
+  ],
+  "models": {
+    "clima": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  },
+  "measures": {
+    "_agua_por_estacion": {
+      "model": "clima",
+      "label": "Agua por estación",
+      "description": "Milímetros caídos por cada estación que midió.",
+      "formula": {
+        "kind": "call",
+        "fn": "divide",
+        "args": [
+          {
+            "kind": "measure",
+            "name": "lluvia"
+          },
+          {
+            "kind": "measure",
+            "name": "_estaciones"
+          }
+        ]
+      },
+      "format": {
+        "kind": "number",
+        "decimals": 1,
+        "unit": "mm"
+      }
+    },
+    "_estaciones": {
+      "model": "clima",
+      "label": "Estaciones que midieron",
+      "formula": {
+        "kind": "call",
+        "fn": "countunique",
+        "args": [
+          {
+            "kind": "column",
+            "table": "mediciones",
+            "name": "estacion_id"
+          }
+        ]
+      }
+    },
+    "_altura": {
+      "model": "clima",
+      "label": "Altura media",
+      "formula": {
+        "kind": "call",
+        "fn": "average",
+        "args": [
+          {
+            "kind": "column",
+            "table": "estaciones",
+            "name": "Altura (m)"
+          }
+        ]
+      },
+      "overTime": "last"
+    }
+  }
+}

@@ -27,6 +27,7 @@ import { shapeError } from "../shape";
 import { type ComparedPeriod, comparedPeriod } from "./compared";
 import { modelError } from "./errors";
 import { checkPolicy, type Prepared, type PreparedTable } from "./prepare";
+import type { SetsRead } from "./sets";
 import type { SummaryPick } from "./summary";
 import { bucketExpression, dateLiteral, dayStartLiteral, daysBetween, localDayOf } from "./time";
 import type { ModelPlace } from "./types";
@@ -66,6 +67,7 @@ export class Engine {
   private clock: { readonly settings: FormulaSettings; readonly timezone: string } | null = null;
   private readonly answers = new Map<string, Promise<unknown>>();
   private compared: ComparedPeriod | null = null;
+  private read: SetsRead = { found: new Map(), told: [] };
 
   private constructor(
     readonly prepared: Prepared,
@@ -83,7 +85,17 @@ export class Engine {
   within(locations: ReadonlySet<string>): Engine {
     const engine = new Engine(this.prepared, locations);
     engine.compared = this.compared;
+    engine.read = this.read;
     return engine;
+  }
+
+  /** The values of the sets the question looks at. They are read once, before calculating. */
+  async readSets(read: () => Promise<SetsRead>): Promise<void> {
+    this.read = await read();
+  }
+
+  get sets(): SetsRead {
+    return this.read;
   }
 
   /** Against which period the question is compared, or `null` if against none. */
