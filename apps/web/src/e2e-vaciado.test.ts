@@ -3,9 +3,16 @@
  * empties the database before starting, and the app keeps running: it may have a transaction of the
  * previous walkthrough halfway. The emptying has to wait for it, not cut it.
  */
-import { closeDatabase, createDatabase, type Database, workspace } from "@mixto/db";
+import {
+  closeDatabase,
+  connection,
+  createDatabase,
+  type Database,
+  queryJob,
+  workspace,
+} from "@mixto/db";
 import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
-import { count, sql } from "drizzle-orm";
+import { count, getTableName, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FlowsInstance } from "../e2e/env";
 import { insertWorkspace } from "./server/test-helpers";
@@ -85,5 +92,33 @@ describe("el vaciado de los recorridos con la app en marcha", () => {
       sql`select tgname from pg_trigger where not tgisinternal and tgenabled <> 'O'`,
     );
     expect(apagados.rows).toEqual([]);
+  });
+
+  it("an app transaction that reads one table and then another, in either order, is not cut", async () => {
+    // The two of the run-queue claim. The emptying takes the tables in the order the catalog lists
+    // them, so one of these two directions always goes against it, whatever that order is.
+    for (const [first, second] of [
+      [queryJob, connection],
+      [connection, queryJob],
+    ] as const) {
+      let emptying: Promise<unknown> = Promise.resolve("did not run");
+      const cut = await app
+        .transaction(async (tx) => {
+          await tx.select({ n: count() }).from(first);
+          emptying = resetInstallation(which).then(
+            () => "emptied",
+            (error: unknown) => error,
+          );
+          await hasta(async () => (await esperandoPor(getTableName(first))) > 0);
+          await tx.select({ n: count() }).from(second);
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(cut).toBeNull();
+      expect(await emptying).toBe("emptied");
+    }
   });
 });
