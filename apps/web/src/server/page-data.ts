@@ -502,13 +502,16 @@ export function groupWidgets(
       needed.wholes?.get(widget.id) ?? {},
       columnAggregations(request, []),
       needed.fields,
+      data.compare !== undefined,
     );
     const slots = [data, ...Object.values(data.extra ?? {})].map((result) => result.slots);
     group.asks.push({
       widget: widget.id,
       main,
       extra,
-      wholes: new Map([...asked].map(([name, whole]) => [name, add(whole, undefined, at)])),
+      wholes: new Map(
+        [...asked].map(([name, whole]) => [name, add(whole, data.compare, `${at}/compare`)]),
+      ),
       chosen: chosenNames(slots, variables, params),
     });
   }

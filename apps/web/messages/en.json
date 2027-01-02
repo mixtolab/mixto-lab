@@ -3415,10 +3415,18 @@
       "metricsOf": "Measures of “{name}”"
     },
     "filters": {
-      "title": "Page filters",
+      "title": "What it filters",
       "filters": "Filters {count} of {total} pieces",
       "nothing": "Filters nothing",
-      "idle": "“{name}” filters nothing",
+      "quoted": "“{name}”",
+      "idle": "{count, plural, one {{names} filters nothing} other {{names} filter nothing}}",
+      "start": {
+        "title": "What it starts with",
+        "hint": "To start with something else, choose it on the page and come back here.",
+        "withThis": "Start with {value}",
+        "withNothing": "Start with nothing chosen",
+        "notDrawn": "It will be known when the page can be seen."
+      },
       "idleHint": "Whoever reads the page will choose a value and the figures will not change. You can publish anyway.",
       "dataset": "Table it filters",
       "column": "Column it filters",

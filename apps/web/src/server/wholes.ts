@@ -3,6 +3,10 @@
  * which whole they are parts of. When adding up the parts gives it, nothing else is asked; when it may
  * not (an average, a ratio, a distinct count), the same calculation is asked again with fewer cuts,
  * over the same rows.
+ *
+ * Compared with another period, the parts that arrive are those of now: one that is no longer there
+ * does not come, and what it was worth is in the whole of then. The whole is asked with its
+ * comparison too, also when the parts add up to it (ADR 0404).
  */
 import { type GroupEntry, groupField, type PageWidget } from "@mixto/core";
 import type { DataModel, DataModelMeasure } from "@mixto/core/data-model";
@@ -74,6 +78,7 @@ export function shapeWholes(
   wholes: WholesDeclaration,
   calculations: ReadonlyMap<string, Aggregation>,
   fields: ShapeContext["fields"],
+  compared = false,
 ): ReadonlyMap<string, ShapeRequest> {
   const { shape } = request;
   const slots = chosenSlots(request.slots, fields);
@@ -86,10 +91,15 @@ export function shapeWholes(
     const agg = calculations.get(field);
     return agg !== undefined && ADDS.has(agg);
   });
-  if (shape === undefined || slots === null || cuts.length === 0 || adds) return new Map();
+  if (shape === undefined || slots === null || cuts.length === 0) return new Map();
   const { groupBy: _cuts, sort: _sort, limit: _limit, ...calculated } = shape;
+  // Of what a cap of rows gathers, nobody knows which part each one was of: only the whole adds up.
+  const gathers = shape.limit !== undefined;
+  const needed = fewerCuts(slots, wholes, cuts, groupField).filter(
+    ({ kept }) => !adds || compared || (gathers && kept.length > 0),
+  );
   return new Map(
-    fewerCuts(slots, wholes, cuts, groupField).map(({ name, kept, slots }) => [
+    needed.map(({ name, kept, slots }) => [
       name,
       { shape: { ...calculated, ...(kept.length === 0 ? {} : { groupBy: kept }) }, slots },
     ]),
@@ -130,12 +140,12 @@ export function modelWholes<Question extends CutQuestion>(
   wholes: WholesDeclaration,
 ): readonly { readonly name: string; readonly question: Question; readonly slots: ModelSlots }[] {
   const whole = question.limit === null || question.limit.rest;
-  if (whole && question.measures.every((name) => modelAdds(model, name))) return [];
-  return fewerCuts(slots, wholes, question.by, ({ dimension }) => dimension).map(
-    ({ name, kept, slots }) => ({
+  const adds = whole && question.measures.every((name) => modelAdds(model, name));
+  return fewerCuts(slots, wholes, question.by, ({ dimension }) => dimension)
+    .filter(({ kept }) => !adds || (question.limit !== null && kept.length > 0))
+    .map(({ name, kept, slots }) => ({
       name,
       question: { ...question, by: kept, sort: [], limit: null },
       slots,
-    }),
-  );
+    }));
 }

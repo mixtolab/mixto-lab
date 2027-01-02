@@ -44,6 +44,7 @@ import { comparisonRule, type Database, datasetVersion, queryRun, workspace } fr
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
 import { type PageCompare, resultMemoryBytes } from "@mixto/query";
+import type { WidgetData, WidgetResult } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
 import { comparedName } from "@mixto/widgets-kit/compared-name";
 import { eq, sql } from "drizzle-orm";
@@ -2065,9 +2066,14 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     ]);
   });
 
-  /** What the widget receives, already through the page data route. */
-  async function received(who: Actor, widget: object, maxRows?: number) {
-    const deps = { db, widgets: mockRegistry(), reviewer: runner };
+  /** All the data of the widget, already through the page data route. */
+  async function delivered(
+    who: Actor,
+    widget: object,
+    maxRows?: number,
+    widgets = mockRegistry(),
+  ): Promise<WidgetData | string> {
+    const deps = { db, widgets, reviewer: runner };
     const made = await createPage(deps, ana, {
       workspaceId,
       name: `Tablero ${uuidv7().slice(-6)}`,
@@ -2094,10 +2100,42 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
       runner,
     });
     for await (const part of provide(open)) {
-      return part.status === "ok" ? part.data.main : part.status;
+      return part.status === "ok" ? part.data : part.status;
     }
     return "nada";
   }
+
+  /** What the widget draws of it. */
+  async function received(who: Actor, widget: object, maxRows?: number) {
+    const found = await delivered(who, widget, maxRows);
+    return typeof found === "string" ? found : found.main;
+  }
+
+  it("what a part that is gone was worth is in the whole it was part of (ADR 0404)", async () => {
+    // In February only beta sold under 30 (20.00), and in March only alfa did (7.00).
+    const small = { field: "monto", op: "lt", value: { kind: "value", value: 30 } };
+    const parts = {
+      ...total,
+      type: "table",
+      data: {
+        ...total.data,
+        shape: { groupBy: ["tienda"], measures: [SUM], filters: [small] },
+        slots: { rows: ["tienda"], values: ["total"] },
+      },
+    };
+    const registry = mockRegistry({ table: { all: {} } });
+    const data = await delivered(ana, parts, undefined, registry);
+    if (typeof data === "string") throw new Error(data);
+    const before = (result: WidgetResult | null | undefined) => {
+      const comparison = result?.comparison;
+      return comparison && "values" in comparison ? comparison.values : null;
+    };
+    expect(data.main.rows).toEqual([["alfa", "7.00"]]);
+    expect(before(data.main)).toEqual([[null]]);
+    // It went down 13, and the parts that arrive only know of a new one.
+    expect(data.wholes?.all?.rows).toEqual([["7.00"]]);
+    expect(before(data.wholes?.all)).toEqual([["20.00"]]);
+  });
 
   async function read(who: Actor, maxRows?: number) {
     const got = await received(who, total, maxRows);

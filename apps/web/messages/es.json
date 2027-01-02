@@ -3415,11 +3415,19 @@
       "metricsOf": "Medidas de «{name}»"
     },
     "filters": {
-      "title": "Filtros de la página",
+      "title": "Qué filtra",
       "filters": "Filtra {count} de {total} piezas",
       "nothing": "No filtra nada",
-      "idle": "«{name}» no filtra nada",
+      "quoted": "«{name}»",
+      "idle": "{count, plural, one {{names} no filtra nada} other {{names} no filtran nada}}",
       "idleHint": "Quien lea la página elegirá un valor y las cifras no cambiarán. Puedes publicar igual.",
+      "start": {
+        "title": "Con qué empieza",
+        "hint": "Para que empiece con otra cosa, elígela en la página y vuelve aquí.",
+        "withThis": "Empezar con {value}",
+        "withNothing": "Empezar sin elegir nada",
+        "notDrawn": "Se sabrá cuando la página se pueda ver."
+      },
       "dataset": "Tabla que filtra",
       "column": "Columna que filtra",
       "choose": "Elige una",

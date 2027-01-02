@@ -46,7 +46,7 @@ import {
   writeDraft,
 } from "@/lib/page-editor/drafts";
 import { convert, widgetIn } from "@/lib/page-editor/edit-widget";
-import { idleControls, suppliedParameters } from "@/lib/page-editor/filters";
+import { hasFigures, idleControls, suppliedParameters } from "@/lib/page-editor/filters";
 import {
   canRedo,
   canUndo,
@@ -87,7 +87,7 @@ import { DataLinks } from "./data-links";
 import { DataList } from "./data-list";
 import { EditorBar } from "./editor-bar";
 import { useAutoTitle } from "./field-names";
-import { FiltersPanel, useControlName } from "./filters-panel";
+import { useControlName } from "./filters-panel";
 import { GalleryPreview } from "./gallery-preview";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { MeasureCard } from "./measure-card";
@@ -253,7 +253,10 @@ export function PageEditor({
   const ahead = live !== null && (dirty || live.number !== saved.number);
   const [comparing, setComparing] = useState(false);
   const publishable = review.kind === "checked" && review.check.publishable;
-  const idle = useMemo(() => (document === null ? [] : idleControls(document)), [document]);
+  const idle = useMemo(
+    () => (document === null || !hasFigures(document) ? [] : idleControls(document)),
+    [document],
+  );
   const controlName = useControlName(sources.widgets);
   const filtersText = useTranslations("pages.filters");
 
@@ -906,16 +909,20 @@ export function PageEditor({
           models={models}
         />
       ) : null}
-      {idle.map((control) => (
+      {idle.length === 0 ? null : (
         <Notice
-          key={control.id}
           tone="warning"
           toneLabel={t("tones.warning")}
-          title={filtersText("idle", { name: controlName(control) })}
+          title={filtersText("idle", {
+            count: idle.length,
+            names: new Intl.ListFormat(locale).format(
+              idle.map((control) => filtersText("quoted", { name: controlName(control) })),
+            ),
+          })}
         >
           {filtersText("idleHint")}
         </Notice>
-      ))}
+      )}
     </div>
   );
 
@@ -1062,6 +1069,8 @@ export function PageEditor({
                 datasets={sources.datasets}
                 models={models}
                 formatLocale={formatLocale}
+                format={format}
+                variables={drawn?.view.variables ?? []}
                 sized={frame === "card" || frame === "plain"}
                 onChange={(next, about) =>
                   write(next, about === undefined ? null : `${selected}:${about}`)
@@ -1168,14 +1177,6 @@ export function PageEditor({
             </div>
             {view !== "preview" ? null : (
               <>
-                <FiltersPanel
-                  document={document}
-                  widgets={sources.widgets}
-                  datasets={sources.datasets}
-                  models={models}
-                  disabled={busy !== null}
-                  onApply={write}
-                />
                 <section
                   aria-label={t("previewLabel")}
                   className={`min-w-0 rounded-theme-large [&_[data-uses]]:rounded-theme-large [&_[data-uses]]:outline-2 [&_[data-uses]]:outline-primary/50 ${desk.dragged === null ? "" : "outline-2 outline-primary/40 outline-dashed outline-offset-4"}`}

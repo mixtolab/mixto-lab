@@ -2513,6 +2513,30 @@ describe("what the parts of something make together (ADR 0403)", () => {
     expect(figure(data.wholes?.all)).toBe(120);
   });
 
+  it("what a cap of rows gathers is asked of each part, also when it adds up (ADR 0404)", async () => {
+    const capped = (limit?: object) => ({
+      shape: {
+        groupBy: ["region", "monto"],
+        measures: [{ name: "figure", agg: "sum", field: "monto" }],
+        sort: [{ field: "monto", direction: "desc" }],
+        ...(limit ? { limit } : {}),
+      },
+      slots: { rows: ["region", "monto"], values: ["figure"] },
+    });
+    const data = await read(capped({ count: 1, rest: true }));
+    // Of the 95.50 it gathers, nobody says how much is of each region: the source does.
+    expect(data.main.rows).toHaveLength(2);
+    expect(new Map(data.wholes?.each?.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+      new Map([
+        ["norte", 135],
+        ["sur", 80.5],
+      ]),
+    );
+    expect(data.wholes).not.toHaveProperty("all");
+    expect(source.activity.queries).toBe(1);
+    expect(await read(capped())).not.toHaveProperty("wholes");
+  });
+
   it("a ratio is worked out again", async () => {
     const formula = (text: string) => {
       const parsed = parseFormula(text, { kind: "dataset", isMeasure: (one) => one === "venta" });

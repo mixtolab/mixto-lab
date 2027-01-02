@@ -13,6 +13,7 @@ import {
   type Page,
   type PageOperation,
   type PageVariableType,
+  type PageVariableValue,
   pageDocument,
 } from "@mixto/core";
 import { isRecord, nameFrom } from "./document";
@@ -177,7 +178,7 @@ function writtenBy(document: DocumentObject, widget: unknown): string | null {
 }
 
 /** A control: it writes a variable on change, or returns some to their value. */
-const isControl = (document: DocumentObject, widget: unknown) =>
+export const isControl = (document: DocumentObject, widget: unknown) =>
   writtenBy(document, widget) !== null ||
   list(record(widget).interactions).some((one) => record(one).action === "clear_variables");
 
@@ -743,6 +744,22 @@ export function applyFilterOperations(
   const applied = applyPageChange(page, { operations });
   return applied.ok ? { ...applied.page, schemaVersion: pageDocument.currentVersion } : null;
 }
+
+/** The page with that value as the one a variable starts with; `null` if it does not take it (ADR 0434). */
+export function startWith(
+  document: DocumentObject,
+  variable: string,
+  value: PageVariableValue,
+): DocumentObject | null {
+  const declared = record(document.variables)[variable];
+  if (!isRecord(declared)) return null;
+  return applyFilterOperations(document, [
+    { op: "variable.set", name: variable, value: { ...declared, default: value } },
+  ]);
+}
+
+/** Whether the page has something a filter could filter: without it, that none does is no news. */
+export const hasFigures = (document: DocumentObject): boolean => figures(document).length > 0;
 
 /** The page with that widget connected to (or disconnected from) that control. */
 export function connect(

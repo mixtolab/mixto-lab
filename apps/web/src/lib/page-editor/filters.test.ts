@@ -5,7 +5,14 @@ import { editorWidgetTypes } from "@/server/page-editor";
 import { buildWidgetRegistry } from "@/server/widgets";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import { emptyPageDocument } from "./document";
-import { connect, filterControls, filterTargets, idleControls } from "./filters";
+import {
+  connect,
+  filterControls,
+  filterTargets,
+  hasFigures,
+  idleControls,
+  startWith,
+} from "./filters";
 import { addWidget, type WidgetChoice } from "./insert-widget";
 import type { DocumentObject, EditorDataset, EditorModel } from "./model";
 
@@ -258,6 +265,28 @@ describe("a filter added from the gallery (issue 84)", () => {
         variables: ["control_select", "control_date_range"],
       },
     ]);
+  });
+
+  it("starts with what is chosen on the page, and with nothing (ADR 0434)", () => {
+    const page = dates(card(emptyPageDocument("P")));
+    const [control] = filterControls(page);
+    const name = control?.variable ?? "";
+    const started = (document: DocumentObject | null) =>
+      (document?.variables as Record<string, { default: unknown }> | undefined)?.[name]?.default;
+    const month = { kind: "relative", preset: "this_month", days: null, previous: true } as const;
+    const next = startWith(page, name, month);
+    expect(started(next)).toEqual(month);
+    expect(next?.widgets).toEqual(page.widgets);
+    expect(started(startWith(next ?? page, name, null))).toBeNull();
+    // What that variable cannot be is not written, and one that is not there does not appear.
+    expect(startWith(page, name, "Norte")).toBeNull();
+    expect(startWith(page, "other", null)).toBeNull();
+  });
+
+  it("that they filter nothing is only news in a page with something to filter", () => {
+    const alone = select(emptyPageDocument("P"));
+    expect([hasFigures(alone), idleControls(alone).length]).toEqual([false, 1]);
+    expect(hasFigures(card(alone))).toBe(true);
   });
 
   it("names the controls that filter nothing", () => {
