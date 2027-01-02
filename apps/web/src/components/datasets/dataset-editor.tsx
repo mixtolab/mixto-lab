@@ -115,6 +115,13 @@ const failureNotice = (key: ErrorKey, failure: Pick<ApiFailure, "run">): Notice 
 /** How the table is looked at: only its rows, or also the query they come from. */
 type View = "rows" | "sql";
 
+/** Which query is run: the one being written, or the one readers see. */
+type RunSource = "draft" | "published";
+interface VersionInput {
+  readonly note: string | null;
+  readonly publish: boolean;
+}
+
 /** Why there are no rows to see yet, when nothing failed. */
 type Unread = "empty" | "costs" | "values" | "stopped" | "failed" | "blocked";
 
@@ -200,7 +207,7 @@ export function DatasetEditor({
   const [staleDraft, setStaleDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<VersionSummaryDto | null>(null);
-  const [runSource, setRunSource] = useState<"draft" | "published">("draft");
+  const [runSource, setRunSource] = useState<RunSource>("draft");
   const offerReview = !versions.length && !definition.columns.length && runSource === "draft";
   /** The parameters of the published version, which are those that hold on running it. */
   const [publishedParameters, setPublishedParameters] = useState<{
@@ -220,6 +227,14 @@ export function DatasetEditor({
   const [unread, setUnread] = useState<Unread | null>(null);
   /** The query those rows come from: with another one written, they are from before. */
   const [readQuery, setReadQuery] = useState<string | null>(null);
+  /** The query the columns of the definition are of: with another one, nobody knows its columns. */
+  const [columnsFrom, setColumnsFrom] = useState<string | null>(() =>
+    initial.draft.dirty || initial.draft.definition.columns.length === 0
+      ? null
+      : initial.draft.query,
+  );
+  /** The version that is saved as soon as the columns of its query are known (ADR 0465). */
+  const [waiting, setWaiting] = useState<VersionInput | null>(null);
   /** What was asked for to bring them. */
   const [readWith, setReadWith] = useState<RowsAsked | null>(null);
   /** What the app just wrote in the query, until its rows are read. */
@@ -242,6 +257,7 @@ export function DatasetEditor({
     ask: ReadConfirmationAsk;
     /** The rows were asked for, not running the query. */
     again: boolean;
+    from: RunSource;
   } | null>(null);
   /** What uses the table. `null`: not known yet. */
   const [usages, setUsages] = useState<readonly TableUsage[] | null>(null);
@@ -515,7 +531,7 @@ export function DatasetEditor({
   const { pending: impact, check: checkImpact, close: closeImpact } = usePublishImpact();
 
   /** `warned`: the person already saw what stops working. */
-  const onSaveVersion = (input: { note: string | null; publish: boolean }, warned = false) =>
+  const onSaveVersion = (input: VersionInput, warned = false) =>
     guarded(async () => {
       const current = await saveDraft(true);
       if (current === null) return;
@@ -546,6 +562,26 @@ export function DatasetEditor({
       );
     });
 
+  /**
+   * A version says which columns its query brings, and what uses the table goes by them: with a query
+   * nobody has run yet, it is run first (ADR 0465).
+   */
+  const onFreeze = (input: VersionInput) => {
+    if (columnsFrom === query) return void onSaveVersion(input);
+    setPublishing(false);
+    setWaiting(input);
+    void run("direct", undefined, false, "draft");
+  };
+  /** It could not be read: what waited for it is not saved, and the screen says why. */
+  const stopWaiting = () => setWaiting(null);
+  // The save goes with the columns that have just arrived, which are only there in the next drawing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it waits for is that the run ends
+  useEffect(() => {
+    if (waiting === null || running || columnsFrom !== query) return;
+    setWaiting(null);
+    void onSaveVersion(waiting);
+  }, [waiting, running, columnsFrom, query]);
+
   const onPublish = (version: VersionSummaryDto, warned = false) =>
     guarded(async () => {
       if (!warned) {
@@ -565,6 +601,7 @@ export function DatasetEditor({
       if (!response.ok) return fail(response);
       setQuery(response.value.query);
       setDefinition(response.value.definition);
+      setColumnsFrom(response.value.definition.columns.length === 0 ? null : response.value.query);
       setRevision(response.value.revision);
       setSaved({
         query: response.value.query,
@@ -643,6 +680,7 @@ export function DatasetEditor({
     setLast(result);
     setReadWith(asked);
     setReadQuery(from);
+    if (from !== null) setColumnsFrom(from);
     setUnread(null);
     setReadAt(
       result.saved
@@ -670,7 +708,9 @@ export function DatasetEditor({
     if (signal.aborted) return;
     setOpening(false);
     if (response.ok) return showRows(response.value, draft.query, asked);
-    if (response.confirm) return setPending({ mode: "direct", ask: response.confirm, again: true });
+    if (response.confirm) {
+      return setPending({ mode: "direct", ask: response.confirm, again: true, from: runSource });
+    }
     if (response.reason === "nothing_kept") return setUnread("costs");
     setUnread(unreadBy(errorKey(response), canManageAccess));
     if (response.status === 404 || response.status === 501) {
@@ -706,18 +746,19 @@ export function DatasetEditor({
     mode: "direct" | "background" = "direct",
     accepted?: { bytesRead: number | null },
     again = false,
+    from: RunSource = runSource,
   ) => {
-    if (working.current) return;
+    if (working.current) return stopWaiting();
     // What was asked for goes before what came on its own.
     abortOpening.current?.abort();
     setOpening(false);
     setNotice(null);
     setPending(null);
-    const parameters =
-      runSource === "draft" ? definition.parameters : await loadPublishedParameters();
+    const parameters = from === "draft" ? definition.parameters : await loadPublishedParameters();
     if (parameters === null) return;
     const built = buildRunParams(parameters, inputs);
     if (built.invalid.length > 0) {
+      stopWaiting();
       return setNotice({
         kind: "error",
         key: "invalidParameters",
@@ -725,6 +766,7 @@ export function DatasetEditor({
       });
     }
     if (built.missing.length > 0) {
+      stopWaiting();
       return setNotice({
         kind: "error",
         key: "missingParameters",
@@ -740,8 +782,8 @@ export function DatasetEditor({
     // Running the query, on the other hand, is how its columns are measured.
     const measures = !again || localDirty;
     try {
-      if (runSource === "draft" && (await saveDraft()) === null) return;
-      const asked: RowsAsked = { datasetId, source: runSource, params: built.params };
+      if (from === "draft" && (await saveDraft()) === null) return stopWaiting();
+      const asked: RowsAsked = { datasetId, source: from, params: built.params };
       const request = {
         ...asked,
         ...(accepted === undefined ? {} : { confirmRead: accepted }),
@@ -758,12 +800,15 @@ export function DatasetEditor({
             );
       if (!response.ok) {
         // The engine asks to confirm the read: nothing ran. What it said is shown and it waits.
-        if (response.confirm) return setPending({ mode, ask: response.confirm, again });
+        if (response.confirm) return setPending({ mode, ask: response.confirm, again, from });
         const rewritten = takeRewritten();
         // Without the query engine (yet) the route does not exist: it is said apart, not as an
         // error.
         setUnread(unreadBy(errorKey(response), canManageAccess));
         const unavailable = response.status === 404 || response.status === 501;
+        // Where nothing can be run, the text is kept all the same: there is no other way to know more.
+        if (unavailable) setColumnsFrom(query);
+        else stopWaiting();
         const key: ErrorKey = unavailable ? "unavailable" : errorKey(response);
         setNotice({
           ...(unavailable
@@ -775,7 +820,7 @@ export function DatasetEditor({
       }
       const result = response.value;
       // Those of the published version say nothing of the query that is being written.
-      showRows(result, runSource === "draft" ? query : null, asked);
+      showRows(result, from === "draft" ? query : null, asked);
       const rewritten = takeRewritten();
       if (rewritten !== null) {
         const rows = result.rows.length;
@@ -790,8 +835,7 @@ export function DatasetEditor({
       // The result columns become those of the dataset (they are saved with the draft) and keep
       // their settings. If they do not fit (more columns than the cap), the definition stays the
       // same.
-      const read =
-        runSource === "draft" ? measuredColumns(result.columns, definition.columns) : null;
+      const read = from === "draft" ? measuredColumns(result.columns, definition.columns) : null;
       if (read) {
         setRenamedColumns(read.adjusted);
         if (offerReview && reviewDates) {
@@ -807,7 +851,7 @@ export function DatasetEditor({
         }
       }
       // Running the published one may mark (or unmark) the schema change on the server.
-      if (runSource === "published") await refreshSchemaChange();
+      if (from === "published") await refreshSchemaChange();
     } finally {
       abortRun.current = null;
       // It ended, well or badly: whatever ran is already in the server history.
@@ -1090,6 +1134,7 @@ export function DatasetEditor({
           ask={pending.ask}
           onCancel={() => {
             setPending(null);
+            stopWaiting();
             if (last === null) setUnread("costs");
             // Without reading it, the table goes on being the one that is seen.
             const own = rewriting.current;
@@ -1097,7 +1142,12 @@ export function DatasetEditor({
             if (own !== null && own.after === query) setQuery(own.before);
           }}
           onConfirm={() =>
-            void run(pending.mode, { bytesRead: pending.ask.estimatedBytesRead }, pending.again)
+            void run(
+              pending.mode,
+              { bytesRead: pending.ask.estimatedBytesRead },
+              pending.again,
+              pending.from,
+            )
           }
         />
       ) : null}
@@ -1233,7 +1283,11 @@ export function DatasetEditor({
               open={publishing}
               onOpenChange={setPublishing}
               trigger={
-                <button type="button" disabled={busy || !publishable} className={buttonPrimary}>
+                <button
+                  type="button"
+                  disabled={busy || waiting !== null || !publishable}
+                  className={buttonPrimary}
+                >
                   {t("actions.publish")}
                 </button>
               }
@@ -1241,7 +1295,7 @@ export function DatasetEditor({
               <SaveVersionForm
                 busy={busy}
                 publishedChanged={draftMeta.publishedChanged}
-                onSave={(input) => void onSaveVersion(input)}
+                onSave={onFreeze}
               />
             </Popover>
           </WorkbenchBar>
