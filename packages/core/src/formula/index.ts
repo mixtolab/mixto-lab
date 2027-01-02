@@ -5,6 +5,7 @@
  */
 export * from "./catalog";
 export * from "./check";
+export * from "./columns";
 export * from "./dates";
 export * from "./divides";
 export * from "./empties";

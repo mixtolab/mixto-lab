@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 7,
+  "parameters": [],
+  "columns": [
+    {
+      "name": "region",
+      "type": "text",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "ventas",
+      "type": "decimal",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "measure"
+    },
+    {
+      "name": "fecha",
+      "type": "date",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "neta",
+      "type": "float",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "measure",
+      "formula": {
+        "kind": "call",
+        "fn": "divide",
+        "args": [
+          {
+            "kind": "column",
+            "name": "ventas"
+          },
+          {
+            "kind": "value",
+            "type": "decimal",
+            "value": "1.19"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tramo",
+      "type": "text",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension",
+      "formula": {
+        "kind": "call",
+        "fn": "case",
+        "args": [
+          {
+            "kind": "call",
+            "fn": "less",
+            "args": [
+              {
+                "kind": "column",
+                "name": "neta"
+              },
+              {
+                "kind": "value",
+                "type": "integer",
+                "value": "1000"
+              }
+            ]
+          },
+          {
+            "kind": "value",
+            "type": "text",
+            "value": "chica"
+          },
+          {
+            "kind": "value",
+            "type": "text",
+            "value": "grande"
+          }
+        ]
+      }
+    },
+    {
+      "name": "dia",
+      "type": "decimal",
+      "label": "Día de la semana",
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension",
+      "formula": {
+        "kind": "call",
+        "fn": "weekday",
+        "args": [
+          {
+            "kind": "column",
+            "name": "fecha"
+          }
+        ]
+      }
+    }
+  ],
+  "references": [],
+  "summaryOf": null
+}

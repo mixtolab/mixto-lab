@@ -281,6 +281,12 @@ export interface AccessDecision {
   /** Columns that do not arrive. In order. */
   readonly hidden: readonly string[];
   /**
+   * Which of those two kinds are calculated columns, closed by what they come from and not by the policy
+   * (`accessOverCalculated`). They may be missing from the result: without what they are calculated with,
+   * there is no column to close.
+   */
+  readonly derived?: readonly string[];
+  /**
    * Columns that the result has to bring: all those the policy names. If one is missing, the engine
    * hands over nothing.
    */
