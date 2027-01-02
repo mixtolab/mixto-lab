@@ -272,6 +272,21 @@ describe("publishing a dataset", () => {
     });
   });
 
+  it("taking away a calculated column says it like any other", async () => {
+    const parsed = parseFormula("[rain] * 2", { kind: "dataset", isMeasure: () => false });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.problem));
+    const twice: DatasetColumn = { ...plainColumn("twice", "decimal"), formula: parsed.formula };
+    const target = await draftColumns(readings, [...READINGS, twice]);
+    await saveVersion({ db }, owner, { ...target, publish: true });
+    const model = await publishedModel(network({ twice: gathered("twice", "Twice") }));
+    expect(await datasetPublishImpact(deps(), owner, target)).toEqual(NOTHING);
+
+    await draftColumns(readings, READINGS);
+    expect((await datasetPublishImpact(deps(), owner, target)).broken).toMatchObject([
+      { id: model, pieces: [{ title: "Twice", type: null, missing: ["twice"] }] },
+    ]);
+  });
+
   it("a relationship that breaks takes the cut it leads to", async () => {
     const model = await publishedModel();
     await newPage("Board", [ofModel("a", 0, "rain")], { model });

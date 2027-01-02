@@ -24,6 +24,7 @@ import {
   checkModelFormulaKinds,
   checkModelFormulas,
   type DataModelAggregateMeasure,
+  dataModelColumnTable,
   isFormulaMeasure,
   isPlainMeasure,
   type ModelFormulaKinds,
@@ -1296,10 +1297,6 @@ function aggregable(agg: ColumnAggregation, asNumber: boolean): readonly Dataset
 const IN_FORMULA: readonly DatasetColumnType[] = DATASET_COLUMN_TYPES.filter(
   (type) => type !== "binary",
 );
-
-/** The table of the column that a measure puts together. */
-export const dataModelColumnTable = (measure: DataModelAggregateMeasure): string =>
-  ("columnTable" in measure.value ? measure.value.columnTable : undefined) ?? measure.table;
 
 /**
  * What a measure that puts together a column delivers: its type, and what it is in according to the

@@ -10,6 +10,7 @@ import {
   type DataModelAnswerColumn,
   type DataModelNotice,
   isFormulaMeasure,
+  measureDivides,
   ownDateKey,
   readsOwnDate,
   usesComparison,
@@ -427,6 +428,11 @@ function measureColumns(
 ): OutputColumn[] {
   const { model, question, input } = prepared;
   const measure = model.measures[name];
+  const divided = measureDivides(
+    model,
+    name,
+    (table, column) => prepared.tables.get(table)?.dividing.has(column) === true,
+  );
   const column = (
     type: CommonType,
     absent: CommonValue,
@@ -449,6 +455,7 @@ function measureColumns(
       ...(shown === null ? {} : { currency: shown }),
       ...(apart === null ? {} : { splitCurrency: apart }),
       ...(unit === null ? {} : { unit }),
+      ...(divided ? { divided } : {}),
     },
   });
   const declared = measure?.format;
@@ -508,12 +515,14 @@ function measureColumns(
 function dimensionShape(
   { model, tables }: Prepared,
   name: string,
-): Pick<DataModelAnswerColumn, "format" | "decimals" | "currency" | "unit"> {
+): Pick<DataModelAnswerColumn, "format" | "decimals" | "currency" | "unit" | "divided"> {
   const dimension = Object.hasOwn(model.dimensions, name) ? model.dimensions[name] : undefined;
   if (dimension === undefined) return {};
-  const column = tables.get(dimension.table)?.columns.get(dimension.column);
+  const table = tables.get(dimension.table);
+  const column = table?.columns.get(dimension.column);
   if (column === undefined) return {};
   return {
+    ...(table?.dividing.has(column.name) ? { divided: true as const } : {}),
     ...(column.format === null ? {} : { format: column.format }),
     ...(column.decimals === null ? {} : { decimals: column.decimals }),
     ...(column.currency === null ? {} : { currency: column.currency }),

@@ -2099,7 +2099,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       params: {},
       limits: { maxRows: 5 },
     });
-    expect(before).toEqual({ schemaVersion: 5, target, params: {}, limits: { maxRows: 5 } });
+    expect(before).toEqual({ schemaVersion: 6, target, params: {}, limits: { maxRows: 5 } });
     expect(before).not.toHaveProperty("confirmRead");
     // Form 2 did not admit the field: it does not slip in with the old number.
     expect(() =>
@@ -2156,7 +2156,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       fn: "multiply",
       args: [
         { kind: "column", name: "id" },
-        { kind: "value", type: "integer", value: 2 },
+        { kind: "value", type: "integer", value: "2" },
       ],
     };
     const whole = { ...target, columns: [id, { ...twice, formula }] };

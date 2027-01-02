@@ -34,6 +34,10 @@ export type DataModelAggregateMeasure = Exclude<DataModelMeasure, DataModelFormu
 export const isFormulaMeasure = (measure: DataModelMeasure): measure is DataModelFormulaMeasure =>
   measure.value.kind === "formula";
 
+/** The table of the column that a measure puts together. */
+export const dataModelColumnTable = (measure: DataModelAggregateMeasure): string =>
+  ("columnTable" in measure.value ? measure.value.columnTable : undefined) ?? measure.table;
+
 /** Whether the measure, or any of those it uses, calls one of those functions. */
 function calls(model: DataModel, name: string, functions: ReadonlySet<string>): boolean {
   const seen = new Set<string>();
@@ -258,11 +262,19 @@ export function measureBases(model: DataModel, name: string, reaches: Reaches): 
 
 // ── What is divided ────────────────────────────────────────────────────────────────────
 
+/** What is still a division after summarizing a column that already is one. */
+const KEEPS_DIVISION: ReadonlySet<string> = new Set(["sum", "min", "max"]);
+
 /**
  * Whether a measure's figure comes out of a division (`WidgetColumn.divided`, ADR 0261): an
  * average, also that of a snapshot's dates, a ratio, a change, and whatever is computed with them.
+ * `columnDivides`: a calculated column of a table that already is one (ADR 0520).
  */
-export function measureDivides(model: DataModel, name: string): boolean {
+export function measureDivides(
+  model: DataModel,
+  name: string,
+  columnDivides: (table: string, column: string) => boolean = () => false,
+): boolean {
   const seen = new Set<string>();
   const byMeasure = (name: string): boolean => {
     const measure = Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
@@ -271,8 +283,20 @@ export function measureDivides(model: DataModel, name: string): boolean {
     if (measure === undefined || seen.has(name)) return false;
     seen.add(name);
     if ("overTime" in measure && measure.overTime === "average") return true;
-    if (isFormulaMeasure(measure)) return formulaDivides(measure.value.formula, byMeasure);
-    return measure.value.kind === "aggregate" && measure.value.agg === "avg";
+    if (isFormulaMeasure(measure)) {
+      return formulaDivides(
+        measure.value.formula,
+        byMeasure,
+        ({ table, name }) => table !== undefined && columnDivides(table, name),
+      );
+    }
+    if (measure.value.kind !== "aggregate") return false;
+    if (measure.value.agg === "avg") return true;
+    return (
+      "column" in measure.value &&
+      KEEPS_DIVISION.has(measure.value.agg) &&
+      columnDivides(dataModelColumnTable(measure), measure.value.column)
+    );
   };
   return byMeasure(name);
 }

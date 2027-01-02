@@ -84,6 +84,7 @@ import {
   type Calculation,
   calculateRows,
   calculatesWithToday,
+  dividingColumns,
   hasCalculated,
   queriedColumns,
 } from "@mixto/core/formula";
@@ -603,6 +604,8 @@ export interface ColumnSettings {
   readonly decimals: DatasetColumn["decimals"];
   readonly currency: DatasetColumn["currency"];
   readonly unit: DatasetColumn["unit"];
+  /** It is calculated with a division (ADR 0261 and 0520): it has no decimals of its own. */
+  readonly divided?: true;
 }
 
 /**
@@ -617,9 +620,12 @@ function columnSettingsOf(
   if (target.kind !== "dataset" || target.source !== "published") return [];
   const declared = resolved?.dataset?.published?.columns ?? [];
   const present = new Set(columns.map((column) => column.name));
+  const dividing = dividingColumns(declared);
   return declared
     .filter(
-      (c) => present.has(c.name) && (c.label !== null || c.format !== null || c.decimals !== null),
+      (c) =>
+        present.has(c.name) &&
+        (c.label !== null || c.format !== null || c.decimals !== null || dividing.has(c.name)),
     )
     .map((c) => ({
       name: c.name,
@@ -628,6 +634,7 @@ function columnSettingsOf(
       decimals: c.decimals,
       currency: c.currency,
       unit: c.unit,
+      ...(dividing.has(c.name) ? { divided: true as const } : {}),
     }));
 }
 
