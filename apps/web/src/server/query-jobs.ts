@@ -90,6 +90,7 @@ import {
 } from "./query-signal";
 import {
   acquireSlot,
+  callWaiting,
   inPersonLock,
   isDeadlock,
   isLockTimeout,
@@ -965,6 +966,7 @@ async function closeAndRelease<T>(
  * never fails.
  */
 function wakeConnection(deps: QueryJobDeps): void {
+  callWaiting();
   kickQueryJobs(deps);
 }
 

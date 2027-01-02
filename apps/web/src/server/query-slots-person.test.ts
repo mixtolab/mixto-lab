@@ -563,7 +563,8 @@ describe("P8: el segundo plano no ocupa más de la mitad de la conexión", () =>
       options(beto, { wait: true, signal: ends, sleep: w.sleep }),
     );
     await untilWaiting(c, 1, signal);
-    await held.release();
+    // Another instance releases it: here nobody calls Beto, who would take it (ADR 0480).
+    await db.delete(querySlot).where(eq(querySlot.id, held.id));
     // Without their arrival time, Ana goes behind Beto: there is no slot for them.
     expect(await acquireSlot(db, c, p, options(ana))).toBeNull();
     // With it, they go before him.

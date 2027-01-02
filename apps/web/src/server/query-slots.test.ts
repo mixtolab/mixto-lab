@@ -9,6 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acquireSlot,
+  callWaiting,
   LOCK_WAIT_MS,
   pause,
   type SlotOptions,
@@ -804,6 +805,109 @@ describe("la espera de la cola", () => {
     expect(Math.max(...asked)).toBeLessThanOrEqual(250);
     expect((await rowsOf(connectionId)).map((row) => row.state)).toEqual(["running"]);
     await running.release();
+  });
+
+  describe("whoever releases a slot calls who it goes to (ADR 0480)", () => {
+    // Nobody here looks again by themselves: they only sleep until they are called.
+    const asleep = () => ({ ...hold(), sleep: untilAborted });
+
+    it("each slot that is released is taken, also when several are released at once", async ({
+      signal,
+    }) => {
+      const running = await Promise.all(
+        [1, 2].map(async () => need(await acquireSlot(db, connectionId, POLICY, hold()))),
+      );
+      const taken: string[] = [];
+      const waiting: Promise<Awaited<ReturnType<typeof need>>>[] = [];
+      for (const name of ["first", "second", "third"]) {
+        waiting.push(
+          acquireSlot(db, connectionId, POLICY, asleep()).then(async (slot) => {
+            taken.push(name);
+            return need(slot);
+          }),
+        );
+        await untilWaiting(connectionId, waiting.length, signal);
+      }
+      await Promise.all(running.map((slot) => slot.release()));
+      const [first, second] = await Promise.all(waiting.slice(0, 2));
+      expect(taken.toSorted()).toEqual(["first", "second"]);
+      expect((await rowsOf(connectionId)).filter((row) => row.state === "waiting")).toHaveLength(1);
+      await first?.release();
+      const third = await waiting[2];
+      await Promise.all([second?.release(), third?.release()]);
+      expect(await rowsOf(connectionId)).toHaveLength(0);
+    });
+
+    it("the slot of a person on one connection lets them in on another", async ({ signal }) => {
+      const own = { ...hold(), sleep: untilAborted };
+      const policy = { ...POLICY, maxPerPerson: 1 };
+      const elsewhere = uuidv7();
+      const [row] = await db.select().from(connection).where(eq(connection.id, connectionId));
+      if (row === undefined) throw new Error("the connection is not there");
+      await db.insert(connection).values({ ...row, id: elsewhere, name: "Bodega" });
+      const running = await need(await acquireSlot(db, connectionId, policy, own));
+      const waiting = acquireSlot(db, elsewhere, policy, own);
+      await untilWaiting(elsewhere, 1, signal);
+      await running.release();
+      await (await need(await waiting)).release();
+      expect(await rowsOf(elsewhere)).toHaveLength(0);
+    });
+
+    it("whoever was called and leaves calls the next one", async ({ signal }) => {
+      const policy = { ...POLICY, maxConcurrent: 1 };
+      const running = await need(await acquireSlot(db, connectionId, policy, hold()));
+      const gone = new AbortController();
+      const first = acquireSlot(db, connectionId, policy, {
+        ...hold(),
+        signal: gone.signal,
+        // It leaves just when it is called, before looking at whose the slot is.
+        sleep: async (ms, called) => {
+          await untilAborted(ms, called);
+          gone.abort();
+        },
+      }).catch((error: unknown) => error);
+      await untilWaiting(connectionId, 1, signal);
+      const second = acquireSlot(db, connectionId, policy, asleep());
+      await untilWaiting(connectionId, 2, signal);
+      await running.release();
+      expect(await first).toMatchObject({ details: { reason: "cancelled" } });
+      await (await need(await second)).release();
+      expect(await rowsOf(connectionId)).toHaveLength(0);
+    });
+
+    it("who waits for room in the queue of a page is called when there is room", async ({
+      signal,
+    }) => {
+      const own = { ...asleep(), patient: true };
+      const policy = { ...POLICY, maxConcurrent: 1, maxWaitingPerPerson: 1 };
+      const running = await need(await acquireSlot(db, connectionId, policy, own));
+      const inQueue = acquireSlot(db, connectionId, policy, own);
+      await untilWaiting(connectionId, 1, signal);
+      let slept = false;
+      const outside = acquireSlot(db, connectionId, policy, {
+        ...own,
+        sleep: (ms, called) => {
+          slept = true;
+          return untilAborted(ms, called);
+        },
+      });
+      while (!slept) await new Promise((resolve) => setTimeout(resolve, 2));
+      await running.release();
+      await (await need(await inQueue)).release();
+      await (await need(await outside)).release();
+      expect(await rowsOf(connectionId)).toHaveLength(0);
+    });
+
+    it("a slot deleted together with its long query calls too", async ({ signal }) => {
+      const policy = { ...POLICY, maxConcurrent: 1 };
+      const running = await need(await acquireSlot(db, connectionId, policy, hold()));
+      const waiting = acquireSlot(db, connectionId, policy, asleep());
+      await untilWaiting(connectionId, 1, signal);
+      await db.delete(querySlot).where(eq(querySlot.id, running.id));
+      callWaiting();
+      await (await need(await waiting)).release();
+      expect(await rowsOf(connectionId)).toHaveLength(0);
+    });
   });
 
   it("sin señal activa, la espera dura lo que le toca y no antes", async () => {
