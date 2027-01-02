@@ -106,6 +106,34 @@ const drawn = (html: string) => [...html.matchAll(/data-row="(\d+)"/g)].map((m) 
 const headers = (html: string) =>
   [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => plain(m[1] ?? "").trim());
 
+describe("a cut that goes by another column of its table (ADR 0462)", () => {
+  const south = ["sur", "norte"];
+  const said = (ordered?: readonly unknown[]) => {
+    const [zone, ...others] = result().columns;
+    return result({ columns: zone ? [{ ...zone, ordered }, ...others] : others });
+  };
+  const sorted = (sortDirection: string) => ({ expanded: true, sortBy: 0, sortDirection });
+
+  it("sorts the rows by it, up and down, and not by its letters", () => {
+    expect(drawn(render("en", said(), sorted("ascending")))).toEqual([0, 2, 1]);
+    expect(drawn(render("en", said(south), sorted("ascending")))).toEqual([1, 0, 2]);
+    expect(drawn(render("en", said(south), sorted("descending")))).toEqual([0, 2, 1]);
+  });
+
+  it("sorts its groups by it, each with its rows", () => {
+    const names = (html: string) =>
+      [...html.matchAll(/aria-label="Close (\w+)"/g)].map(([, name]) => name);
+    for (const [direction, zones, rows] of [
+      ["ascending", ["sur", "norte"], [1, 0, 2]],
+      ["descending", ["norte", "sur"], [0, 2, 1]],
+    ] as const) {
+      const html = render("en", said(south), sorted(direction), { groups });
+      expect(names(html)).toEqual(zones);
+      expect(drawn(html)).toEqual(rows);
+    }
+  });
+});
+
 describe("la tabla", () => {
   it("dibuja una columna por campo de la ranura, con sus valores escritos por la función de formato", () => {
     const problems: string[] = [];

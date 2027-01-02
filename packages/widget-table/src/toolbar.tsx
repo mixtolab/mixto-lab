@@ -73,7 +73,7 @@ function ColumnControl({
   onChange: (filter: Filter) => void;
 }) {
   const t = useTranslations("widgets.table");
-  const choices = useMemo(() => distinctValues(rows, col.at), [rows, col.at]);
+  const choices = useMemo(() => distinctValues(rows, col.at, col.column), [rows, col]);
   const kind = filterKind(col.column, choices);
   const active = filter !== undefined && isActive(filter);
   const write = (value: unknown) => (isMissing(value) ? t("noValue") : col.write(value));
