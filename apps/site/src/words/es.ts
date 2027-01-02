@@ -106,8 +106,37 @@ export const es: Words = {
         id: "se-queda",
         title: "Lo que se queda contigo",
         body: [
-          "Cada instalación guarda sus propios datos: las cuentas de quienes la usan (nombre, correo y, si tienen, la contraseña, guardada de una forma que no se puede volver a leer), las conexiones y sus credenciales, que van cifradas, y las páginas, los archivos que subes y el registro de cambios. Para proteger las cuentas guarda también la dirección y el navegador desde donde se abrió cada sesión.",
+          "Cada instalación guarda sus propios datos: las cuentas de quienes la usan (nombre, correo, grupos y permisos y, si tienen, la contraseña, guardada de una forma que no se puede volver a leer), las conexiones y sus credenciales, que van cifradas, y las páginas, los archivos que subes y el registro de cambios. Para proteger las cuentas guarda también la dirección y el navegador desde donde se abrió cada sesión.",
           "En la app del Mac todo eso está en tu computador. En un servidor, quien lo administra decide quién lo ve y cuánto tiempo se guarda. Si tu empresa te dio la cuenta, pregúntale a ella: nosotros no tenemos acceso.",
+        ],
+      },
+      {
+        id: "uso",
+        title: "Lo que anota mientras la usas",
+        body: [
+          "Cada instalación anota cómo se usa, para encontrar páginas que ya nadie mira, accesos por revisar y consultas que fallan. Nada de esto sale de ella ni nos llega.",
+        ],
+        list: [
+          [
+            "Las páginas que abres.",
+            "Desde la versión 0.4.7: cuál, cuándo y cuánto tardó en cargar. Se borra a los 90 días; de la última vez que se abrió cada página queda la fecha, sin la persona. Quien arma las páginas ve cuántas personas abrieron cada una, nunca quiénes.",
+          ],
+          [
+            "La última vez que entraste.",
+            "Desde la versión 0.4.7, con precisión de una hora. La ve solo quien administra a los miembros.",
+          ],
+          [
+            "Las consultas.",
+            "Quién hizo cada una, cuándo, cuánto tardó y cómo terminó, sin los datos que devolvió. Se borra a los 90 días, salvo que quien administra el servidor cambie ese plazo.",
+          ],
+          [
+            "El analista y tus agentes.",
+            "Cuándo se usaron, qué leyó cada agente y cuánto costó cada pregunta al analista, nunca lo que se preguntó ni lo que respondió. Lo de los agentes se borra a los 90 días, salvo que un administrador cambie ese plazo. Lo del analista queda mientras exista el espacio.",
+          ],
+          [
+            "Los cambios.",
+            "Quién cambió qué, cuándo y desde qué dirección de internet. Queda mientras exista el espacio.",
+          ],
         ],
       },
       {

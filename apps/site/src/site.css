@@ -692,12 +692,13 @@ pre {
 .policy section p {
   max-width: 42rem;
 }
-.policy section p + p,
-.policy dl > div + div {
-  margin-top: 1.125rem;
-}
 .policy dl {
   max-width: 42rem;
+}
+.policy section p + p,
+.policy section p + dl,
+.policy dl > div + div {
+  margin-top: 1.125rem;
 }
 .policy dt {
   font-weight: 600;

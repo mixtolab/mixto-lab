@@ -112,8 +112,37 @@ export const en: Words = {
         id: "stays",
         title: "What stays with you",
         body: [
-          "Each installation keeps its own data: the accounts of the people who use it (name, email and, if they have one, the password, which is stored in a form that cannot be read back), the connections and their credentials, which are encrypted, and the pages, the files you upload and the record of changes. To protect accounts it also keeps the address and the browser each session was opened from.",
+          "Each installation keeps its own data: the accounts of the people who use it (name, email, groups and permissions and, if they have one, the password, which is stored in a form that cannot be read back), the connections and their credentials, which are encrypted, and the pages, the files you upload and the record of changes. To protect accounts it also keeps the address and the browser each session was opened from.",
           "In the Mac app all of this is in your computer. On a server, whoever runs that server decides who sees it and for how long it is kept. If your company gave you the account, ask them: we have no access to it.",
+        ],
+      },
+      {
+        id: "usage",
+        title: "What it notes while you use it",
+        body: [
+          "Each installation notes how it is used, to find pages nobody looks at anymore, access to review and queries that fail. None of this leaves it or reaches us.",
+        ],
+        list: [
+          [
+            "The pages you open.",
+            "Since version 0.4.7: which one, when and how long it took to load. It is deleted after 90 days; of the last time each page was opened the date stays, without the person. Whoever builds the pages sees how many people opened each one, never who.",
+          ],
+          [
+            "The last time you came in.",
+            "Since version 0.4.7, to the hour. Only whoever manages the members sees it.",
+          ],
+          [
+            "The queries.",
+            "Who ran each one, when, how long it took and how it ended, without the data it returned. It is deleted after 90 days, unless whoever runs the server changes it.",
+          ],
+          [
+            "The analyst and your agents.",
+            "When they were used, what each agent read and what each question to the analyst cost, never what was asked nor what it answered. What is noted of agents is deleted after 90 days, unless an administrator changes it. What is noted of the analyst stays while the workspace exists.",
+          ],
+          [
+            "The changes.",
+            "Who changed what, when and from which internet address. It stays while the workspace exists.",
+          ],
         ],
       },
       {
