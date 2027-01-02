@@ -40,7 +40,7 @@ export function Workbench({
   /** What is being made with the data: it floats over the strip and what is being looked at. */
   over?: ReactNode;
   side: ReactNode;
-  /** The middle goes edge to edge, and scrolls on its own. */
+  /** The middle goes edge to edge, and scrolls on its own: it takes all the room that is left. */
   flush?: boolean;
   /** Another one is open over it: it stays as it was, without being seen. */
   hidden?: boolean;
@@ -49,16 +49,23 @@ export function Workbench({
   children: ReactNode;
 }) {
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  // Without room for the three parts it is the screen that scrolls, and what is left of it is for the middle.
+  const fills = flush ? "max-lg:flex max-lg:flex-1 max-lg:flex-col" : "";
+  const below = flush
+    ? "max-lg:pb-[calc(var(--spacing)*11+env(safe-area-inset-bottom))]"
+    : "max-lg:pb-14";
   return (
     // `data-workbench`: the frame of the app gives it the whole screen.
     <div
       data-workbench
       hidden={hidden}
-      className="flex flex-col lg:h-dvh lg:overflow-hidden [&[hidden]]:hidden"
+      className={`flex flex-col lg:h-dvh lg:overflow-hidden [&[hidden]]:hidden ${flush ? "max-md:min-h-[calc(100dvh-var(--spacing)*12)] md:max-lg:min-h-dvh" : ""}`}
       {...dropping}
     >
       {bar}
-      <div className="min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)]">
+      <div
+        className={`min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)] ${fills}`}
+      >
         <div
           className={`min-h-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r ${listed ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:overflow-hidden max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-13" : "max-lg:hidden"}`}
         >
@@ -69,10 +76,10 @@ export function Workbench({
           {over}
         </div>
         <div
-          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:flex lg:min-h-0 lg:flex-col lg:[--mx-sticky-top:0px] lg:[--mx-sticky-bottom:0px] ${covered ? "max-lg:[--mx-sticky-bottom:52dvh]" : "max-lg:[--mx-sticky-bottom:calc(var(--spacing)*11+env(safe-area-inset-bottom))]"}`}
+          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:flex lg:min-h-0 lg:flex-col lg:[--mx-sticky-top:0px] lg:[--mx-sticky-bottom:0px] ${covered ? "max-lg:[--mx-sticky-bottom:52dvh]" : "max-lg:[--mx-sticky-bottom:calc(var(--spacing)*11+env(safe-area-inset-bottom))]"} ${fills}`}
         >
           <div
-            className={`min-w-0 lg:min-h-0 lg:flex-1 lg:overscroll-contain ${flush ? "" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
+            className={`min-w-0 lg:min-h-0 lg:flex-1 lg:overscroll-contain ${flush ? "" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : below} ${fills}`}
           >
             <FootPlace value={foot}>{children}</FootPlace>
           </div>

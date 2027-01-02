@@ -168,6 +168,27 @@ test("whoever arrives by its address finds it open, with the number it was made 
   await expect(own.getByRole("textbox", { name: words.filling })).toHaveValue("12,5");
 });
 
+test("without room for the list beside them, the rows take what is left of the screen", async ({
+  page,
+}) => {
+  await openTable(page);
+  // What is between the last row in sight and the way to the list is room that nobody uses.
+  const unused = async () => {
+    const rows = await rowsOf(page).boundingBox();
+    const list = await button(page, es.pages.data.label).boundingBox();
+    if (rows === null || list === null) throw new Error("They are not in sight");
+    return Math.round(list.y - (rows.y + rows.height));
+  };
+  for (const size of [
+    { width: 945, height: 807 },
+    { width: 820, height: 1180 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect.poll(unused, `${size.width} × ${size.height}`).toBe(0);
+  }
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

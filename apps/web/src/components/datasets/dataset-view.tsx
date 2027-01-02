@@ -319,7 +319,7 @@ export function DatasetView({
       }
       side={null}
     >
-      <div className="flex min-w-0 flex-col lg:h-full">
+      <div className="flex min-w-0 flex-col max-lg:flex-1 lg:h-full">
         <div className="flex shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 empty:hidden lg:max-h-2/5">
           {problem === null ? null : problem.kind === "confirm" ? (
             <ReadConfirmNotice
@@ -378,9 +378,9 @@ export function DatasetView({
             </button>
           </form>
         )}
-        <div className="relative min-h-0 max-lg:h-[70dvh] lg:flex-1">
+        <div className="relative min-h-0 flex-1 max-lg:min-h-[70dvh]">
           {answer !== null && looks.base !== null ? (
-            <div className={`h-full ${reading || looks.seeking ? "opacity-50" : ""}`}>
+            <div className={`absolute inset-0 ${reading || looks.seeking ? "opacity-50" : ""}`}>
               <ResultsGrid
                 table={looks.base}
                 shown={shown}
