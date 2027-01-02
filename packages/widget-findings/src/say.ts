@@ -70,6 +70,8 @@ export interface Sayer {
   readonly tells: (news: News) => string;
   readonly since: (news: News) => string;
   readonly lastly: Moment | null;
+  /** What is said when nothing is told: nothing happened, or it cannot be known. */
+  readonly untold: string;
 }
 
 const POINTS = { kind: "number", compact: false, signed: true } as const;
@@ -331,6 +333,10 @@ export function sayerOf({
       return how === "for" ? lasts(news) : t(how, { span: lasts(news) });
     },
     lastly: isNow ?? null,
+    untold:
+      reading.untold === "few"
+        ? t("few", { count: moments.length, span: span(moments.length) })
+        : t(reading.untold ?? "calm"),
   };
 }
 

@@ -42,7 +42,7 @@ describe("what happened to each one", () => {
 
   it("tells nothing with so few times that nobody knows what is usual", () => {
     const { reading, edition } = knownOf(resultOf({ North: [1, 2, 9], South: [3, 2, 0] }));
-    expect(reading.few).toBe(true);
+    expect(reading.untold).toBe("few");
     expect(edition).toMatchObject({ told: [], quiet: [{ who: "North" }, { who: "South" }] });
   });
 
@@ -113,6 +113,19 @@ describe("the times it is looked at", () => {
     const value = measure("grade", { agg: "avg" });
     const { times } = knownOf(resultOf(daily, { dates: days, value }), { every: "week" }).reading;
     expect([times.step, times.asked?.why]).toEqual(["day", "figure"]);
+  });
+
+  it("has each one in the order its model says, and not by who came first", () => {
+    const main = resultOf({ Mon: [null, 2, 3, 4], Tue: [null, 2, 3, 4], Sun: [1, 2, 3, 4] });
+    const rows = [...main.rows].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const order = (ordered?: readonly string[]) => {
+      const columns = main.columns.map((one, at) =>
+        at === 0 && ordered ? { ...one, ordered } : one,
+      );
+      return knownOf({ ...main, rows, columns }).reading.series.map(({ who }) => who);
+    };
+    expect(order()).toEqual(["Sun", "Mon", "Tue"]);
+    expect(order(["Mon", "Tue", "Sun"])).toEqual(["Mon", "Tue", "Sun"]);
   });
 
   it("looks before the period that was chosen, and never after it", () => {

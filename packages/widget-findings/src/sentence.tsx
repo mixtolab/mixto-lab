@@ -148,7 +148,9 @@ export function NewsSentence({
       );
     }
   }
-  if (parts.length === 0) parts.push(t("calm", { on }));
+  if (reading.untold === "part" || (reading.untold && parts.length === 0)) {
+    parts.push(`${say.untold}.`);
+  } else if (parts.length === 0) parts.push(t("calm", { on }));
   return (
     <p data-enter="column" className={SENTENCE}>
       {parts.map((part, at) => (

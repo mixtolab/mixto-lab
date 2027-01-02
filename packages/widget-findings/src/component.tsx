@@ -21,7 +21,7 @@ import { type FindingsOptions, readOptions } from "./options";
 import { paintOf } from "./paint";
 import { Plot, type Spot } from "./plot";
 import { Quiet } from "./quiet";
-import { type Edition, editionOf, type Reading, readFindings } from "./read";
+import { type Edition, editionOf, onlyChosen, type Reading, readFindings } from "./read";
 import { eachOf, type GroupKey, groupsOf, type Row } from "./rows";
 import { isByAmount, type Sayer, sayerOf } from "./say";
 import { GoalSentence, NewsSentence, Note } from "./sentence";
@@ -76,7 +76,7 @@ export default function Findings(props: WidgetViewProps<ReactNode>) {
       <Note>{shared("goalNotComparable")}</Note>
     ) : (
       <GoalSentence
-        main={main}
+        main={onlyChosen(main, timeZone)}
         write={write}
         chosen={chosen}
         nameOf={nameIn(reading, write, shared)}
@@ -122,12 +122,15 @@ interface Known {
 function Period({ times, say }: { times: Times; say: Sayer }) {
   const last = times.moments.at(-1);
   if (!last) return null;
-  const { open, step } = times;
+  // One that is all there is says it where it is told, with what comes of it.
+  const { open, step, chosen } = times;
   return (
     <CellBeside>
       <span data-findings-period="" className="numeric text-caption text-muted-foreground">
         {say.date(last)}
-        {open ? ` · ${say.t("open", { step, date: say.inDate(open.moment) })}` : null}
+        {open && chosen !== "part"
+          ? ` · ${say.t("open", { step, date: say.inDate(open.moment) })}`
+          : null}
       </span>
     </CellBeside>
   );
@@ -236,7 +239,7 @@ function FrontPage({ known }: { known: Known }) {
   }, [isHeld]);
 
   const selection = useMemo(() => rowSelection(interactions, result), [interactions, result]);
-  const { series, total, few, times } = reading;
+  const { series, total, untold, times } = reading;
   const all = useMemo(
     (): readonly Row[] => [...edition.told, ...edition.quiet.map((one) => ({ one, news: [] }))],
     [edition],
@@ -264,15 +267,17 @@ function FrontPage({ known }: { known: Known }) {
     return (one: Series) => matches.has(one.at);
   }, [series, query, say, locale]);
   const groups = useMemo(
-    () => groupsOf(edition, { together: chosen.together, found, isCalm: isCalm || few }),
-    [edition, chosen, found, isCalm, few],
+    () =>
+      groupsOf(edition, { together: chosen.together, found, isCalm: isCalm || untold !== null }),
+    [edition, chosen, found, isCalm, untold],
   );
 
   const since = useMemo(() => sharedSince(groups, say), [groups, say]);
 
   const canDraw =
     chosen.showDrawing && top !== null && top.one.values.filter((one) => one !== null).length > 1;
-  const showQuiet = chosen.showQuiet && edition.quiet.length > 0 && !few && found === null;
+  const showQuiet =
+    chosen.showQuiet && edition.quiet.length > 0 && untold === null && found === null;
   const arranged = useMemo(() => {
     if (!room) return null;
     const shown = shownColumns({
@@ -297,7 +302,7 @@ function FrontPage({ known }: { known: Known }) {
         // One on its own is already told above.
         groups: series.length > 1 ? groups : [],
         columns,
-        each: eachOf(chosen, few),
+        each: eachOf(chosen, untold !== null),
         most: isAll || isCalm || found ? groups.length : chosen.maxGroups,
         isOpen: (key) => opened.has(key) || found !== null,
         unitsOf: shown.unitsOf,
@@ -310,7 +315,7 @@ function FrontPage({ known }: { known: Known }) {
     chosen,
     say,
     opened,
-    few,
+    untold,
     isAll,
     isCalm,
     found,
@@ -386,7 +391,6 @@ function FrontPage({ known }: { known: Known }) {
                 <Front
                   row={top}
                   told={told}
-                  few={few}
                   say={say}
                   chosen={chosen}
                   onTell={(news) => setPicked({ at: top.one.at, news })}
@@ -399,7 +403,7 @@ function FrontPage({ known }: { known: Known }) {
                   values={top.one.values}
                   label={t("label", {
                     name: say.name(top.one),
-                    said: told ? say.tells(told) : t("calm"),
+                    said: told ? say.tells(told) : say.untold,
                     value: say.measure,
                     span: say.span(times.moments.length),
                   })}
@@ -417,7 +421,7 @@ function FrontPage({ known }: { known: Known }) {
                 say={say}
                 chosen={chosen}
                 top={top.one}
-                few={few}
+                untold={untold !== null}
                 onPick={pick}
                 onOpen={(key) => setOpened(new Set([...opened, key]))}
                 onMore={() => setAll(true)}
@@ -468,10 +472,10 @@ function Lines({ known }: { known: Known }) {
   const selection = useMemo(() => rowSelection(interactions, result), [interactions, result]);
   const { quiet } = edition;
   const last = reading.times.moments.length - 1;
-  // With so few times nobody has news yet: all of them are listed with their figure.
+  // While nothing can be told of anybody, all of them are listed with their figure.
   const told = useMemo(
     (): readonly Row[] =>
-      reading.few
+      reading.untold
         ? groupsOf(edition, { ...CALM, found: null }).flatMap(({ rows }) => rows)
         : edition.told,
     [reading, edition],
@@ -488,11 +492,7 @@ function Lines({ known }: { known: Known }) {
           <Together total={reading.total} say={say} />
         </CellAside>
       ) : null}
-      {reading.few || told.length === 0 ? (
-        <Note>
-          {reading.few ? t("few", { count: last + 1, span: say.span(last + 1) }) : t("calm")}
-        </Note>
-      ) : null}
+      {reading.untold || told.length === 0 ? <Note>{say.untold}</Note> : null}
       {told.length === 0 ? null : (
         <ul data-findings-lines="" className="m-0 -my-1 flex list-none flex-col p-0">
           {shown.map(({ one, news: [news] }) => {
@@ -552,7 +552,7 @@ function Lines({ known }: { known: Known }) {
           {isOpen ? t("less") : t("more", { count: hidden })}
         </button>
       ) : null}
-      {chosen.showQuiet && quiet.length > 0 && !reading.few ? (
+      {chosen.showQuiet && quiet.length > 0 && !reading.untold ? (
         <p data-findings-quiet="" className={`${PLOT_NOTE} line-clamp-2 break-words`}>
           <span className="font-emphasis text-foreground">
             {t("quiet", { count: quiet.length })}

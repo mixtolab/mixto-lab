@@ -116,6 +116,24 @@ describe("what is not whole", () => {
     expect(look(months, { until: "2026-07-15" }).open?.moment.from).toBe("2026-07-01");
   });
 
+  it("knows what came of the days that were chosen, when it looks before them", () => {
+    const chosen = (from: string, until: string, more = {}) =>
+      look(months, { from, until, since: "2026-01-01", ...more });
+    expect(chosen("2026-07-01", "2026-07-31").chosen).toBe("whole");
+    // Half of July is all that was chosen: June is not told in its place.
+    const part = chosen("2026-07-01", "2026-07-15");
+    expect([part.chosen, part.moments.at(-1)?.from]).toEqual(["part", "2026-07-01"]);
+    expect(part.open?.out).toBe(false);
+    // With June chosen too, it is the one that is told.
+    const both = chosen("2026-06-01", "2026-07-15");
+    expect([both.chosen, both.moments.at(-1)?.from]).toEqual(["whole", "2026-06-01"]);
+    // Somebody asked to look at it all the same.
+    expect(chosen("2026-07-01", "2026-07-15", { running: "in" }).chosen).toBe("whole");
+    // The month that is going on, chosen whole.
+    expect(chosen("2026-10-01", "2026-10-31", { today: "2026-10-12" }).chosen).toBe("part");
+    expect(chosen("2026-11-01", "2026-11-30").chosen).toBe("none");
+  });
+
   it("does not look at a first quarter, or year, that lacks a month, however long that month is", () => {
     // April lasts 30 days, and most of them 31: it is counted by months and not by days.
     const from = (first: string) =>

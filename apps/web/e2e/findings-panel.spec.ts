@@ -300,15 +300,13 @@ async function prepareModel(page: Page, dataset: string): Promise<string> {
   return id;
 }
 
-test("with a month chosen it still says since when, and tells only what is of that month", async ({
-  page,
-}) => {
-  const model = await prepareModel(page, await prepare(page));
+/** A page over the model that looks at the days chosen, with the piece looking eleven months before. */
+async function pageOf(page: Page, model: string, slug: string, from: string, to: string) {
   const period = { kind: "variable", name: "periodo" };
   const created = await page.request.post(`${API}/pages`, {
     data: {
       name: "Red",
-      slug: "red",
+      slug,
       document: {
         schemaVersion: 9,
         title: "Red",
@@ -319,7 +317,7 @@ test("with a month chosen it still says since when, and tells only what is of th
           periodo: {
             type: "date_range",
             label: "Periodo",
-            default: { kind: "fixed", from: "2026-04-01", to: "2026-04-30" },
+            default: { kind: "fixed", from, to },
           },
         },
         widgets: [
@@ -355,12 +353,30 @@ test("with a month chosen it still says since when, and tells only what is of th
     { data: {} },
   );
   expect(published.status(), await published.text()).toBe(200);
-  await page.goto(`/w/${ESPACIO.direccion}/p/red`);
-  const piece = celda(page, "Novedades");
+  await page.goto(`/w/${ESPACIO.direccion}/p/${slug}`);
+  return celda(page, "Novedades");
+}
+
+test("with a month chosen it still says since when, and tells only what is of that month", async ({
+  page,
+}) => {
+  const model = await prepareModel(page, await prepare(page));
+  const piece = await pageOf(page, model, "abril", "2026-04-01", "2026-04-30");
   await expect(piece).toContainText("abril de 2026");
   await rowOf(piece, "Sala 1").click();
   await expect(front(piece)).toContainText("Lo más alto de estos 12 meses");
   await expect(front(piece)).toContainText("frente a marzo");
+
+  // Half of it came: its figure is seen, and it is not told against whole months.
+  const half = await pageOf(page, model, "medio", "2026-04-01", "2026-04-15");
+  await expect(half).toContainText("abril de 2026");
+  await expect(half).toContainText("El período va incompleto: no se compara con lo anterior");
+  await expect(half).not.toContainText(/marzo|Lo más alto/);
+
+  // Nothing came of it, and the month before is not told in its place.
+  const none = await pageOf(page, model, "mayo", "2026-05-01", "2026-05-31");
+  await expect(none).toContainText("No hay nada que mirar con estos filtros");
+  await expect(none).not.toContainText(/abril|Lo más alto/);
 });
 
 test("one made before keeps a line for each one, about its goal", async ({ page }) => {

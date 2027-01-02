@@ -3455,6 +3455,7 @@
       "by": "{level, select, day {by day} week {by week} month {by month} quarter {by quarter} other {by year}}",
       "asItComes": "{why, select, figure {This figure cannot be put together {by}: it is looked at as it comes.} other {These dates cannot be put together {by}: they are looked at as they come.}}",
       "few": "{count, plural, one {With a single date it is too soon to know what is usual} other {With {span} it is too soon to know what is usual}}",
+      "part": "The period is not complete: it is not compared with what came before",
       "calm": "Nothing out of the ordinary",
       "quiet": "{count, number} with nothing new",
       "quietName": "Nothing new",

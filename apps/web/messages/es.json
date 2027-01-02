@@ -3455,6 +3455,7 @@
       "by": "{level, select, day {por día} week {por semana} month {por mes} quarter {por trimestre} other {por año}}",
       "asItComes": "{why, select, figure {Esta cifra no se puede juntar {by}: se mira como viene.} other {Estas fechas no se pueden juntar {by}: se miran como vienen.}}",
       "few": "{count, plural, one {Con una sola fecha todavía no se sabe qué es lo común} other {Con {span} todavía no se sabe qué es lo común}}",
+      "part": "El período va incompleto: no se compara con lo anterior",
       "calm": "Nada fuera de lo común",
       "quiet": "{count, number} sin novedad",
       "quietName": "Sin novedad",
