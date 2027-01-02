@@ -970,8 +970,12 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
   const [only, ...more] = question.measures;
   const alone = only === undefined ? undefined : asked.get(wantKey({ name: only, moved: false }));
   if (more.length === 0 && only !== undefined && alone?.kind === "unavailable") {
-    const { reason, name } = alone.unavailable;
-    throw modelError(reason, { measure: only, ...(name === null ? {} : { name }) });
+    const { reason, name, grain } = alone.unavailable;
+    throw modelError(reason, {
+      measure: only,
+      ...(name === null ? {} : { name }),
+      ...(grain === undefined ? {} : { grain }),
+    });
   }
 
   expect();

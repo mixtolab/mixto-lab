@@ -2763,6 +2763,7 @@
     "unpublished": "La página todavía no está publicada.",
     "broken": "Esta página no se puede mostrar: su documento publicado ya no es válido.",
     "missingField": "«{name}» ya no está, o no lo puedes ver. Elige otro dato en este widget.",
+    "periodSplit": "{period, select, week {Estos datos vienen por semana y el período elegido deja una a medias. Elige semanas completas.} month {Estos datos vienen por mes y el período elegido deja uno a medias. Elige meses completos.} quarter {Estos datos vienen por trimestre y el período elegido deja uno a medias. Elige trimestres completos.} other {Estos datos vienen por año y el período elegido deja uno a medias. Elige años completos.}}",
     "dataErrors": {
       "source_cannot_group": "Hay demasiadas filas y este tipo de conexión todavía no sabe resumirlas en la base. Cambia la consulta para que traiga menos.",
       "query_order_not_kept": "Hay demasiadas filas y la base no conserva, al resumirlas, el orden que pide la consulta. Quita el ORDER BY de la consulta de la tabla y ordena en el gráfico.",
@@ -2782,7 +2783,10 @@
       "saved_copy_missing": "Los datos guardados de este widget todavía no están listos. Quien edita la tabla tiene que refrescarla.",
       "nothing_kept": "Leer estos datos tiene un costo y nadie los ha pedido todavía.",
       "needs_saved_copy": "Este widget junta datos que no se pueden leer en un mismo lugar. Quien edita sus tablas tiene que guardarlas y dejarlas refrescadas.",
-      "missing_field": "Uno de los datos que usa ya no está, o no lo puedes ver. Quien edita la página puede elegir otro."
+      "missing_field": "Uno de los datos que usa ya no está, o no lo puedes ver. Quien edita la página puede elegir otro.",
+      "period_split": "El período elegido deja a medias uno de los períodos por los que vienen estos datos. Elige períodos completos.",
+      "detail_not_available": "Estos datos no tienen el detalle que pide este widget. Quien edita la página puede elegir otro corte u otro filtro.",
+      "model_cannot_answer": "Como está armado, este widget no puede calcular sus datos. Quien edita la página o el modelo tiene que revisarlo."
     },
     "sourceErrors": {
       "configuration": "La conexión a la fuente está mal configurada. Pide a quien la administra que la revise.",
@@ -2900,6 +2904,7 @@
         "baseWhole": "{base}, completo",
         "baseNamed": "{value}, {name}",
         "periodIn": "contra {period}",
+        "periodNamed": "{kind, select, previous_period {contra el período anterior} previous_year {contra el año anterior} before {contra {name}} measure {contra {name}} other {contra otro período}}",
         "short": "faltan {amount}",
         "over": "{amount} sobre la meta",
         "even": "justo en la meta",

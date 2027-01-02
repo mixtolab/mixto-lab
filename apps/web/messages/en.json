@@ -2763,6 +2763,7 @@
     "unpublished": "This page isn't published yet.",
     "broken": "This page can't be shown: its published document is no longer valid.",
     "missingField": "“{name}” is no longer there, or you cannot see it. Choose something else in this widget.",
+    "periodSplit": "{period, select, week {These data come by week, and the period chosen takes only a part of one. Choose whole weeks.} month {These data come by month, and the period chosen takes only a part of one. Choose whole months.} quarter {These data come by quarter, and the period chosen takes only a part of one. Choose whole quarters.} other {These data come by year, and the period chosen takes only a part of one. Choose whole years.}}",
     "dataErrors": {
       "source_cannot_group": "There are too many rows and this type of connection can't summarize them in the database yet. Change the query so it returns fewer.",
       "query_order_not_kept": "There are too many rows, and the database doesn't keep the order the query asks for when it summarizes them. Remove ORDER BY from the table query and sort in the chart.",
@@ -2782,7 +2783,10 @@
       "saved_copy_missing": "The saved data for this widget is not ready yet. Whoever edits the table has to refresh it.",
       "nothing_kept": "Reading this data has a cost and nobody has asked for it yet.",
       "needs_saved_copy": "This widget brings together data that cannot be read in one place. Whoever edits its tables has to save them and keep them refreshed.",
-      "missing_field": "Some of the data it uses is no longer there, or you cannot see it. Whoever edits the page can choose another."
+      "missing_field": "Some of the data it uses is no longer there, or you cannot see it. Whoever edits the page can choose another.",
+      "period_split": "The period chosen takes only a part of one of the periods these data come by. Choose whole periods.",
+      "detail_not_available": "These data do not have the detail this widget asks for. Whoever edits the page can choose another cut or filter.",
+      "model_cannot_answer": "The way it is made, this widget cannot calculate its data. Whoever edits the page or the model has to look at it."
     },
     "sourceErrors": {
       "configuration": "The connection to the source is misconfigured. Ask whoever manages it to check it.",
@@ -2900,6 +2904,7 @@
         "baseWhole": "{base}, whole",
         "baseNamed": "{value}, {name}",
         "periodIn": "against {period}",
+        "periodNamed": "{kind, select, previous_period {against the previous period} previous_year {against the previous year} before {against {name}} measure {against {name}} other {against another period}}",
         "short": "{amount} short",
         "over": "{amount} over",
         "even": "right on goal",

@@ -28,6 +28,7 @@ function made(
     height = 200,
     others = {},
     options = {},
+    chosen,
   }: {
     goals?: number;
     kind?: News["kind"];
@@ -35,11 +36,17 @@ function made(
     height?: number;
     others?: Record<string, readonly number[]>;
     options?: Partial<FindingsOptions>;
+    /** The days that were chosen, when it looks before them. */
+    chosen?: { from: string; to: string };
   } = {},
 ): Frame {
   const main = resultOf(
     { A: values, ...others },
-    { dates: datesFrom("2026-01-01", 12), ...(goals === undefined ? {} : { goals: { A: goals } }) },
+    {
+      dates: datesFrom("2026-01-01", 12),
+      ...(goals === undefined ? {} : { goals: { A: goals } }),
+      ...(chosen ? { more: { before: { current: chosen, from: "2026-01-01" } } } : {}),
+    },
   );
   const { reading } = knownOf(main, { often: "more" });
   const one = reading.series.find(({ who }) => who === "A");
@@ -87,6 +94,17 @@ describe("the drawing of what happened", () => {
     const frame = made([80, 70, 82, 71, 80, 72, 84, 70, 75, 81, 88, 96], { kind: "up" });
     expect(frame.steps).toHaveLength(4);
     expect(textsOf(frame)).toEqual(expect.arrayContaining(["+5", "+6", "+7", "+8"]));
+  });
+
+  it("leaves what is not whole apart from the line: joined to it, it would look like a fall", () => {
+    const linesOf = ({ line }: Frame) => line.split("M").map((part) => part.split("L").length);
+    const whole = made(RISES, { chosen: { from: "2026-12-01", to: "2026-12-31" } });
+    expect(linesOf(whole)).toEqual([1, 12]);
+    const part = made(RISES, { chosen: { from: "2026-12-01", to: "2026-12-15" } });
+    expect(linesOf(part)).toEqual([1, 11, 1]);
+    // It is seen all the same, with its figure.
+    expect(part.now).toEqual(whole.now);
+    expect(textsOf(part)).toContain("110");
   });
 
   it("joins it with what it is compared with when that is not the one before", () => {

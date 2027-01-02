@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ViewWidget } from "@/lib/viewer/model";
-import type { DataShapeCause } from "@/lib/viewer/protocol";
+import type { DataErrorCause, DataShapeCause, SplitPeriod } from "@/lib/viewer/protocol";
 import es from "../../../messages/es.json";
 import {
   BARE_CELL_CLASS,
@@ -158,10 +158,11 @@ describe("el fondo de los gráficos de una celda", () => {
 
 describe("un widget cuyos datos fallan", () => {
   const failed = (
-    reason: DataShapeCause | "internal" | "missing_field",
+    reason: DataShapeCause | DataErrorCause | "internal",
     frame: ViewWidget["frame"] = "card",
     field?: string,
     editing?: CellEditing,
+    period?: SplitPeriod,
   ) =>
     renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
@@ -172,6 +173,7 @@ describe("un widget cuyos datos fallan", () => {
             reason,
             sourceClass: null,
             ...(field === undefined ? {} : { field }),
+            ...(period === undefined ? {} : { period }),
           }}
           editing={editing}
           loader={loader}
@@ -288,6 +290,18 @@ describe("un widget cuyos datos fallan", () => {
     const named = failed("missing_field", "card", "Warmth");
     expect(named).toContain(es.viewer.missingField.replace("{name}", "Warmth"));
     expect(named).not.toContain(es.viewer.retry);
+  });
+
+  it("says why a model does not answer, and does not ask to try again: it would say the same", () => {
+    const half = failed("period_split", "card", undefined, undefined, "month");
+    expect(half).toContain("Estos datos vienen por mes y el período elegido deja uno a medias");
+    expect(half).toContain("Elige meses completos.");
+    expect(half).not.toContain(es.viewer.retry);
+    for (const cause of ["period_split", "detail_not_available", "model_cannot_answer"] as const) {
+      const html = failed(cause);
+      expect(html).toContain(es.viewer.dataErrors[cause]);
+      expect(html).not.toContain(es.viewer.retry);
+    }
   });
 
   it("si los datos cambiaron mientras se leían, ofrece reintentar", () => {

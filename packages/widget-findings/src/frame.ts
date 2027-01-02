@@ -152,7 +152,7 @@ function numberOf({ step, moments }: Times, at: number): number {
 }
 
 export function frameOf(asked: FrameAsked): Frame {
-  const { one, news, chosen, say, width, height, inset, widthOf } = asked;
+  const { one, news, times, chosen, say, width, height, inset, widthOf } = asked;
   const { values, goals, changes, base, met } = one;
   const last = values.length - 1;
   const proof: Proof | null = news && proofOf(one, news);
@@ -191,6 +191,8 @@ export function frameOf(asked: FrameAsked): Frame {
     let isOn = false;
     of.forEach((value, at) => {
       if (at < from) return;
+      // What is not whole is not compared with what is: joined to it, it would look like a fall.
+      if (at === last && times.chosen === "part") isOn = false;
       if (value !== null) path += `${isOn ? "L" : "M"}${round(x(at))} ${round(y(value))}`;
       isOn = value !== null;
     });

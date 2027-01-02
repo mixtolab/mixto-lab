@@ -446,6 +446,9 @@ function WidgetBody({
     const tooMuch =
       data.reason === "too_much_data" ||
       data.reason === "missing_field" ||
+      data.reason === "period_split" ||
+      data.reason === "detail_not_available" ||
+      data.reason === "model_cannot_answer" ||
       // What changed while it was being read may well come out right next time.
       (data.reason !== "source_changed" &&
         DATA_SHAPE_CAUSES.some((cause) => cause === data.reason));
@@ -456,9 +459,11 @@ function WidgetBody({
         body={
           data.sourceClass
             ? t(`sourceErrors.${data.sourceClass}`)
-            : data.field === undefined
-              ? t(`dataErrors.${data.reason}`)
-              : t("missingField", { name: data.field })
+            : data.field !== undefined
+              ? t("missingField", { name: data.field })
+              : data.period !== undefined
+                ? t("periodSplit", { period: data.period })
+                : t(`dataErrors.${data.reason}`)
         }
         action={
           tooMuch ? undefined : (
