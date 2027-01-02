@@ -1419,6 +1419,13 @@ async function* serve(
       SET_NOTICES.find((reason) => reason === notice.reason)) ||
     notice.code;
 
+  /** The days of the photos, unless each date shows its own: then no day is that of all of them. */
+  const photosOf = (said: readonly DataModelNotice[]): string[] => {
+    const photos = said.flatMap((one) => (one.code === "photo_date" ? [one] : []));
+    if (photos.some(({ period }) => period !== null)) return [];
+    return [...new Set(photos.map(({ date }) => date.slice(0, 10)))].sort();
+  };
+
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
       const { answer, model, saved, asOf, failure } = await askCompared(
@@ -1431,6 +1438,7 @@ async function* serve(
         (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),
       );
       const notices = [...new Set(own.map(saidAs))];
+      const photos = photosOf(own);
       return group.asks.map((ask) => {
         const own = found.get(ask);
         try {
@@ -1448,6 +1456,7 @@ async function* serve(
             ...(saved?.late === true ? { stale: true } : {}),
             ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
             ...(notices.length === 0 ? {} : { notices }),
+            ...(photos.length === 0 ? {} : { photos }),
           };
         } catch (error) {
           if (!isAppError(error)) throw error;

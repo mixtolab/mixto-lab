@@ -1804,7 +1804,9 @@ describe("un widget de una página que pregunta al modelo", () => {
       by: [{ dimension: "region" }],
     });
     /** What a table over the model is given, and how many questions it took. */
-    const read = async (
+    const read = async (modelData: Record<string, unknown>, actor: Actor = ana, model = modelId) =>
+      (await answered(modelData, actor, model)).data;
+    const answered = async (
       modelData: Record<string, unknown>,
       actor: Actor = ana,
       model = modelId,
@@ -1839,7 +1841,7 @@ describe("un widget de una página que pregunta al modelo", () => {
         }),
       );
       for await (const part of parts) {
-        if (part.status === "ok") return part.data;
+        if (part.status === "ok") return part;
         throw new Error(JSON.stringify(part));
       }
       throw new Error("The widget has no data");
@@ -1952,6 +1954,48 @@ describe("un widget de una página que pregunta al modelo", () => {
       const data = await read({ by: [{ dimension: "region" }], ...slots("top") }, ana, highest);
       expect(data.main.columns.at(-1)).toMatchObject({ name: "top", agg: "max" });
       expect(data.wholes?.all?.columns).toMatchObject([{ name: "top", agg: "max" }]);
+    });
+
+    it("says of which day the photo is, unless each date shows its own (ADR 0464)", async () => {
+      const photos = await publishedDataset("Photos", "select * from ref.inventario", {
+        parameters: [],
+        columns: columnsOf("inventario"),
+        references: [],
+        summaryOf: null,
+      });
+      const model = await publishedModelOf("Photos", {
+        ...emptyDataModel(),
+        schemaVersion: 3,
+        tables: {
+          stock: {
+            kind: "snapshot",
+            datasetId: photos,
+            key: ["tienda_id", "variante_id"],
+            date: { column: "fecha", kind: "local", grain: "day" },
+            gaps: "none",
+          },
+        },
+        time: { dimension: "day", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+        dimensions: { store: { table: "stock", column: "tienda_id" } },
+        measures: {
+          pieces: {
+            table: "stock",
+            value: { kind: "aggregate", agg: "sum", column: "existencias" },
+            overTime: "last",
+          },
+        },
+      });
+      const [[last] = []] = await oracle("select max(fecha)::text from ref.inventario");
+      const by = (dimension: object, name: string) => ({
+        measures: ["pieces"],
+        by: [dimension],
+        slots: { rows: [name], values: ["pieces"] },
+      });
+      const stores = await answered(by({ dimension: "store" }, "store"), ana, model);
+      expect(stores).toMatchObject({ notices: ["photo_date"], photos: [last] });
+      const months = await answered(by({ dimension: "day", level: "month" }, "day"), ana, model);
+      expect(months).toMatchObject({ notices: ["photo_date"] });
+      expect(months).not.toHaveProperty("photos");
     });
 
     it("says it of a photo of each date apart: its rows are not added up over the dates", () => {

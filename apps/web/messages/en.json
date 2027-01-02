@@ -2741,7 +2741,7 @@
       "rate_missing": "Exchange rates are missing: those rows were left out of the total.",
       "rate_fallback": "Some rows were converted with the rate of an earlier day.",
       "unmatched_rows": "Part of the figure has no value in this breakdown.",
-      "photo_date": "Stock figures come from the latest snapshot available.",
+      "photo_date": "Each date shows its latest snapshot.",
       "photo_missing": "Some data is missing from that day's snapshot.",
       "source_freshness": "The data may not be up to date.",
       "empty_operands": "Some calculations came out empty because a value was missing.",
@@ -2749,6 +2749,7 @@
       "set_not_available": "It could not be known who is in the set this figure uses: it goes empty.",
       "set_too_large": "The set this figure uses gathers too many: it goes empty."
     },
+    "photoOf": "Snapshot of {dates}",
     "emptyVariables": "Nothing chosen for: {names}. Calculations that use it are left empty.",
     "formulas": "How it is calculated",
     "brokenTitle": "This widget couldn't be shown",

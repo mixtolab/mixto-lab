@@ -105,6 +105,9 @@ describe("a plot that shares its columns with a table", () => {
     const [first, ...others] = narrow.sort((a, b) => a.top - b.top);
     expect(first?.text).toBe("Line 1");
     expect(first?.bottom).toBeLessThanOrEqual(others[0]?.top ?? 0);
+    // Nor are its words cut where even one line of them does not fit: each one takes its own.
+    const tight = writtenIn(asked({ ...BEGINS, start: 72 }, { scale: true }, [84, 93, 86, 87]));
+    expect(tight.map(({ text }) => text)).toEqual(expect.arrayContaining(["Starts", "at"]));
     // Nobody asked for it, or a scale beside it already says it.
     expect(said({}, { scale: true }, [84, 93, 86, 87])).toEqual(["Line 1"]);
     expect(said({ ...BEGINS, scale: true }, { scale: true }, [84, 93, 86, 87])).not.toContainEqual(
