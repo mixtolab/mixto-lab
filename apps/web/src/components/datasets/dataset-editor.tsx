@@ -1106,7 +1106,7 @@ export function DatasetEditor({
           className="flex flex-col gap-2 rounded-theme border border-warning px-3 py-3 text-body"
         >
           <p>{t("restore.warning", { number: pendingRestore.number })}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void restore(pendingRestore, true)}

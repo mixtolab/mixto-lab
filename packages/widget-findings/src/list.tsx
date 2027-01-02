@@ -36,8 +36,8 @@ export interface ListProps {
   readonly chosen: FindingsOptions;
   /** The one that is told above. */
   readonly top: Series | null;
-  /** With so few times, those that are seen are all of them, and not those with nothing new. */
-  readonly few: boolean;
+  /** Nothing can be told of anybody: those that are seen are all of them, and not those with nothing new. */
+  readonly untold: boolean;
   /** In how many columns it could go: one on its own does not take the whole width. */
   readonly most: number;
   readonly onPick: (one: Series) => void;
@@ -48,7 +48,7 @@ export interface ListProps {
 function Head({
   section: { key, part, isFirst, rows },
   columns,
-  of: { say, few, since: shared },
+  of: { say, untold, since: shared },
 }: {
   section: Section;
   columns: readonly FigureColumn[];
@@ -58,7 +58,7 @@ function Head({
     key === "all"
       ? say.each
       : key === "quiet"
-        ? few
+        ? untold
           ? say.each
           : say.t("quietName")
         : say.kind(key);

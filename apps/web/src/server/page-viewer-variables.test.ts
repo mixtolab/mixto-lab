@@ -4,13 +4,14 @@
  * what the browser sends. The data is made up.
  */
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
-import { type Actor, OWNER_ROLE, plainColumn } from "@mixto/core";
+import { type Actor, OWNER_ROLE, pageStateDocument, plainColumn } from "@mixto/core";
 import { connection, userPageState } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import * as valueWidget from "@mixto/widget-x-mixto-prueba-valor";
 import { load as valueLoad } from "@mixto/widget-x-mixto-prueba-valor/client";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyPageDocument } from "@/lib/page-editor/document";
 import { resolveVariables } from "@/lib/viewer/variables-resolve";
 import { createDataset, saveVersion } from "./datasets";
 import { readPagePreference, rememberPageVariables } from "./page-preference";
@@ -301,9 +302,10 @@ describe("la preferencia de cada persona", () => {
 
   it("lo guardado de una variable que la página ya no recuerda sale al guardar de nuevo", async () => {
     await remember(viewer, { region: "Sur" });
-    await t.db
-      .update(userPageState)
-      .set({ document: { schemaVersion: 1, variables: { region: "Sur", vieja: 1 } } });
+    await t.db.update(userPageState).set({
+      schemaVersion: 1,
+      document: { schemaVersion: 1, variables: { region: "Sur", vieja: 1 } },
+    });
     await remember(viewer, { modo: "detalle" });
     expect(await readPagePreference(t.db, viewer, target)).toEqual({
       region: "Sur",
@@ -311,10 +313,39 @@ describe("la preferencia de cada persona", () => {
     });
   });
 
+  it("a period up to today is kept next to what was remembered before there was one", async () => {
+    const { page, version, check } = await createPage(pages, owner, {
+      workspaceId: target.workspaceId,
+      name: "Con fechas",
+      slug: "con-fechas",
+      document: {
+        ...emptyPageDocument("Con fechas"),
+        variables: {
+          region: { type: "text", default: null, remember: true },
+          dias: { type: "date_range", default: null, remember: true },
+        },
+      },
+    });
+    expect(check.problems).toEqual([]);
+    const dated = { workspaceId: target.workspaceId, pageId: page.id };
+    await publishPageVersion(pages, owner, { ...dated, versionId: version.id });
+    const keep = (changes: Record<string, unknown>) =>
+      rememberPageVariables(pages, viewer, dated, { versionId: version.id, changes, forget: [] });
+    await keep({ region: "Sur" });
+    await t.db
+      .update(userPageState)
+      .set({ schemaVersion: 1, document: { schemaVersion: 1, variables: { region: "Sur" } } })
+      .where(eq(userPageState.pageId, page.id));
+    const dias = { kind: "relative", preset: "month_to_date", days: null, previous: false };
+    await keep({ dias });
+    expect(await readPagePreference(t.db, viewer, dated)).toEqual({ region: "Sur", dias });
+  });
+
   it("lo escrito por una versión más nueva no se pisa, y la página abre igual", async () => {
     await remember(viewer, { region: "Sur" });
-    const newer = { schemaVersion: 2, otraForma: true };
-    await t.db.update(userPageState).set({ schemaVersion: 2, document: newer });
+    const schemaVersion = pageStateDocument.currentVersion + 1;
+    const newer = { schemaVersion, otraForma: true };
+    await t.db.update(userPageState).set({ schemaVersion, document: newer });
     expect(await readPagePreference(t.db, viewer, target)).toBeNull();
     await expect(remember(viewer, { region: "Este" })).rejects.toMatchObject({
       details: { reason: "newer_version" },

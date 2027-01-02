@@ -6,11 +6,11 @@ import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
 import { canGather, decimalsIn, gather, toDecimals } from "@mixto/widgets-kit/columns";
 import { addsUp } from "@mixto/widgets-kit/goal";
 import { relativeChange, slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
-import { partKey } from "@mixto/widgets-kit/parts";
+import { partKey, slotColumn, valuesAsTheyGo } from "@mixto/widgets-kit/parts";
 import { type WholeKind, wholeOf } from "@mixto/widgets-kit/wholes";
 import { ENOUGH, type Given, type News, ranked, type Series, seriesOf, toldOf } from "./news";
 import type { FindingsOptions, NewsKind, Often } from "./options";
-import { baseOf, keyOf, type Times, timesOf } from "./steps";
+import { baseOf, datesIn, keyOf, type Times, timesOf } from "./steps";
 
 /** The whole of each time, which the source is asked for when adding up the rows does not give it. */
 export const WHOLE = "all";
@@ -35,8 +35,11 @@ export interface Reading {
   readonly times: Times;
   readonly series: readonly Series[];
   readonly total: Total | null;
-  /** So few times that nobody knows what is usual. */
-  readonly few: boolean;
+  /**
+   * Why nothing is told of anybody: there are so `few` times that nobody knows what is usual, or only
+   * a `part` of what was chosen came, and what is not whole is compared with nothing.
+   */
+  readonly untold: "few" | "part" | null;
 }
 
 export interface Told {
@@ -121,16 +124,23 @@ export function readFindings(
     gathers: canGather(columns.value) && (goalAt < 0 || canGather(columns.goal)),
     weekStart,
     timeZone,
+    from: before?.current.from,
     until: before?.current.to,
     since: before?.from,
     today,
     running: chosen.running,
   });
   const count = times.moments.length;
-  const rules = { base: baseOf(times, chosen.against), goalIs: chosen.goalIs };
+  const isPart = times.chosen === "part";
+  const base = baseOf(times, chosen.against);
+  const rules = {
+    base: isPart ? base.map((one, at) => (at === count - 1 ? null : one)) : base,
+    goalIs: chosen.goalIs,
+  };
 
   const found = new Map<string, Cells>();
-  for (const { cells, row } of rows) {
+  // Nothing came of what was chosen: what came from before is not told in its place.
+  for (const { cells, row } of times.chosen === "none" ? [] : rows) {
     const time = times.placeOf.get(keyOf(cells[at.axis]));
     if (time === undefined) continue;
     const who = at.member < 0 ? null : (cells[at.member] ?? null);
@@ -146,9 +156,10 @@ export function readFindings(
     const { who, row } = cells;
     return { who, row, at: place, raw, rawGoals, values: numbers(raw), goals: numbers(rawGoals) };
   };
-  const series = ranked(
-    [...found.values()].map((cells, place) => seriesOf(given(cells, place), rules)),
-  );
+  // As they come, which is the order their model says for them if it says one (ADR 0462).
+  const names = valuesAsTheyGo(main, slotColumn(main, "member"), slotColumn(main, "axis"));
+  const inOrder = [...names.keys()].flatMap((key) => found.get(key) ?? []);
+  const series = ranked(inOrder.map((cells, place) => seriesOf(given(cells, place), rules)));
   const total =
     chosen.showTotal && series.length > 1
       ? totalOf(data, series, times, columns, goalAt >= 0, (one) => seriesOf(one, rules))
@@ -160,8 +171,18 @@ export function readFindings(
     times,
     series,
     total,
-    few: count < ENOUGH,
+    untold: isPart ? "part" : count < ENOUGH ? "few" : null,
   };
+}
+
+/** Only what is of the days that were chosen, for what says nothing of how it went. */
+export function onlyChosen(main: WidgetResult, timeZone: string | undefined): WidgetResult {
+  const axis = slotIndex(main, "axis");
+  if (!main.before || axis < 0) return main;
+  const dates = main.rows.map((row) => row[axis]);
+  const chosen = datesIn(dates, main.before.current, timeZone);
+  const isChosen = (_: unknown, at: number) => at !== main.restRow && chosen.has(keyOf(dates[at]));
+  return { ...main, rows: main.rows.filter(isChosen), restRow: null };
 }
 
 /** All of them together: what they add up to or, if that says nothing, what the source says. */
@@ -233,7 +254,7 @@ export function shareAt({ values, changes, base }: Series, at: number): number |
 }
 
 export function editionOf(
-  { series, total, few, times }: Reading,
+  { series, total, untold, times }: Reading,
   { news, often, order }: Pick<FindingsOptions, "news" | "often" | "order">,
   /** A change is told by how much, and not by which part. */
   byAmount: boolean,
@@ -245,7 +266,7 @@ export function editionOf(
   const told: Told[] = [];
   const quiet: Series[] = [];
   for (const one of total ? [total.series, ...series] : series) {
-    const [first, ...rest] = few ? [] : toldOf(one, OFTEN[often], kinds);
+    const [first, ...rest] = untold ? [] : toldOf(one, OFTEN[often], kinds);
     if (first) told.push({ one, news: [first, ...rest] });
     else if (one.at >= 0) quiet.push(one);
   }

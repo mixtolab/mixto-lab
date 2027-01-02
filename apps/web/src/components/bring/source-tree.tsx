@@ -131,9 +131,9 @@ export function SourceTree({
           ))
         )}
       </div>
-      <div className="flex gap-2 border-t p-2 empty:hidden">
+      <div className="flex flex-wrap gap-2 border-t p-2 empty:hidden">
         {onUpload === null ? null : (
-          <button type="button" className={`min-w-0 flex-1 ${buttonSecondary}`} onClick={onUpload}>
+          <button type="button" className={`flex-1 ${buttonSecondary}`} onClick={onUpload}>
             <Upload aria-hidden className="size-4" />
             {t("upload")}
           </button>
@@ -142,7 +142,7 @@ export function SourceTree({
           <Link
             href={workspaceHref(slug, "/connections/new")}
             {...away}
-            className={`min-w-0 flex-1 ${buttonSecondary}`}
+            className={`flex-1 ${buttonSecondary}`}
           >
             <Plug aria-hidden className="size-4" />
             {t("connect")}

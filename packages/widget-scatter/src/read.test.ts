@@ -98,6 +98,26 @@ describe("a point per row", () => {
     expect([points.length, hidden, cut.x]).toEqual([10, 15, 4.5]);
   });
 
+  it("has its groups in the order their model says, unless they were asked for in another", () => {
+    const sizes = ["Small", "Medium", "Large"];
+    const names = (groups: readonly string[], ordered?: readonly string[]) => {
+      const main = pointsOf(groups.map((group, at) => [`L${at}`, group, at, at]));
+      const columns = main.columns.map((one) =>
+        one.name === main.slots.group?.[0] && ordered ? { ...one, ordered } : one,
+      );
+      const { groups: found } = readScatter({ ...main, columns }, DEFAULT_OPTIONS, NAMES);
+      return found.map(({ name }) => name);
+    };
+    const mixed = ["Medium", "Large", "Small", "Medium"];
+    expect(names(mixed)).toEqual(["Medium", "Large", "Small"]);
+    expect(names(mixed, sizes)).toEqual(sizes);
+    expect(names(["Large", "Large", "Medium", "Small"], sizes)).toEqual([
+      "Large",
+      "Medium",
+      "Small",
+    ]);
+  });
+
   it("goes with those of the other groups when its own is past the cap", () => {
     const rows = ["A", "B", "C", "D"].map((group, at) => [`L${at}`, group, at, at]);
     const { groups, points } = read(rows, { maxGroups: 3 });

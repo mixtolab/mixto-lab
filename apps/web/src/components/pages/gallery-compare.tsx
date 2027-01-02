@@ -51,7 +51,7 @@ export function GalleryCompare({
             className={`self-start ${buttonSecondary}`}
             onClick={() => onChoose(type)}
           >
-            {t("choose", { name })}
+            <span className="min-w-0 truncate">{t("choose", { name })}</span>
           </button>
         </li>
       ))}

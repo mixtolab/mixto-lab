@@ -67,7 +67,9 @@ export function IdentifyPanel({
               className={`${buttonSecondary} gap-2`}
             >
               <ProviderMark kind={kind} />
-              {name ? t("identifyWithProvider", { name }) : t("identifyWithProviderGeneric")}
+              <span className="min-w-0 truncate">
+                {name ? t("identifyWithProvider", { name }) : t("identifyWithProviderGeneric")}
+              </span>
             </button>
           ))}
         </form>

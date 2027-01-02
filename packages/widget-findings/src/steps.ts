@@ -39,6 +39,11 @@ export interface Times {
   readonly gathered: boolean;
   /** The last one is not whole. `out`: it was left out, and it is not among the moments. */
   readonly open: { readonly moment: Moment; readonly out: boolean } | null;
+  /**
+   * What came of the days that were chosen. `part`: only one that is not whole, so it is the last one
+   * all the same, and it is compared with none. `none`: nothing, and the last one is from before.
+   */
+  readonly chosen: "whole" | "part" | "none";
   /** It was asked for by a level it cannot be looked at, and it is looked at as it comes. */
   readonly asked: {
     readonly level: Exclude<Level, "auto">;
@@ -54,6 +59,8 @@ export interface TimesAsked {
   /** 1, Monday; 7, Sunday. */
   readonly weekStart: number;
   readonly timeZone?: string | undefined;
+  /** The first of the days that were chosen, when it looks before them; without it, all of them are. */
+  readonly from?: string | null | undefined;
   /** The last day that is looked at; what comes after it is not there. */
   readonly until?: string | null | undefined;
   /** Since when the source was asked: without it, since the first date. */
@@ -175,6 +182,8 @@ function besideOf(day: string, own: Step, way: 1 | -1, usual: number): string {
 
 export function timesOf(asked: TimesAsked): Times {
   const { level, gathers, weekStart, until = null, since = null, today, running } = asked;
+  const isChosen = (moment: Moment | undefined) =>
+    moment !== undefined && moment.to >= (asked.from ?? moment.to);
   const dates = datesOf(asked.dates, asked.timeZone).filter(
     ({ day }) => until === null || day <= until,
   );
@@ -219,7 +228,10 @@ export function timesOf(asked: TimesAsked): Times {
     ((until !== null && last.to > until) ||
       (today !== undefined && last.to >= today && last.from <= today) ||
       (wanted !== null && besideOf(lastDay, own, 1, usual) <= last.to));
-  const out = short && running === "out" && moments.length > 1;
+  const isLeft = short && running === "out" && moments.length > 1;
+  // Without it, what would be told is of a time that nobody chose.
+  const alone = isLeft && isChosen(last) && !isChosen(moments.at(-2));
+  const out = isLeft && !alone;
   const kept = moments.slice(late && moments.length > 2 ? 1 : 0, out ? -1 : undefined);
   const all = withHoles(kept, step);
   const at = new Map(all.map((moment, place) => [moment, place]));
@@ -234,6 +246,7 @@ export function timesOf(asked: TimesAsked): Times {
     ),
     gathered: wanted !== null,
     open: short && last ? { moment: last, out } : null,
+    chosen: alone ? "part" : last === undefined || isChosen(last) ? "whole" : "none",
     asked: missed,
   };
 }
@@ -242,6 +255,19 @@ export function timesOf(asked: TimesAsked): Times {
 function endOf(from: string, step: Step, isStart: boolean): string {
   if (step === "hour" || step === "step" || step === "day") return from;
   return isStart || step === "week" || from.endsWith("-01") ? lastDayOf(from, step) : from;
+}
+
+/** Those that fall in some days, whole or in part, by the text they are looked for with. */
+export function datesIn(
+  given: readonly unknown[],
+  { from, to }: { readonly from: string; readonly to: string },
+  timeZone: string | undefined,
+): ReadonlySet<string> {
+  const dates = datesOf(given, timeZone);
+  const own = stepOf(dates);
+  return new Set(
+    dates.flatMap(({ key, day }) => (day <= to && endOf(day, own, false) >= from ? [key] : [])),
+  );
 }
 
 /** The text a date is looked for with in `placeOf`. */

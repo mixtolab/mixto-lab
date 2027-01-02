@@ -166,11 +166,12 @@ export function AppShell({
         {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
         <div className={`md:pl-13 ${collapsed ? "" : "lg:pl-54"}`}>
           <Topbar workspaceSlug={workspace.slug} items={nav} pages={pages} />
-          {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top. */}
+          {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top, and
+              `--mx-sticky-bottom`, how much the bar of a phone covers of what stays at the bottom. */}
           <main
             id="content"
             tabIndex={-1}
-            className="scroll-mt-12 group-has-[[data-workbench]]/app:pb-0 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*12)] md:scroll-mt-11 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11)] md:group-has-[[data-full]]/app:[--mx-sticky-top:0px]"
+            className="scroll-mt-12 group-has-[[data-workbench]]/app:pb-0 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-bottom:calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*12)] md:scroll-mt-11 md:pb-0 md:[--mx-sticky-bottom:0px] md:[--mx-sticky-top:calc(var(--spacing)*11)] md:group-has-[[data-full]]/app:[--mx-sticky-top:0px]"
           >
             <ScreenEntrance
               screen={pathname}

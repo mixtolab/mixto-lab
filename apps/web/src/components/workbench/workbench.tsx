@@ -9,7 +9,8 @@
 import { iconButtonClass } from "@mixto/ui";
 import { ArrowLeft, ChevronUp } from "lucide-react";
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { FOOT_LOOK, FootPlace } from "./foot";
 
 export function Workbench({
   bar,
@@ -47,6 +48,7 @@ export function Workbench({
   dropping?: Pick<ComponentProps<"div">, "onDragOver" | "onDragLeave" | "onDrop">;
   children: ReactNode;
 }) {
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
   return (
     // `data-workbench`: the frame of the app gives it the whole screen.
     <div
@@ -67,9 +69,15 @@ export function Workbench({
           {over}
         </div>
         <div
-          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:overscroll-contain lg:[--mx-sticky-top:0px] ${flush ? "lg:min-h-0" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
+          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:flex lg:min-h-0 lg:flex-col lg:[--mx-sticky-top:0px] lg:[--mx-sticky-bottom:0px] ${covered ? "max-lg:[--mx-sticky-bottom:52dvh]" : "max-lg:[--mx-sticky-bottom:calc(var(--spacing)*11+env(safe-area-inset-bottom))]"}`}
         >
-          {children}
+          <div
+            className={`min-w-0 lg:min-h-0 lg:flex-1 lg:overscroll-contain ${flush ? "" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
+          >
+            <FootPlace value={foot}>{children}</FootPlace>
+          </div>
+          {/* What the screen has to say: it takes its room from below, so nothing above it moves. */}
+          <div ref={setFoot} data-mx-foot="" className={`${FOOT_LOOK} lg:static lg:shrink-0`} />
         </div>
         {side}
       </div>
@@ -93,6 +101,7 @@ export function WorkbenchBar({
   backLabel,
   title,
   state,
+  said = null,
   tools,
   views,
   children,
@@ -103,6 +112,11 @@ export function WorkbenchBar({
   title: ReactNode;
   /** In a few words, how what is seen stands. */
   state: ReactNode;
+  /**
+   * What was just done and the state already shows: it is only heard. Its place is always there, or
+   * a screen reader would not say what arrives in it.
+   */
+  said?: string | null;
   /** Its small buttons; on a phone they go beside the title, where there is room. */
   tools: ReactNode;
   views: ReactNode;
@@ -135,6 +149,9 @@ export function WorkbenchBar({
         {title}
         <p className="ml-1.5 flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
           {state}
+        </p>
+        <p role="status" className="sr-only">
+          {said}
         </p>
         <span className="ml-auto lg:hidden">{tools}</span>
       </div>

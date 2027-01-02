@@ -6,7 +6,7 @@
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
-import { capParts, cell, partKey, slotColumn } from "@mixto/widgets-kit/parts";
+import { capParts, cell, partKey, slotColumn, valuesAsTheyGo } from "@mixto/widgets-kit/parts";
 import type { AxisScale, Band, Line, Quadrant, ScatterOptions, Star } from "./options";
 import {
   averageOf,
@@ -276,7 +276,12 @@ export function readScatter(main: WidgetResult, chosen: ScatterOptions, names: N
     group.points.push(point);
   }
 
-  const capped = capParts([...byGroup.values()], chosen.maxGroups);
+  // As they come, which is the order their model says for them if it says one (ADR 0462).
+  const inOrder = [...valuesAsTheyGo(main, columns.group, columns.label).keys()];
+  const capped = capParts(
+    inOrder.flatMap((key) => byGroup.get(key) ?? []),
+    chosen.maxGroups,
+  );
   const groups: PointGroup[] = capped.kept.map((group) => ({
     name: names.group(group.value),
     rest: false,

@@ -19,7 +19,6 @@ export const toneClass = (tone: FigureTone): string =>
 export function Front({
   row: { one, news },
   told,
-  few,
   say,
   chosen,
   onTell,
@@ -27,8 +26,6 @@ export function Front({
   row: Row;
   /** Which of its news is the one that is told; `null`, nothing happened to it. */
   told: News | null;
-  /** So few times that nobody knows what is usual. */
-  few: boolean;
   say: Sayer;
   chosen: FindingsOptions;
   onTell: (news: News) => void;
@@ -42,11 +39,7 @@ export function Front({
     () => (value === null ? undefined : countUp(one.raw[last], say.raw)),
     [one, last, value, say],
   );
-  const what = told
-    ? say.tells(told)
-    : few
-      ? t("few", { count: last + 1, span: say.span(last + 1) })
-      : t("calm");
+  const what = told ? say.tells(told) : say.untold;
   return (
     <div data-findings-front="" data-enter="column" className="min-w-0 px-card pt-0.5 pb-2.5">
       <p className="m-0 line-clamp-3 break-words text-body text-muted-foreground">

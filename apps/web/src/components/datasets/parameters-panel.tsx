@@ -114,9 +114,11 @@ export function ParametersPanel({
                   type="button"
                   disabled={readOnly}
                   onClick={() => add(name)}
-                  className={`${buttonSecondary} h-auto min-h-8 max-w-full px-3 py-1 text-left font-mono break-all`}
+                  className={`${buttonSecondary} h-auto min-h-8 max-w-full px-3 py-1`}
                 >
-                  {t("parameters.declare", { name })}
+                  <span className="text-left font-mono break-all whitespace-normal">
+                    {t("parameters.declare", { name })}
+                  </span>
                 </button>
               </li>
             ))}

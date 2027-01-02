@@ -29,6 +29,8 @@ what happened to the others. Most of them said what had been true for months, wh
   be the lowest. It can be counted anyway.
 - **It looks before the period chosen** (ADR 0457), and tells only what is of it: a page with a month chosen
   would otherwise have nothing to compare it with.
+  If nothing came of what was chosen it says so, and if only a part came it shows its figure and compares it
+  with nothing. Another month is never told in its place.
 - **The total is asked of the source** (ADR 0403), and not added up here. If somebody is missing it says who,
   and it does not say how much the total changed.
 - **With few dates nothing is called unusual.** It says so and lists them all with their figure.

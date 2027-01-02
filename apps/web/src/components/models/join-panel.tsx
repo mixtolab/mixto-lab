@@ -93,7 +93,7 @@ export function JoinPanel({
         </Select>
         {columns(t("columnOf", { table: their?.title ?? other }), by, fitting, setTheirs)}
       </div>
-      <div className="sticky bottom-0 flex gap-2 border-t bg-background px-4 py-3">
+      <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-background px-4 py-3">
         <button type="submit" disabled={relation === null} className={`flex-1 ${buttonPrimary}`}>
           {t("joinNow")}
         </button>

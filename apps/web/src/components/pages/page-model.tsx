@@ -9,6 +9,7 @@ import { buttonSecondary } from "@/components/forms/classes";
 import { joinTitles, ModelMapView } from "@/components/models/model-map";
 import { ReadConfirm } from "@/components/models/reading-state";
 import type { ModelFigures } from "@/components/models/use-model-figures";
+import { InFoot } from "@/components/workbench/foot";
 import { StripSaid } from "@/components/workbench/strip";
 import { litBy, type MapChoice, type MapEnd, measureKey } from "@/lib/model-map/graph";
 import type { ModelPage } from "@/lib/model-map/pages";
@@ -114,7 +115,11 @@ export function PageModelView({
       ref={area}
       className="flex min-w-0 flex-col max-lg:[&_[aria-pressed]]:scroll-mt-31 max-lg:[&_[aria-pressed]]:scroll-mb-[54dvh] lg:h-full"
     >
-      {figures.desk === null ? null : <ReadConfirm desk={figures.desk} waiting={figures.waiting} />}
+      {figures.desk === null ? null : (
+        <InFoot>
+          <ReadConfirm desk={figures.desk} waiting={figures.waiting} />
+        </InFoot>
+      )}
       <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-auto">
         <ModelMapView
           map={page.map}

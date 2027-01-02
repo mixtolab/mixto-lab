@@ -227,4 +227,39 @@ describe("what it looks at from before", () => {
     expect(text).toContain("March 2026");
     expect(text).not.toContain("April 2026");
   });
+
+  const LOOKS = ["front", "list", "sentence"];
+  const choosing = (from: string, to: string) => ({
+    ...branches,
+    before: { current: { from, to }, from: "2025-01-01" },
+  });
+
+  it("says that nothing came of what was chosen, and tells no other month", () => {
+    for (const look of LOOKS) {
+      const { text } = draw(choosing("2026-05-01", "2026-05-31"), { look });
+      expect(text, look).toBe("There is nothing to look at with these filters.");
+    }
+  });
+
+  it("shows what was chosen and is not whole with its figure, compared with nothing", () => {
+    for (const look of LOOKS) {
+      const { text } = draw(choosing("2026-04-01", "2026-04-15"), { look });
+      expect(text, look).toContain("The period is not complete: it is not compared");
+      expect(text, look).not.toMatch(/highest|March|%|usual|ordinary/);
+      expect(text, look).toContain(look === "sentence" ? "743" : "140");
+    }
+  });
+
+  it("says how far the goal is with what was chosen, and not with what came before", () => {
+    const goals = { Coast: 150, Hill: 290, North: 190, Port: 100 };
+    const main = resultOf(BRANCHES, { goals });
+    const current = { from: "2026-04-01", to: "2026-04-30" };
+    const asked = { look: "sentence", about: "goal" };
+    const { text } = draw({ ...main, before: { current, from: "2025-01-01" } }, asked);
+    const april = Object.fromEntries(
+      Object.entries(BRANCHES).map(([name, values]) => [name, values.slice(-1)]),
+    );
+    expect(text).toBe(draw(resultOf(april, { goals, dates: ["2026-04-01"] }), asked).text);
+    expect(text).toContain("Coast");
+  });
 });
