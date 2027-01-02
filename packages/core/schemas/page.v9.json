@@ -2987,8 +2987,30 @@
                   "type": "object",
                   "properties": {
                     "field": {
-                      "type": "string",
-                      "pattern": "^_?[a-z][a-z0-9_]{0,39}$"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^_?[a-z][a-z0-9_]{0,39}$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "variable"
+                            },
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "direction": {
                       "type": "string",
@@ -3042,8 +3064,30 @@
                   "maxItems": 50,
                   "type": "array",
                   "items": {
-                    "type": "string",
-                    "pattern": "^_?[a-z][a-z0-9_]{0,39}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^_?[a-z][a-z0-9_]{0,39}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "variable"
+                          },
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 }
               },

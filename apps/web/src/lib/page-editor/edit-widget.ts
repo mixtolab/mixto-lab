@@ -26,7 +26,7 @@ import type {
   EditorWidgetType,
 } from "./model";
 import { levelOf } from "./model-slots";
-import { type ModelChoice, modelDataFor } from "./model-widget";
+import { askedNames, type ModelChoice, modelDataFor, touchedKey } from "./model-widget";
 import { pruneColumns } from "./own-columns";
 import { canBring, isCompared, optionOf, widgetIn, worthOf } from "./widget-options";
 
@@ -214,10 +214,11 @@ export function isGrouped(widget: Dict | null): boolean {
 
 export function fieldsOf(widget: Dict | null, slot: string): readonly BoundField[] {
   if (isRecord(widget?.modelData)) {
-    return list(record(widget.modelData.slots)[slot]).map((name) => ({
-      kind: "model",
-      name: String(name),
-    }));
+    return list(record(widget.modelData.slots)[slot]).map((field) =>
+      typeof field === "string"
+        ? { kind: "model", name: field }
+        : { kind: "fixed", name: String(record(field).name), chosen: true },
+    );
   }
   const data = record(widget?.data);
   const shape = record(data.shape);
@@ -513,7 +514,7 @@ export function removeField(
   slot: string,
   index: number,
 ): DocumentObject {
-  return changed(document, id, (widget) => {
+  return changed(document, id, (widget, page) => {
     const slots = boundSlots(widget);
     if (index < 0 || index >= list(slots[slot]).length) return;
     const along = alongsideOf(type, slot);
@@ -537,10 +538,12 @@ export function removeField(
       if (fields.length > 0) slots[name] = fields;
       else delete slots[name];
     }
-    for (const name of gone) {
-      if (typeof name !== "string") continue;
-      if (isRecord(widget.modelData)) releaseMetric(widget.modelData, name);
-      else release(widget, name, null);
+    for (const field of gone) {
+      if (isRecord(widget.modelData)) {
+        // With the place of a variable goes everything it could choose.
+        const names = typeof field === "string" ? [field] : choicesOf(page, field);
+        for (const name of names) releaseMetric(page, widget.modelData, name);
+      } else if (typeof field === "string") release(widget, field, null);
     }
     // Without a figure there is nothing to compare: the page check rejects it.
     const data = record(widget.data);
@@ -637,9 +640,17 @@ function alongNew(widget: Dict, type: EditorWidgetType, slot: string, index: num
 
 // ── A model ────────────────────────────────────────────────────────────────────────────
 
+/** What the variable of a place can choose (ADR 0438); nothing if the place names what it shows. */
+function choicesOf(page: Dict | null, field: unknown): readonly string[] {
+  if (!isRecord(field) || field.kind !== "variable") return [];
+  const variable = record(record(page?.variables)[String(field.name)]);
+  return list(variable.choices).map((one) => String(record(one).field));
+}
+
 /** A metric or a cut no slot shows anymore is not asked for, nor ordered by. */
-function releaseMetric(modelData: Dict, name: string): void {
-  if (Object.values(record(modelData.slots)).some((fields) => list(fields).includes(name))) return;
+function releaseMetric(page: Dict, modelData: Dict, name: string): void {
+  const shown = Object.values(record(modelData.slots)).flatMap(list);
+  if (shown.some((one) => one === name || choicesOf(page, one).includes(name))) return;
   const keep = (key: string, rest: unknown[]) => {
     if (rest.length > 0) modelData[key] = rest;
     else delete modelData[key];
@@ -654,7 +665,10 @@ function releaseMetric(modelData: Dict, name: string): void {
   );
   keep(
     "sort",
-    list(modelData.sort).filter((one) => record(one).field !== name),
+    list(modelData.sort).filter((one) => {
+      const { field } = record(one);
+      return field !== name && isShown(shown, field);
+    }),
   );
   // Without a figure there is nothing to compare: the page check rejects it.
   if (list(modelData.measures).length === 0 || comparedWith(modelData) === name) {
@@ -662,6 +676,10 @@ function releaseMetric(modelData: Dict, name: string): void {
   }
   pruneColumns(modelData);
 }
+
+/** An order by what a variable chooses goes with the place of that variable. */
+const isShown = (shown: readonly unknown[], field: unknown): boolean =>
+  !isRecord(field) || shown.some((one) => record(one).name === field.name);
 
 /** The other measure it is compared with, which is written in the code. */
 function comparedWith(modelData: Dict): unknown {
@@ -691,29 +709,44 @@ export function writeQuestion(
   widget.modelData = next;
 }
 
+/** What a place has, as it is chosen: a name of the model, or the key of its variable. */
+export const pickIn = (field: unknown): string =>
+  isRecord(field) ? touchedKey(String(field.name)) : String(field);
+
 /**
  * What the widget asks its model, to choose something else. `null` if it asks for something the
- * person is not offered: it would be lost on writing it again.
+ * person is not offered: it would be lost on writing it again. The page says what its variables can
+ * choose.
  */
-export function modelChoiceOf(widget: Dict | null, model: EditorModel | null): ModelChoice | null {
+export function modelChoiceOf(
+  page: Dict | null,
+  widget: Dict | null,
+  model: EditorModel | null,
+): ModelChoice | null {
   if (model === null || !isRecord(widget?.modelData)) return null;
   const { slots, by, currency } = widget.modelData;
   const known = new Set(model.fields.map((field) => field.name));
   const picks = Object.fromEntries(
-    Object.entries(record(slots)).map(([slot, names]) => [slot, list(names).map(String)]),
+    Object.entries(record(slots)).map(([slot, fields]) => [slot, list(fields).map(pickIn)]),
   );
-  if (
-    !Object.values(picks)
-      .flat()
-      .every((name) => known.has(name))
-  )
-    return null;
+  const variables = Object.values(record(slots)).flatMap(list).filter(isRecord);
+  const touched = Object.fromEntries(
+    variables.map((one) => [String(one.name), choicesOf(page, one)]),
+  );
+  const choice = {
+    model,
+    picks,
+    levels: {},
+    currency: typeof currency === "string" ? currency : "",
+    ...(variables.length === 0 ? {} : { touched }),
+  };
+  if (![...askedNames(choice)].every((name) => known.has(name))) return null;
   const levels = Object.fromEntries(
     list(by)
       .map(record)
       .flatMap(({ dimension, level }) => (level === undefined ? [] : [[dimension, level]])),
   );
-  return { model, picks, levels, currency: typeof currency === "string" ? currency : "" };
+  return { ...choice, levels };
 }
 
 /** Another metric, another cut or how often, in a place of a slot. */
@@ -740,9 +773,11 @@ export function setModelField(
       String(before.model),
     );
     const asked = new Set([...next.measures, ...(next.by ?? []).map((one) => one.dimension)]);
-    const sort = sortWith(before.sort, (field) =>
-      asked.has(String(field)) ? field : field === replaced ? name : null,
-    );
+    const shown = Object.values(next.slots).flat();
+    const sort = sortWith(before.sort, (field) => {
+      if (isRecord(field)) return isShown(shown, field) ? field : null;
+      return asked.has(String(field)) ? field : field === replaced ? name : null;
+    });
     writeQuestion(page, widget, next, sort);
     if (replaced !== undefined && replaced !== name && !asked.has(replaced)) {
       renameIn(widget, replaced, name);

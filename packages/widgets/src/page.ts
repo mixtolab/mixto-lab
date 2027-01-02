@@ -484,13 +484,7 @@ function boundData(
   // With both, the page is not valid: it is left as it is so that its check says so.
   if (widget.data) return { ...(converted ? { data: converted } : {}), modelData };
   if (converted === undefined) return { modelData };
-  const slots = Object.fromEntries(
-    Object.entries(converted.slots).map(([slot, fields]) => [
-      slot,
-      fields.filter((field) => typeof field === "string"),
-    ]),
-  );
-  return { modelData: { ...modelData, slots } };
+  return { modelData: { ...modelData, slots: converted.slots } };
 }
 
 /** Converts the parts of a widget up to the current version of its type. */

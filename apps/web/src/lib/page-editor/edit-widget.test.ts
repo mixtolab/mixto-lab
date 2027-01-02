@@ -616,7 +616,7 @@ describe("a model", () => {
 
   it("changes the metric and how often, and keeps its filters and its order", () => {
     const document = asking();
-    const choice = modelChoiceOf(chart(document), MODEL);
+    const choice = modelChoiceOf(document, chart(document), MODEL);
     if (choice === null) throw new Error("no choice");
     const rain = setModelField(document, "chart", TYPE, choice, "values", 0, "rain");
     expect(chart(rain).modelData).toEqual({
@@ -649,8 +649,8 @@ describe("a model", () => {
 
   it("is not written again if it asks for something that is not offered", () => {
     const hidden = asking({ measures: ["secret"], slots: { axis: ["date"], values: ["secret"] } });
-    expect(modelChoiceOf(chart(hidden), MODEL)).toBeNull();
-    expect(modelChoiceOf(chart(asking()), null)).toBeNull();
+    expect(modelChoiceOf(hidden, chart(hidden), MODEL)).toBeNull();
+    expect(modelChoiceOf(asking(), chart(asking()), null)).toBeNull();
   });
 });
 

@@ -293,12 +293,12 @@ export function PageEditor({
           followTouched(
             current.current.written.document,
             withAsked(current.current.written.document, next, sources.widgets),
-            { types: sources.widgets, datasets: sources.datasets },
+            { types: sources.widgets, datasets: sources.datasets, models },
           ),
         ),
         about,
       ),
-    [edit, sources.widgets, sources.datasets],
+    [edit, sources.widgets, sources.datasets, models],
   );
   const step = useCallback(
     (to: typeof undo) => {

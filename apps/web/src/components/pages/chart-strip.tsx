@@ -307,7 +307,7 @@ function Shown({
       </>
     );
   }
-  if (source.kind === "model" && modelChoiceOf(widget, source.model) === null) {
+  if (source.kind === "model" && modelChoiceOf(desk.document, widget, source.model) === null) {
     return (
       <>
         <TypeButton desk={desk} chart={chart} />
@@ -745,7 +745,7 @@ function Reading({
   if (document === null) return null;
   if (datum.kind === "loose") return null;
   if (datum.kind === "model") {
-    const choice = modelChoiceOf(widget, datum.model);
+    const choice = modelChoiceOf(document, widget, datum.model);
     if (choice === null) return null;
     const { name: own, own: brought } = datum.field;
     const levels = levelsFor(slot, datum.field);

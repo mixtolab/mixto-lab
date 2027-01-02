@@ -3960,9 +3960,10 @@
       "touch": {
         "title": "On touching a figure",
         "which": "The figure that is touched is drawn in:",
-        "none": "Add a chart of the same table so that it draws the figure that is touched.",
+        "none": "Add a chart of the same data so that it draws the figure that is touched.",
         "several": "It draws more than one figure: leave only one to be able to choose it here.",
         "clash": "It uses the same name for another calculation: change it in the code.",
+        "apart": "“{figure}” cannot be split the way this chart is: nothing joins their tables.",
         "variable": "Chosen figure",
         "chosen": "Whoever reads the page chooses it"
       }

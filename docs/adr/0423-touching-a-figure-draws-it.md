@@ -36,7 +36,7 @@ format of each figure of a row were also only in the code.
 
 ## Consequences
 
-- It works over a table. Over a model it waits for a question to a model to take a variable of type
-  `field`.
+- It works over a table. Over a model, since
+  [ADR 0438](0438-a-variable-says-which-measure-of-a-model-is-shown.md).
 - A choice has a name but no format: a rate calculated in the page is a percentage in the row and a plain
   number in the chart, until a choice can say it.

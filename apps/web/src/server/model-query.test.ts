@@ -1489,6 +1489,10 @@ describe("un widget de una página que pregunta al modelo", () => {
           venta: sum("importe_neto"),
           unidades: sum("unidades"),
           lineas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
+          ventas: {
+            table: "lineas",
+            value: { kind: "aggregate", agg: "count_distinct", column: "venta_id" },
+          },
           sube: {
             value: {
               kind: "formula",
@@ -1520,6 +1524,20 @@ describe("un widget de una página que pregunta al modelo", () => {
           variables: {
             contra: { type: "comparison", default: null },
             universo: { type: "choice", default: null },
+            cifra: {
+              type: "field",
+              default: "venta",
+              choices: [
+                { field: "venta" },
+                { field: "unidades", label: "Pieces" },
+                { field: "sube" },
+              ],
+            },
+            tres: {
+              type: "field",
+              default: "venta",
+              choices: [{ field: "venta" }, { field: "unidades" }, { field: "ventas" }],
+            },
           },
         },
       });
@@ -1697,6 +1715,52 @@ describe("un widget de una página que pregunta al modelo", () => {
         .sort((a, b) => b[1] - a[1])
         .map(([name]) => name);
       expect(limited.main.rows.map(([name]) => name)).toEqual(grown.slice(0, 2));
+    });
+
+    it("asks only for the measure a variable chose, and calls it what its choice says (ADR 0438)", async () => {
+      const cifra = { kind: "variable", name: "cifra" };
+      const page = await publish(
+        asked({
+          measures: ["venta", "unidades", "sube"],
+          slots: { rows: ["region"], values: [cifra] },
+          compare: { against: oneMonth },
+          sort: [{ field: cifra, direction: "desc" }],
+        }),
+      );
+      const shown = async (variables: Record<string, unknown>) => {
+        const { main } = await open(page, variables);
+        const { comparison } = main;
+        if (comparison === undefined || "failed" in comparison) throw new Error("Not compared");
+        expect(main.slots).toEqual({ rows: ["region"], values: [main.columns[1]?.name] });
+        // No other measure is asked for: neither now nor in the other period.
+        expect(main.columns).toHaveLength(2);
+        expect(comparison.measures).toEqual([main.columns[1]?.name]);
+        const values = main.rows.map((row) => Number(row[1]));
+        expect(values).toEqual(values.toSorted((a, b) => b - a));
+        return { column: main.columns[1], values };
+      };
+      const start = await shown({});
+      expect(start.column).toMatchObject({ name: "venta", label: "venta" });
+      expect(new Set(start.values)).toEqual(new Set((await sums(SEPTEMBER)).values()));
+      const other = await shown({ cifra: "unidades" });
+      expect(other.column).toMatchObject({ name: "unidades", label: "Pieces" });
+      expect(other.values).not.toEqual(start.values);
+    });
+
+    it("goes on asking for what something else of the widget names", async () => {
+      const page = await publish(
+        asked({
+          measures: ["venta", "unidades", "ventas", "lineas"],
+          slots: { rows: ["region"], values: [{ kind: "variable", name: "tres" }] },
+          compare: { against: { kind: "measure", field: "unidades" } },
+          sort: [{ field: "lineas", direction: "asc" }],
+        }),
+      );
+      const names = async (tres: string) =>
+        (await open(page, { tres })).main.columns.map((one) => one.name);
+      // «unidades» is what it is compared with and «lineas» is its order; of the rest, the chosen one.
+      expect(await names("venta")).toEqual(["region", "venta", "unidades", "lineas"]);
+      expect(await names("ventas")).toEqual(["region", "unidades", "ventas", "lineas"]);
     });
 
     it("a measure that looks at the other period can be published once its widget compares", async () => {

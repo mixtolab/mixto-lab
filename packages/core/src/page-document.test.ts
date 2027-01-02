@@ -19,6 +19,7 @@ import {
   scanForCode,
   validatePage,
 } from "./page-document";
+import { widgetDataVariables } from "./page-variables";
 
 type Json = Record<string, unknown>;
 
@@ -378,6 +379,59 @@ describe("a widget over a model is compared and looks at its sets (ADR 0430 and 
     ],
   ])("refuses %s", (_name, change, expected) => {
     expect(pathAndReason(comparing(change))).toEqual(expected);
+  });
+});
+
+describe("a variable says which measure of a model is shown (ADR 0438)", () => {
+  const choosing = (change: (data: Json, doc: Json) => void = () => {}) => {
+    const doc = structuredClone(fixture("v9-model-chosen-measure"));
+    change(obj(widget(doc, 0).modelData), doc);
+    return doc;
+  };
+  const at = "/widgets/0/modelData";
+
+  it("in a slot and in the order, and its data depend on it", () => {
+    const result = validatePage(choosing());
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    const [first] = result.page.widgets;
+    if (!first) throw new Error("The example has no widgets");
+    expect(widgetDataVariables(first)).toEqual(["cifra", "contra", "universo"]);
+  });
+
+  it("before version 9 a page cannot ask for it", () => {
+    const doc = choosing((data) => {
+      delete data.compare;
+      delete data.sets;
+      delete data.sort;
+    });
+    doc.schemaVersion = 8;
+    expect(pathAndReason(doc).map(([path]) => path)).toContain(`${at}/slots/columns/1`);
+  });
+
+  it.each<[string, (data: Json, doc: Json) => void, [string, string][]]>([
+    [
+      "one that can choose what the widget does not ask for",
+      (data) => {
+        data.measures = ["venta"];
+      },
+      [
+        [`${at}/sort/0/field`, "unknown_field"],
+        [`${at}/slots/columns/1`, "unknown_field"],
+      ],
+    ],
+    [
+      "one nobody declared, or of another type",
+      (data) => {
+        data.slots = { columns: ["region", { kind: "variable", name: "otra" }] };
+        data.sort = [{ field: { kind: "variable", name: "universo" }, direction: "desc" }];
+      },
+      [
+        [`${at}/sort/0/field/name`, "wrong_variable_type"],
+        [`${at}/slots/columns/1/name`, "unknown_variable"],
+      ],
+    ],
+  ])("refuses %s", (_name, change, expected) => {
+    expect(pathAndReason(choosing(change))).toEqual(expected);
   });
 });
 

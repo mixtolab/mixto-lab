@@ -5,16 +5,26 @@
  * figure went. Here that is read, connected and kept up to date while the row changes.
  *
  * No widget type is named: a row is what shows several figures of its data without grouping them,
- * and says which one is touched; whoever draws it groups the same data and shows only one.
+ * and says which one is touched; whoever draws it groups the same data and shows only one. The data may
+ * be a table or a data model (ADR 0438).
  */
-import { isRecord, nameFrom } from "./document";
-import type { DocumentObject, EditorDataset, EditorSlot, EditorWidgetType } from "./model";
+import { isRecord, nameFrom, toCurrentVersion } from "./document";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorModel,
+  EditorSlot,
+  EditorWidgetType,
+} from "./model";
+import { goTogether, pruneColumns } from "./own-columns";
+import { sourceOf } from "./place-field";
 
 type Dict = Record<string, unknown>;
 
 export interface TouchCatalog {
   readonly types: readonly EditorWidgetType[];
   readonly datasets: readonly EditorDataset[];
+  readonly models: readonly EditorModel[];
 }
 
 export interface TouchTarget {
@@ -24,9 +34,11 @@ export interface TouchTarget {
   readonly on: boolean;
   /**
    * Why it cannot be ticked. `several`: it already draws more than one figure; `clash`: it calls
-   * another calculation by the name of one of the row.
+   * another calculation by the name of one of the row; `apart`: nothing joins one of the figures
+   * (`figure`) with what it is cut by.
    */
-  readonly why: "several" | "clash" | null;
+  readonly why: "several" | "clash" | "apart" | null;
+  readonly figure?: string;
 }
 
 const record = (value: unknown): Dict => (isRecord(value) ? value : {});
@@ -43,9 +55,27 @@ const typeOf = ({ types }: TouchCatalog, widget: Dict) =>
 const figureSlot = (type: EditorWidgetType | undefined): EditorSlot | undefined =>
   type?.data?.slots.find((slot) => slot.min > 0 && slot.roles.includes("measure"));
 
-/** What the shape calculates, by its name. */
-function calculations(shape: Dict): Map<string, { key: "measures" | "calculated"; one: Dict }> {
+/** What a widget reads and what it asks of it: a dataset, with its shape, or a model, with its question. */
+const askedBy = (widget: Dict): Dict | null =>
+  isRecord(widget.modelData) ? widget.modelData : isRecord(widget.data) ? widget.data : null;
+/** What is asked to a model names its measures, which the model calculates. */
+const isQuestion = (result: Dict): boolean => result.model !== undefined;
+const sameSource = (a: Dict, b: Dict) => a.model === b.model && a.dataset === b.dataset;
+const cutsOf = (result: Dict): readonly unknown[] =>
+  isQuestion(result) ? list(result.by) : list(record(result.shape).groupBy);
+
+/** What a result calculates, by its name. Of a measure of a model, only what the widget says of it. */
+function calculations(result: Dict): Map<string, { key: "measures" | "calculated"; one: Dict }> {
   const out = new Map<string, { key: "measures" | "calculated"; one: Dict }>();
+  if (isQuestion(result)) {
+    const columns = record(result.columns);
+    for (const name of list(result.measures).map(String)) {
+      const own = Object.hasOwn(columns, name) ? { own: columns[name] } : {};
+      out.set(name, { key: "measures", one: { name, ...own } });
+    }
+    return out;
+  }
+  const shape = record(result.shape);
   for (const key of ["measures", "calculated"] as const) {
     for (const one of list(shape[key]).map(record)) out.set(String(one.name), { key, one });
   }
@@ -58,8 +88,8 @@ const mentions = (node: unknown, name: string): boolean =>
   (node !== null && typeof node === "object" && Object.values(node).some((c) => mentions(c, name)));
 
 /** The calculations those names need, with the ones each of them is made of. */
-function neededFor(shape: Dict, names: readonly string[]): ReturnType<typeof calculations> {
-  const all = calculations(shape);
+function neededFor(result: Dict, names: readonly string[]): ReturnType<typeof calculations> {
+  const all = calculations(result);
   const out: ReturnType<typeof calculations> = new Map();
   const bring = (name: string) => {
     const found = all.get(name);
@@ -78,11 +108,11 @@ function neededFor(shape: Dict, names: readonly string[]): ReturnType<typeof cal
 function figuresOf(widget: Dict, catalog: TouchCatalog): readonly string[] | null {
   const type = typeOf(catalog, widget);
   const slot = figureSlot(type);
-  if (!slot || !type?.events?.select?.fields || !isRecord(widget.data)) return null;
-  const shape = record(widget.data.shape);
-  if (list(shape.groupBy).length > 0) return null;
-  const known = calculations(shape);
-  const names = list(record(widget.data.slots)[slot.name]);
+  const asked = askedBy(widget);
+  if (!slot || !type?.events?.select?.fields || asked === null) return null;
+  if (cutsOf(asked).length > 0) return null;
+  const known = calculations(asked);
+  const names = list(record(asked.slots)[slot.name]);
   return names.filter((name): name is string => typeof name === "string" && known.has(name));
 }
 
@@ -96,7 +126,10 @@ function writtenBy(document: DocumentObject | null, widget: Dict): string | null
   return null;
 }
 
-/** What a figure of the row is called in it: its own name or, if it has none, that of its column. */
+/**
+ * What a figure of the row is called in it: its own name or, if it has none, that of its column or its
+ * measure.
+ */
 function nameOf(
   document: DocumentObject | null,
   widget: Dict,
@@ -104,18 +137,36 @@ function nameOf(
   catalog: TouchCatalog,
 ): string {
   const slot = figureSlot(typeOf(catalog, widget));
-  const data = record(widget.data);
-  const at = list(record(data.slots)[slot?.name ?? ""]).indexOf(name);
+  const asked = record(askedBy(widget));
+  const at = list(record(asked.slots)[slot?.name ?? ""]).indexOf(name);
   for (const { option } of slot?.alongside?.options ?? []) {
     const own = text(record(list(record(widget.options)[option])[at]).label);
     if (own !== null) return own;
   }
-  const id = String(record(record(document?.datasets)[String(data.dataset)]).id).toLowerCase();
-  const field = calculations(record(data.shape)).get(name)?.one.field;
-  const column = catalog.datasets
-    .find((one) => one.id === id)
-    ?.columns.find((one) => one.name === field);
-  return column?.label ?? name;
+  const source = sourceOf(document, widget, catalog);
+  if (source?.kind === "model") {
+    return source.model.fields.find((one) => one.name === name)?.label ?? name;
+  }
+  const field = calculations(asked).get(name)?.one.field;
+  return source?.dataset.columns.find((one) => one.name === field)?.label ?? name;
+}
+
+/** The first of those figures that nothing joins with what the widget is cut by, as a model says it. */
+function leftApart(
+  document: DocumentObject,
+  widget: Dict,
+  row: Dict,
+  figures: readonly string[],
+  catalog: TouchCatalog,
+): string | null {
+  const [source, rows] = [sourceOf(document, widget, catalog), sourceOf(document, row, catalog)];
+  if (source?.kind !== "model" || rows?.kind !== "model") return null;
+  const cuts = new Set(cutsOf(record(askedBy(widget))).map((one) => record(one).dimension));
+  const by = source.model.fields.filter((one) => cuts.has(one.name));
+  const alone = rows.model.fields.find(
+    (one) => figures.includes(one.name) && by.some((cut) => !goTogether(source.model, one, cut)),
+  );
+  return alone === undefined ? null : nameOf(document, row, alone.name, catalog);
 }
 
 const isVariable = (field: unknown, variable: string) =>
@@ -129,35 +180,38 @@ export function touchTargets(
 ): readonly TouchTarget[] | null {
   const row = widgetsOf(document).find((one) => one.id === id);
   const figures = row ? figuresOf(row, catalog) : null;
-  if (!row || figures === null || figures.length < 2) return null;
-  const data = record(row.data);
+  const asked = row ? askedBy(row) : null;
+  if (!row || asked === null || figures === null || figures.length < 2) return null;
   const variable = writtenBy(document, row);
-  const needed = neededFor(record(data.shape), figures);
+  const needed = neededFor(asked, figures);
   return widgetsOf(document).flatMap((widget): TouchTarget[] => {
     const type = typeOf(catalog, widget);
     const slot = figureSlot(type);
-    if (widget.id === id || !slot || !isRecord(widget.data)) return [];
-    if (widget.data.dataset !== data.dataset) return [];
-    const shape = record(widget.data.shape);
-    if (list(shape.groupBy).length === 0) return [];
-    const slots = record(widget.data.slots);
+    const own = askedBy(widget);
+    if (widget.id === id || !slot || own === null) return [];
+    if (!sameSource(own, asked) || cutsOf(own).length === 0) return [];
+    const slots = record(own.slots);
     const fields = list(slots[slot.name]);
     const on = variable !== null && fields.some((field) => isVariable(field, variable));
     const drawn = (type?.data?.slots ?? [])
       .filter((one) => one.roles.includes("measure") && !one.roles.includes("dimension"))
       .reduce((count, one) => count + list(slots[one.name]).length, 0);
-    const own = calculations(shape);
+    const mine = calculations(own);
     const clash = [...needed].some(([name, { one }]) => {
-      const mine = own.get(name);
-      return mine !== undefined && !same(mine.one, one);
+      const known = mine.get(name);
+      return known !== undefined && !same(known.one, one);
     });
+    const several = fields.length !== 1 || drawn > 1;
+    const figure =
+      on || several || clash ? null : leftApart(document, widget, row, figures, catalog);
     return [
       {
         id: String(widget.id),
         title: text(widget.title),
         widgetType: String(widget.type),
         on,
-        why: on ? null : fields.length !== 1 || drawn > 1 ? "several" : clash ? "clash" : null,
+        why: on ? null : several ? "several" : clash ? "clash" : figure === null ? null : "apart",
+        ...(figure === null ? {} : { figure }),
       },
     ];
   });
@@ -166,18 +220,35 @@ export function touchTargets(
 /** Each result a widget asks for: the one it draws and the additional ones. */
 const resultsOf = (data: Dict): Dict[] => [data, ...Object.values(record(data.extra)).map(record)];
 
-/** The shape with what those names need, after what it already calculates. */
+/** The result with what those names need, after what it already calculates. */
 function bring(result: Dict, from: Dict, names: readonly string[]): void {
-  const shape = record(result.shape);
-  const own = calculations(shape);
-  for (const [name, { key, one }] of neededFor(from, names)) {
-    if (!own.has(name)) shape[key] = [...list(shape[key]), structuredClone(one)];
+  const own = calculations(result);
+  const missing = [...neededFor(from, names)].filter(([name]) => !own.has(name));
+  if (isQuestion(result)) {
+    result.measures = [...list(result.measures), ...missing.map(([name]) => name)];
+    const columns = missing.flatMap(([name, { one }]) =>
+      one.own === undefined ? [] : [[name, structuredClone(one.own)] as const],
+    );
+    if (columns.length > 0) {
+      result.columns = { ...record(result.columns), ...Object.fromEntries(columns) };
+    }
+    return;
   }
+  const shape = record(result.shape);
+  for (const [, { key, one }] of missing) shape[key] = [...list(shape[key]), structuredClone(one)];
   result.shape = shape;
 }
 
-/** Takes out of the shape the calculations of the row that nothing of the result uses anymore. */
+/** Takes out of the result the calculations of the row that nothing of it uses anymore. */
 function release(result: Dict, names: ReadonlySet<string>): void {
+  if (isQuestion(result)) {
+    const used = [result.slots, result.compare, result.sort];
+    result.measures = list(result.measures).filter(
+      (name) => !names.has(String(name)) || used.some((node) => mentions(node, String(name))),
+    );
+    pruneColumns(result);
+    return;
+  }
   const shape = record(result.shape);
   const used = (name: string) => {
     const { measures, calculated, ...rest } = shape;
@@ -265,7 +336,11 @@ export function drawTouched(
   const variables = record(next.variables);
   next.variables = variables;
   const written = writtenBy(next, row);
-  const data = record(drawer.data);
+  const data = askedBy(drawer);
+  const asked = askedBy(row);
+  if (data === null || asked === null) return document;
+  // What goes in a slot of a model is said by a variable from today's version on (ADR 0438).
+  if (isQuestion(data)) toCurrentVersion(next);
   const draws = list(record(data.slots)[slot.name])[0];
 
   if (on) {
@@ -287,16 +362,16 @@ export function drawTouched(
       const slots = record(result.slots);
       const names = Object.keys(slots).filter((name) => list(slots[name]).includes(draws));
       if (names.length === 0) continue;
-      bring(result, record(record(row.data).shape), figures);
+      bring(result, asked, figures);
       for (const name of names) {
         slots[name] = list(slots[name]).map((field) =>
           field === draws ? { kind: "variable", name: variable } : field,
         );
       }
       // The order goes by what is drawn.
-      const shape = record(result.shape);
-      if (Array.isArray(shape.sort)) {
-        shape.sort = shape.sort.map((one) =>
+      const ordered = isQuestion(result) ? result : record(result.shape);
+      if (Array.isArray(ordered.sort)) {
+        ordered.sort = ordered.sort.map((one) =>
           record(one).field === draws
             ? { ...record(one), field: { kind: "variable", name: variable } }
             : one,
@@ -319,9 +394,9 @@ export function drawTouched(
   };
   for (const result of resultsOf(data)) {
     result.slots = back(result.slots);
-    const shape = record(result.shape);
-    if (shape.sort !== undefined) shape.sort = back(shape.sort);
-    release(result, new Set(neededFor(record(record(row.data).shape), figures).keys()));
+    const ordered = isQuestion(result) ? result : record(result.shape);
+    if (ordered.sort !== undefined) ordered.sort = back(ordered.sort);
+    release(result, new Set(neededFor(asked, figures).keys()));
   }
   // The variable goes away with its last reader, and with it what the row did when touched.
   const readers = widgets.filter((one) => one.id !== id);
@@ -380,13 +455,14 @@ export function followTouched(
       choices: settled,
       default: kept.includes(String(declared.default)) ? declared.default : kept[0],
     };
-    const shape = record(record(now.data).shape);
+    const asked = record(askedBy(now));
     for (const widget of widgetsOf(out)) {
-      if (widget.id === id || !isRecord(widget.data)) continue;
-      for (const result of resultsOf(widget.data)) {
+      const data = askedBy(widget);
+      if (widget.id === id || data === null) continue;
+      for (const result of resultsOf(data)) {
         const slots = Object.values(record(result.slots)).flatMap(list);
         if (!slots.some((field) => isVariable(field, variable))) continue;
-        bring(result, shape, kept);
+        bring(result, asked, kept);
         release(result, new Set(old.filter((name) => !kept.includes(name))));
       }
     }

@@ -9,10 +9,12 @@ import { columnRole, isDate } from "./column-use";
 import { setComparison } from "./compare-widget";
 import { isRecord } from "./document";
 import {
+  type BoundField,
   fieldsOf,
   heightOf,
   isGrouped,
   modelChoiceOf,
+  pickIn,
   setField,
   setHeight,
   setModelField,
@@ -282,7 +284,7 @@ export function putField(
   if (datum.kind !== "column") {
     const seen = { ...datum, model: modelOf(datum.model, widget) };
     const brought = entering(slot, seen, use);
-    const choice = brought === null ? null : modelChoiceOf(widget, brought.model);
+    const choice = brought === null ? null : modelChoiceOf(document, widget, brought.model);
     if (brought === null || choice === null) return null;
     const { name } = brought.field;
     const level = choice.levels[name] ?? startLevel(slot, brought.field) ?? undefined;
@@ -316,7 +318,9 @@ export function removalBlock(
     const others = slotsOf(type).flatMap(({ name }) =>
       fieldsOf(widget, name).filter((_, i) => name !== place.slot || i !== place.index),
     );
-    if (!others.some((field) => field.kind === "model" && measures.has(field.name))) {
+    const measured = (field: BoundField) =>
+      field.kind === "model" ? measures.has(field.name) : field.kind === "fixed";
+    if (!others.some(measured)) {
       return "last_measure";
     }
   }
@@ -458,11 +462,13 @@ interface Moving {
 
 /** What the widget shows, in the order it shows it. `null` if it asks for something not offered. */
 function movingOf(
+  document: DocumentObject,
   type: EditorWidgetType,
   widget: Dict,
   source: DataSource,
 ): readonly Moving[] | null {
-  if (source.kind === "model" && modelChoiceOf(widget, source.model) === null) return null;
+  if (source.kind === "model" && modelChoiceOf(document, widget, source.model) === null)
+    return null;
   const bound = source.kind === "model" ? record(widget.modelData) : record(widget.data);
   const raw = source.kind === "dataset" && !isGrouped(widget);
   return slotsOf(type).flatMap((slot) => {
@@ -549,7 +555,7 @@ export function changeType(
   if (widget === null || to.data === null || (source.kind === "model" && !to.data.model)) {
     return null;
   }
-  const moving = movingOf(from, widget, source);
+  const moving = movingOf(next, from, widget, source);
   if (moving === null) return null;
   const slots = sharedOut(to, moving);
   widget.type = to.type;
@@ -603,10 +609,10 @@ function askingModel(
   slots: Readonly<Record<string, readonly unknown[]>>,
 ): DocumentObject | null {
   const widget = widgetIn(document, id);
-  const choice = modelChoiceOf(widget, model);
+  const choice = modelChoiceOf(document, widget, model);
   if (widget === null || choice === null) return null;
   const picks = Object.fromEntries(
-    Object.entries(slots).map(([slot, names]) => [slot, names.map(String)]),
+    Object.entries(slots).map(([slot, fields]) => [slot, fields.map(pickIn)]),
   );
   let chosen: ModelChoice = { ...choice, picks };
   for (const slot of slotsOf(type)) {
@@ -619,12 +625,16 @@ function askingModel(
   if (!hasMeasure(chosen)) return null;
   const { model: alias, sort } = record(widget.modelData);
   const asked = modelDataFor(type, chosen, String(alias));
-  const names = new Set([...asked.measures, ...(asked.by ?? []).map((one) => one.dimension)]);
+  const names = new Set([
+    ...asked.measures,
+    ...(asked.by ?? []).map((one) => one.dimension),
+    ...Object.values(asked.slots).flat().map(pickIn),
+  ]);
   writeQuestion(
     document,
     widget,
     asked,
-    list(sort).filter((one) => names.has(String(record(one).field))),
+    list(sort).filter((one) => names.has(pickIn(record(one).field))),
   );
   // A type that does not draw the other period does not ask for it.
   return type.data?.compare === true ? document : setComparison(document, id, null, null);
