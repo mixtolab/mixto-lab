@@ -2904,6 +2904,7 @@
         "baseWhole": "{base}, completo",
         "baseNamed": "{value}, {name}",
         "periodIn": "contra {period}",
+        "periodNamed": "{kind, select, previous_period {contra el período anterior} previous_year {contra el año anterior} before {contra {name}} measure {contra {name}} other {contra otro período}}",
         "short": "faltan {amount}",
         "over": "{amount} sobre la meta",
         "even": "justo en la meta",

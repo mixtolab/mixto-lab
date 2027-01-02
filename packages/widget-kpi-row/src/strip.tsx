@@ -9,7 +9,7 @@ import { deltaDirection, deltaTone, Glyph } from "@mixto/ui";
 import type { WidgetData, WidgetFormatEnvironment, WidgetResult } from "@mixto/widgets";
 import { CellBeside, useTitled } from "@mixto/widgets-kit/cell-head";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
-import { periodName } from "@mixto/widgets-kit/compared-name";
+import { comparedName, periodName } from "@mixto/widgets-kit/compared-name";
 import { notCompared } from "@mixto/widgets-kit/comparison-note";
 import { PICK_PLACE, PICKED_PLACE, type PointSelection } from "@mixto/widgets-kit/control";
 import { type CountUp, countUp } from "@mixto/widgets-kit/entrance";
@@ -118,12 +118,14 @@ export function Strip({
 
   /** What the other period was worth and which one it is: «29,593 in 2025», or only which one. */
   const against = (value: string | null): string => {
-    const { comparison } = main;
-    const periods = comparison && !("failed" in comparison) ? comparison.periods : null;
+    const comparison = main.comparison && "periods" in main.comparison ? main.comparison : null;
+    const periods = comparison?.periods;
     const other = periods?.comparison;
     if (!other || !chosen.showPeriods) {
       const name = periodName(main, false, write, figures)?.name ?? figures("against.other");
-      return value === null ? s("periodIn", { period: name }) : s("baseNamed", { value, name });
+      if (value !== null) return s("baseNamed", { value, name });
+      const kind = comparison ? comparedName(comparison, main, false).kind : "other";
+      return s("periodNamed", { kind, name });
     }
     const { text: period, whole } = periodText(other, writtenIn);
     const said =

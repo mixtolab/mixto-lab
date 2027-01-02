@@ -2904,6 +2904,7 @@
         "baseWhole": "{base}, whole",
         "baseNamed": "{value}, {name}",
         "periodIn": "against {period}",
+        "periodNamed": "{kind, select, previous_period {against the previous period} previous_year {against the previous year} before {against {name}} measure {against {name}} other {against another period}}",
         "short": "{amount} short",
         "over": "{amount} over",
         "even": "right on goal",

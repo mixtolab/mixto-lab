@@ -492,6 +492,8 @@ describe("the strip (version 5, ADR 0311)", () => {
   it("says what whoever builds the page asks for: no dates, no value or no change", () => {
     expect(plain(compared(YEARS, { showPeriods: false }))).toMatch(/500\D?000, previous year/i);
     expect(plain(compared(YEARS, { showComparedValue: false }))).toContain("against 2025");
+    const neither = { showPeriods: false, showComparedValue: false };
+    expect(plain(compared(YEARS, neither))).toContain("against the previous year");
     const quiet = plain(compared(YEARS, { showChange: false }));
     expect(quiet).not.toContain("2025");
     expect(quiet).not.toContain("7,0");
