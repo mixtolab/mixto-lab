@@ -41,6 +41,7 @@ export const widget: WidgetDefinition = {
             max: 2,
             roles: ["dimension"],
             types: ["text", "integer", "boolean", "date", "datetime"],
+            named: true,
           },
           value: {
             label: t("Valor", "Value"),

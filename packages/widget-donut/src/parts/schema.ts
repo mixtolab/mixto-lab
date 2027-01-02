@@ -48,6 +48,7 @@ export const PARTS_SLOTS = {
     max: 1,
     roles: ["dimension"],
     types: NAMES_TYPES,
+    named: true,
   },
   within: {
     label: t("Dentro de cada parte", "Inside each part"),

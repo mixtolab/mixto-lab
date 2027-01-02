@@ -13,6 +13,7 @@ import {
   isDate,
   isDeclaredMeasure,
   isNumeric,
+  namesFirst,
   usualCalculation,
 } from "./column-use";
 import { isRecord, nameFrom, toCurrentVersion } from "./document";
@@ -128,7 +129,11 @@ function movedDatesFirst(columns: readonly EditorColumn[], dataset: EditorDatase
 /** The columns that can be proposed for a slot without asking, the preferred first. */
 function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorColumn[] {
   const columns = movedDatesFirst(columnsFor(slot, dataset), dataset);
-  const categories = columns.filter((c) => !isNumeric(c));
+  const categories = namesFirst(
+    slot,
+    columns.filter((c) => !isNumeric(c)),
+    isDate,
+  );
   const measures = columns.filter(isDeclaredMeasure);
   if (!slot.roles.includes("measure")) {
     // A number groups only if the dataset says it is a dimension, and after what is not a number.

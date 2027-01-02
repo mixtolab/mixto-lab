@@ -117,6 +117,12 @@ export interface SlotDeclaration {
    * frozen copy: the document it admits is the same.
    */
   readonly alongside?: Alongside | undefined;
+  /**
+   * What goes here is told apart by its name (what is ranked, the parts of a whole): a new widget is
+   * proposed with a name and, only without any, with a date. Any other column still goes here. It does
+   * not go in the frozen copy: the document it admits is the same.
+   */
+  readonly named?: true | undefined;
 }
 
 export interface Alongside {
@@ -463,6 +469,7 @@ const slotSchema = z.strictObject({
       places: z.array(optionPathSchema).max(MAX_ALONGSIDE).optional(),
     })
     .optional(),
+  named: z.literal(true).optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 

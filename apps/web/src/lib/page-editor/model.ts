@@ -39,6 +39,8 @@ export interface EditorSlot {
   readonly goalOf?: { readonly slot: string } | undefined;
   /** What goes by place with its fields (ADR 0388); absent, nothing does. */
   readonly alongside?: EditorAlongside;
+  /** What goes in it is told apart by its name: it is proposed before a date. */
+  readonly named?: true | undefined;
 }
 
 export interface EditorAlongside {

@@ -74,7 +74,7 @@ const v1 = {
     // Period comparison arrives with another change (ADR 0192, «The period comparison»).
     compare: false,
     slots: {
-      axis: AXIS_SLOT,
+      axis: { ...AXIS_SLOT, named: true },
       values: {
         ...measuresSlot(t("Valores", "Values"), 1),
         alongside: { options: ["names"], places: ["annotations.*.series"] },

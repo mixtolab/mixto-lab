@@ -52,6 +52,7 @@ const v1: WidgetVersion = {
         max: 1,
         roles: ["dimension"],
         types: ["text", "integer", "boolean", "date", "datetime"],
+        named: true,
       },
       value: {
         label: t("Valor", "Value"),
