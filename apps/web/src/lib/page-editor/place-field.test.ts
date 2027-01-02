@@ -246,6 +246,26 @@ describe("where a piece of data goes", () => {
     expect(names).toEqual(expect.arrayContaining(["line-chart", "bar-chart", "kpi-card", "table"]));
   });
 
+  it("starts what is told apart by its name with a name, and only without any with a date", () => {
+    const cutBy = (type: string, from: Datum) => {
+      const { document, id } = start(typeOf(type), from);
+      const { data } = widgetIn(document, id) as { data: { shape: { groupBy: unknown } } };
+      return data.shape.groupBy;
+    };
+    const figure = datum(READINGS, "temperature");
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(type, figure), type).toEqual(["station"]);
+    }
+    expect(JSON.stringify(cutBy("line-chart", figure))).toContain("taken_on");
+    const dates: EditorDataset = {
+      ...READINGS,
+      columns: READINGS.columns.filter(({ name }) => ["taken_on", "temperature"].includes(name)),
+    };
+    expect(JSON.stringify(cutBy("ranking-list", datum(dates, "temperature")))).toContain(
+      "taken_on",
+    );
+  });
+
   it("offers first the types that answer what one asks of a date, of a name and of a figure", () => {
     const offered = (one: Datum) => typesFor(TYPES, one).map(({ type }) => type);
     expect(offered(datum(READINGS, "taken_on"))[0]).toBe("line-chart");

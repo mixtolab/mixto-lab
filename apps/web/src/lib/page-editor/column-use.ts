@@ -66,3 +66,13 @@ const isRate = ({ format = null, unit = null }: EditorColumn): boolean =>
  */
 export const usualCalculation = (column: EditorColumn): Aggregation =>
   !isNumeric(column) ? "count_distinct" : isRate(column) ? "avg" : "sum";
+
+/** What is told apart by its name starts with one, and with a date only if there is nothing else. */
+export const namesFirst = <T>(
+  slot: Pick<EditorSlot, "named">,
+  fields: readonly T[],
+  isDated: (field: T) => boolean,
+): readonly T[] =>
+  slot.named === true
+    ? [...fields.filter((one) => !isDated(one)), ...fields.filter(isDated)]
+    : fields;

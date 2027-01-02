@@ -3,6 +3,7 @@
  * written. Nothing about how anything is summed is chosen here: the model metric says that.
  */
 import type { PageModelField } from "@mixto/core";
+import { isDate, namesFirst } from "./column-use";
 import type { EditorModel, EditorModelField, EditorSlot, EditorWidgetType } from "./model";
 import { fitsModelSlot, levelOf } from "./model-slots";
 import {
@@ -67,13 +68,16 @@ export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought |
       ? !own.includes(field.name)
       : !names.has(field.name) && cuts < MAX_CUTS) &&
     picked.every((one) => goTogether(model, one, field));
-  const declared = modelFieldsFor(slot, model).find(serves);
+  const dated = (field: EditorModelField) => field.levels.length > 0;
+  const declared = namesFirst(slot, modelFieldsFor(slot, model), dated).find(serves);
   if (declared !== undefined) return { model, field: declared };
   const near = new Set(
     picked.flatMap(({ tables = [], columns = [] }) => [...tables, ...columns.map((c) => c.table)]),
   );
   for (const role of slot.roles) {
-    for (const loose of proposals(model, role, near)) {
+    const loose = proposals(model, role, near);
+    const columns = namesFirst(slot, loose, ({ column }) => column !== null && isDate(column));
+    for (const loose of columns) {
       const [use] = usesFor(slot, model, loose);
       if (use === undefined) continue;
       const brought = bringing(model, loose, use);
