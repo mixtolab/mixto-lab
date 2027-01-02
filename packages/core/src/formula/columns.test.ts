@@ -7,6 +7,7 @@ import {
   calculatesWithToday,
   checkCalculatedColumns,
   checkColumnFormula,
+  dividingColumns,
   hasCalculated,
   measuredWithCalculated,
   queriedColumns,
@@ -125,6 +126,15 @@ describe("lo que se pregunta de las columnas de una tabla", () => {
     expect(calculatesWithToday(columns, new Set(["hoy"]))).toBe(true);
   });
 
+  it("las que salen de una división, también a través de otra y si nada la redondea", () => {
+    const shares = [
+      ...columns,
+      calculated("doble", "[parte] * 2", "float"),
+      calculated("redonda", "ROUND([parte], 1)", "float"),
+    ];
+    expect([...dividingColumns(shares)]).toEqual(["parte", "doble"]);
+  });
+
   it("una columna y las que salen de ella, también a través de otra", () => {
     expect([...withCalculatedFrom(["visitas"], columns)]).toEqual([
       "visitas",
@@ -133,6 +143,19 @@ describe("lo que se pregunta de las columnas de una tabla", () => {
     ]);
     expect([...withCalculatedFrom([], columns)]).toEqual([]);
     expect([...withCalculatedFrom(["tienda"], columns)]).toEqual(["tienda"]);
+  });
+
+  it("también dice cuáles salen de una que ya es calculada, y una vuelta no la deja dando vueltas", () => {
+    const columns = [
+      pasaron,
+      calculated("cuatro", "[doble] * 2"),
+      calculated("doble", "[pasaron] * 2"),
+      calculated("ocho", "[cuatro] * 2"),
+      calculated("ida", "[vuelta] + 1"),
+      calculated("vuelta", "[ida] + 1"),
+    ];
+    expect(withCalculatedFrom(["doble"], columns)).toEqual(new Set(["doble", "cuatro", "ocho"]));
+    expect(withCalculatedFrom(["ida"], columns)).toEqual(new Set(["ida", "vuelta"]));
   });
 });
 
@@ -196,6 +219,21 @@ describe("quién recibe una columna calculada", () => {
       hidden: ["gasto", "sueldo"],
       derived: ["gasto", "margen", "parte"],
       required: ["costo", "sueldo"],
+    });
+  });
+
+  it("cerrar una calculada cierra las que salen de ella, aunque lo que ella usa esté a la vista", () => {
+    const own = [
+      pasaron,
+      calculated("secreta", "[pasaron] * 3"),
+      calculated("copia", "[secreta] + 0"),
+    ];
+    const closed = { ...policy, columns: [{ column: "secreta", class: "hidden" as const }] };
+    const decision = decideAccess(closed, { grants: new Map(), seesSensitive: true });
+    expect(accessOverCalculated(decision, own)).toMatchObject({
+      masked: [],
+      hidden: ["copia", "secreta"],
+      derived: ["copia"],
     });
   });
 
