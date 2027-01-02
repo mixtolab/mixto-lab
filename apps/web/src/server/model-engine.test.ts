@@ -43,6 +43,7 @@ import {
   SOURCES,
   type Source,
 } from "./testing/model-fixture";
+import { untilTogether } from "./testing/together";
 import { turnsOf } from "./turns";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
@@ -200,6 +201,8 @@ interface Ask {
   currency?: string | null;
   /** Runs before each statement: that way the data changes halfway through a question. */
   before?: (statement: ModelStatement) => Promise<void>;
+  /** Runs when each statement is asked for, without waiting for its turn in the session. */
+  asked?: () => Promise<void>;
   now?: string;
   /** The comparison rules saved in the workspace. */
   rule?: ModelEngineInput["comparisonRule"];
@@ -222,6 +225,7 @@ async function ask(question: Record<string, unknown>, options: Ask = {}): Promis
     comparisonRule: options.rule ?? (async () => null),
     run: async (statement) => {
       statements.push(statement);
+      await options.asked?.();
       const result = await inSession(async () => {
         // In its turn: what changes halfway is there for every statement that comes after.
         await options.before?.(statement);
@@ -6264,23 +6268,15 @@ describe("how many times the source is read (ADR 0437)", () => {
   });
 
   it("asks at once for what does not depend on each other", async () => {
-    let running = 0;
-    let most = 0;
-    const before = async () => {
-      running += 1;
-      most = Math.max(most, running);
-      await new Promise((done) => setTimeout(done, 40));
-      running -= 1;
-    };
     const question = {
       measures: ["venta", "presupuesto"],
       by: [{ dimension: "marca" }],
       filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
       compare: { kind: "previous_period" },
     };
-    const answer = await ask(question, { before });
-    // Two tables, each in two periods.
-    expect(most).toBe(4);
+    // Two tables, each in two periods. One after the other, the first would wait for ever.
+    const answer = await ask(question, { asked: untilTogether(4) });
+    expect(statements).toHaveLength(4);
     expect(answer.rows).toEqual((await ask(question)).rows);
   });
 });

@@ -69,6 +69,7 @@ import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
+import { untilTogether } from "./testing/together";
 
 // The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
@@ -2176,13 +2177,12 @@ describe("un widget de una página que pregunta al modelo", () => {
     });
 
     it("the whole is asked for at the same time as its parts, and once for all who need it (ADR 0481)", async () => {
-      let [times, running, most] = [0, 0, 0];
-      const source = makeDeps(async () => {
+      let times = 0;
+      // One after the other, the first would wait for ever.
+      const together = untilTogether(3);
+      const source = makeDeps(() => {
         times += 1;
-        running += 1;
-        most = Math.max(most, running);
-        await new Promise((done) => setTimeout(done, 60));
-        running -= 1;
+        return together();
       });
       const byRegion = { ...own("avg"), ...slots("_figure") };
       const byStore = {
@@ -2196,7 +2196,7 @@ describe("un widget de una página que pregunta al modelo", () => {
       };
       const both = await answeredAll([byRegion, byStore], ana, modelId, source);
       // The rows of each one and the whole, which is the same for both: neither waits for another.
-      expect([times, most]).toEqual([3, 3]);
+      expect(times).toBe(3);
       const average = await oneOf("avg(l.importe_neto)");
       for (const { data } of both) {
         expect(Number(data.wholes?.all?.rows[0]?.[0])).toBeCloseTo(average, 6);
