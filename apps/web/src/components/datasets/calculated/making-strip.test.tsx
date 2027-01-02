@@ -127,6 +127,18 @@ describe("una columna calculada en su tabla", () => {
     expect(html).not.toContain("Agregar una columna");
   });
 
+  // Whoever arrives by its address gets it drawn by the server, and the content policy blocks a style that comes so.
+  it.each([
+    ["lo que se pone si está vacía", "IFEMPTY([lluvia], 12.5)", "12,5"],
+    ["los tramos", 'CASE([lluvia] < 5, "Poca", [lluvia] >= 5, "Mucha")', "Poca"],
+    ["lo que va entre dos textos", '[huerto] & " · " & [huerto]', " · "],
+  ])("con un campo para %s, lo que manda el servidor no trae estilos", (_, formula, written) => {
+    const html = render([...QUERIED, calculated("otra", formula)], "otra");
+    const strip = html.slice(0, html.indexOf("</section>"));
+    expect(strip).toMatch(new RegExp(`<input[^>]*size="[0-9]+"[^>]*value="${written}"`));
+    expect(strip).not.toContain("style=");
+  });
+
   it("si otra sale de ella, quitarla pregunta antes", () => {
     const html = render([...QUERIED, agua, calculated("doble", "[agua] * 2")], "agua");
     expect(html).toMatch(/aria-haspopup="[a-z]+"[^>]*>\s*<svg[^>]*>.*?<\/svg>\s*Quitar/);
