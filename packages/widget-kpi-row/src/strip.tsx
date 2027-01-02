@@ -342,7 +342,7 @@ export function Strip({
       {/* Each cell brings the line after it and the one under it, and the box cuts those of its edges:
           they hold however the cells break, and a last line that is not full ends where its cells do. */}
       <div
-        className={`flex flex-1 flex-col overflow-hidden ${titled ? "border-t" : "rounded-theme-large"}`}
+        className={`flex flex-1 flex-col overflow-hidden ${titled ? "border-t-(length:--mx-border-thin)" : "rounded-theme-large"}`}
       >
         <dl
           className={`m-0 -mr-(--mx-border-thin) -mb-(--mx-border-thin) grid flex-1 grid-cols-1 ${COLUMNS[cells.length] ?? ""}`}
@@ -353,7 +353,7 @@ export function Strip({
               data-strip={cell.id}
               // The names of a line share their height, and so do the figures: one that takes two lines
               // does not move its figure from that of the others.
-              className={`relative row-span-2 grid min-w-0 grid-rows-subgrid gap-y-0 border-r border-b px-card py-2 ${PICKED_PLACE}`}
+              className={`relative row-span-2 grid min-w-0 grid-rows-subgrid gap-y-0 border-r-(length:--mx-border-thin) border-b-(length:--mx-border-thin) px-card py-1.25 ${PICKED_PLACE}`}
             >
               <dt className="flex min-w-0 items-center gap-1.5 self-end text-caption text-muted-foreground">
                 {cell.icon ? <Glyph name={cell.icon} className="size-3.5 shrink-0" /> : null}

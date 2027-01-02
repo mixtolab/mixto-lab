@@ -14,6 +14,7 @@ import {
   type PanelCondition,
   type PanelControl,
   panelControl,
+  placedControl,
   seriesLists,
   type WidgetRegistry,
   type WidgetVersion,
@@ -196,7 +197,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     return {
       option: key,
       control,
-      ...names(path, control.kind === "values" ? `${path}.*` : path),
+      ...names(path, control.kind === "values" || control.kind === "set" ? `${path}.*` : path),
       ...about(path),
       add: panel.add?.[path] ?? null,
       multiline: panel.multiline?.includes(path) ?? false,
@@ -220,7 +221,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   };
   const read = (options: readonly string[]): EditorPanelOption[] =>
     options.flatMap((option) => {
-      const control = panelControl(schema, option);
+      const control = placedControl(panel, schema, option);
       return control === null ? [] : [optionOf(option, option, control)];
     });
   return {

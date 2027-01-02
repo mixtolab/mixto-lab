@@ -37,7 +37,7 @@ export function PageBar({
           <Logo variant="symbol" className="h-6" />
         </Link>
       )}
-      <span className="flex shrink-0 items-center gap-1.5 text-body text-muted-foreground max-lg:hidden">
+      <span className="flex shrink-0 items-center gap-1.5 text-body text-muted-foreground max-xl:hidden">
         {t("pages")}
         <ChevronRight aria-hidden className="size-3.5" />
       </span>
@@ -62,7 +62,7 @@ export function PageBar({
         </div>
       )}
       <div className="flex shrink-0 items-center gap-2 md:ml-auto">
-        <ShellTools />
+        <ShellTools tight />
         {actions}
       </div>
     </header>

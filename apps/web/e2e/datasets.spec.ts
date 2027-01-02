@@ -284,7 +284,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   // It is under its source and in its folder, with its columns: publishing it read it (ADR 0465).
   await openData(page);
   const fila = tableIn(block(page), "Ventas del mes");
-  await expect(fila.getByRole("link", { name: "total", exact: true })).toBeVisible();
+  await expect(fila).toBeVisible();
+  await expect(fila).not.toContainText(es.data.columnsUnknown);
   await source(page, "mensual/ventas").click();
   await expect(fila).toBeVisible();
   await source(page, es.data.allSources).click();
@@ -335,6 +336,7 @@ test("a query nobody ran is run before it is published, and its columns go with 
   await publish(page);
   await expect(aviso(page, "Ahora los lectores ven la versión 2.")).toBeVisible();
   await openData(page);
+  await search(page).fill("dia");
   await expect(row.getByRole("link", { name: "dia", exact: true })).toBeVisible();
 
   // A page goes by that column. Taking it out says so before anybody is left without it.

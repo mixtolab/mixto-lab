@@ -80,6 +80,7 @@ import { type Area, areaOf } from "@/lib/page-editor/structure";
 import { followTouched } from "@/lib/page-editor/touched-figure";
 import { followTouchedRow } from "@/lib/page-editor/touched-row";
 import { pageHref } from "@/lib/page-href";
+import { useAppFormat } from "@/lib/use-format";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import { ChartStrip, isEmpty, type SideTool } from "./chart-strip";
 import { ComparisonNotes } from "./comparison-notes";
@@ -183,6 +184,7 @@ export function PageEditor({
 }) {
   const t = useTranslations("pages.editor");
   const locale = useLocale();
+  const said = useAppFormat();
   const side = useTranslations("pages.side");
   const data = useTranslations("pages.data");
   const gallery = useTranslations("pages.gallery");
@@ -918,7 +920,7 @@ export function PageEditor({
           toneLabel={t("tones.warning")}
           title={filtersText("idle", {
             count: idle.length,
-            names: new Intl.ListFormat(locale).format(
+            names: said.list(
               idle.map((control) => filtersText("quoted", { name: controlName(control) })),
             ),
           })}

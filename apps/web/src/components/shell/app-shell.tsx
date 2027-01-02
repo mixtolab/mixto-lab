@@ -72,10 +72,10 @@ export function AppShell({
     actions: createActions,
   });
 
-  const { show, mac } = search;
+  const { show } = search;
   const offer = useMemo(
-    () => ({ home: workspaceHref(workspace.slug), actions: createActions, onSearch: show, mac }),
-    [workspace.slug, createActions, show, mac],
+    () => ({ home: workspaceHref(workspace.slug), actions: createActions, onSearch: show }),
+    [workspace.slug, createActions, show],
   );
 
   function toggle() {

@@ -71,6 +71,12 @@ export const widget: WidgetDefinition = {
         allowAll: t("Ofrecer «Todas» primero", "Offer “All” first"),
       },
       valueLabels: {},
+      panel: {
+        sections: [
+          { label: t("Qué ofrece", "What it offers"), options: ["allowAll"] },
+          { label: t("Etiqueta", "Label"), options: ["showLabel"] },
+        ],
+      },
     },
   },
   upgrades: {},

@@ -67,6 +67,14 @@ export const widget: WidgetDefinition = {
           lastYear: t("Año pasado", "Last year"),
         },
       },
+      panel: {
+        sections: [
+          { label: t("Qué ofrece", "What it offers"), options: ["shortcuts", "custom"] },
+          { label: t("Etiqueta", "Label"), options: ["showLabel"] },
+        ],
+        picks: ["shortcuts"],
+        labels: { shortcuts: t("Atajos", "Shortcuts"), custom: t("Otras fechas", "Other dates") },
+      },
     },
   },
   upgrades: {},

@@ -80,6 +80,16 @@ const v2: WidgetVersion = {
     ...v1.optionLabels,
     allLabel: t("Texto cuando no hay nada elegido", "Text when nothing is picked"),
   },
+  panel: {
+    sections: [
+      { label: t("Qué ofrece", "What it offers"), options: ["allowAll", "search"] },
+      { label: t("Textos", "Texts"), options: ["showLabel", "allLabel"] },
+    ],
+    labels: {
+      allowAll: t("Ofrecer «Todas»", "Offer “All”"),
+      allLabel: t("Sin nada elegido", "With nothing picked"),
+    },
+  },
 };
 
 export const widget: WidgetDefinition = {

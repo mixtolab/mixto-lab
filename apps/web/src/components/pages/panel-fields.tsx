@@ -104,6 +104,64 @@ export function PanelSwitch({
   );
 }
 
+/** Which ones of some values there are: one box for each, in their order (ADR 0466). */
+export function PanelPicks({
+  label,
+  values,
+  chosen,
+  minimum,
+  maximum,
+  names,
+  onChange,
+}: {
+  label: string;
+  values: readonly string[];
+  chosen: readonly string[];
+  minimum: number;
+  maximum: number | null;
+  names: (value: string) => string;
+  onChange: (chosen: string[]) => void;
+}) {
+  const t = useTranslations("pages.panel");
+  const hint = useId();
+  const atLeast = chosen.length <= minimum;
+  const full = maximum !== null && chosen.length >= maximum;
+  return (
+    <fieldset className="@container/field flex min-w-0 flex-col" aria-describedby={hint}>
+      <legend className="mb-1 text-caption text-muted-foreground">{label}</legend>
+      <div className="grid gap-x-3 @3xs/field:grid-cols-2">
+        {values.map((value) => {
+          const on = chosen.includes(value);
+          return (
+            <label
+              key={value}
+              className="flex min-h-6.5 min-w-0 items-center gap-2 max-md:min-h-touch"
+            >
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 max-md:size-5"
+                checked={on}
+                disabled={on ? atLeast : full}
+                onChange={(event) =>
+                  onChange(
+                    values.filter((one) =>
+                      one === value ? event.target.checked : chosen.includes(one),
+                    ),
+                  )
+                }
+              />
+              <span className="min-w-0 break-words">{names(value)}</span>
+            </label>
+          );
+        })}
+      </div>
+      <p id={hint} className="text-caption text-muted-foreground empty:hidden">
+        {atLeast && minimum > 0 ? t("atLeast", { count: minimum }) : null}
+      </p>
+    </fieldset>
+  );
+}
+
 export function PanelSelect({
   label,
   value,

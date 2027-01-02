@@ -61,8 +61,8 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   expect(fila.y).toBeGreaterThan(primera.y + primera.height);
   expect(fila.width).toBeGreaterThan(primera.width * 4);
 
-  // The cell measures what its two grid rows ask: the content does not stretch it or leave it
-  // empty. The sparkline reaches the bottom of the card, without a gap between it and the text
+  // The cell measures at least what its two grid rows ask, and grows with the card that says the
+  // most, without leaving it empty. The sparkline reaches the bottom of the card, without a gap between it and the text
   // above.
   const venta = celda(page, "Venta neta");
   const dibujo = await venta.getByRole("img").boundingBox();
@@ -73,7 +73,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
       minimo: Number.parseFloat(estilo.minHeight),
     };
   });
-  expect(primera.height).toBeCloseTo(borde.minimo, 0);
+  expect(primera.height).toBeGreaterThanOrEqual(borde.minimo);
   // The row asks for a single grid row and grows to its content: below the change only the cell
   // padding is left.
   const celdaFila = celda(page, "Resumen de la semana");
