@@ -4,7 +4,7 @@
  * server.
  */
 import type { WidgetColumn } from "@mixto/widgets";
-import { partKey } from "@mixto/widgets-kit/parts";
+import { partKey, placeIn } from "@mixto/widgets-kit/parts";
 import { isMissing, isNumeric, numeric } from "./rows";
 
 /** With more distinct values than this, a text column is filtered by typing. */
@@ -26,10 +26,15 @@ export interface Choice {
   readonly value: unknown;
 }
 
-/** The distinct values of a column in the order they appear, or `null` if they are too many. */
+/**
+ * The distinct values of a column, or `null` if they are too many: in the order its model says for them
+ * (ADR 0462), and if it says none, as they appear. The rows may come by a figure, and then the days of the
+ * week would be listed by how much was sold.
+ */
 export function distinctValues(
   rows: readonly (readonly unknown[])[],
   at: number,
+  column?: WidgetColumn,
   max: number = MAX_CHOICES,
 ): Choice[] | null {
   const seen = new Map<string, unknown>();
@@ -40,7 +45,9 @@ export function distinctValues(
     if (seen.size === max) return null;
     seen.set(key, value);
   }
-  return Array.from(seen, ([key, value]) => ({ key, value }));
+  const place = placeIn(column);
+  const choices = Array.from(seen, ([key, value]) => ({ key, value }));
+  return place === null ? choices : choices.sort((a, b) => place(a.value) - place(b.value));
 }
 
 /** How a column is filtered according to its type. A date with time is filtered by what is read. */

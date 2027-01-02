@@ -129,7 +129,7 @@ describe("el buscador y los filtros de la tabla", () => {
       "Martillo",
       null,
     ]);
-    expect(distinctValues(rows, 0, 3)).toBeNull();
+    expect(distinctValues(rows, 0, undefined, 3)).toBeNull();
     expect(filterKind(column("text"), some)).toBe("choices");
     expect(filterKind(column("text"), null)).toBe("text");
     expect(filterKind(column("boolean"), some)).toBe("choices");
@@ -138,6 +138,17 @@ describe("el buscador y los filtros de la tabla", () => {
     expect(filterKind(column("datetime"), some)).toBe("text");
     expect(isActive({ kind: "choices", values: new Set() })).toBe(false);
     expect(isActive({ kind: "dates", from: "", to: "2026-01-01" })).toBe(true);
+  });
+});
+
+describe("the values of a filter", () => {
+  const sold = [["Friday"], [null], ["Monday"], ["Friday"], ["Tuesday"]];
+  const listed = (ordered?: readonly unknown[]) =>
+    distinctValues(sold, 0, { ...column("text"), ordered })?.map((choice) => choice.value);
+
+  it("go in the order its model says, however the rows came, and what is missing last (ADR 0462)", () => {
+    expect(listed(["Monday", "Tuesday", "Friday"])).toEqual(["Monday", "Tuesday", "Friday", null]);
+    expect(listed()).toEqual(["Friday", null, "Monday", "Tuesday"]);
   });
 });
 

@@ -125,7 +125,8 @@ test("a table that says nothing yet asks for its query, and one that needs a val
   await expect(
     page.getByText("Faltan valores para leer las filas. Escríbelos arriba."),
   ).toBeVisible();
-  await page.locator("#run-seccion").fill("Mapas");
+  // By its role: while a page arrives there may be a hidden copy of it, and only the role leaves it out.
+  await page.getByRole("textbox", { name: "seccion (obligatorio)", exact: true }).fill("Mapas");
   await page.getByRole("button", { name: "Leer con estos valores" }).click();
   await expect(page.getByText("10 filas", { exact: true })).toBeVisible();
 });
