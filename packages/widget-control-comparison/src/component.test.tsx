@@ -124,7 +124,7 @@ describe("el alternador de comparación", () => {
   });
 
   it("offers the time before that whoever builds the page wrote, and chooses it (ADR 0433)", () => {
-    const back = { kind: "shift", amount: 52, unit: "week" };
+    const back = { kind: "shift", amount: 52, unit: "week" } as const;
     const options = { offerShift: true, offerPreviousPeriod: false };
     for (const language of LANGUAGES) {
       const html = render(language, bound(variable({ value: back })), options);

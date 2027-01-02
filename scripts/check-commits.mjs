@@ -1,5 +1,7 @@
 // Looks for forbidden words in what a commit says outside its files: name and email of whoever
 // wrote it and of whoever committed it, and its message (ADR 0277). `check-agnostic.mjs` looks at the files.
+// And for what no commit should carry: a file that git ignores, such as the results of a test, with the folders of
+// whoever ran it. Taking it out in a later commit does not take it out of the history that is published.
 //
 //   node scripts/check-commits.mjs <from> <to>
 //
@@ -25,9 +27,30 @@ const COMMITTER_EMAIL = FIELDS.indexOf("committer email");
 /** The address GitHub gives to whoever keeps theirs private. An account that shows its own is looked at. */
 const GITHUB_PRIVATE = /^(?:\d+\+)?[a-z\d-]+@users\.noreply\.github\.com$/i;
 
-export function checkCommits(repo, from, to, blockedHashes, { mergedOnGitHub = false } = {}) {
+const rangeOf = (repo, from, to) => {
   const known = spawnSync("git", ["cat-file", "-e", `${from}^{commit}`], { cwd: repo });
-  const range = known.status === 0 ? [to, "--not", from] : [to];
+  return known.status === 0 ? [to, "--not", from] : [to];
+};
+
+/** The files that some commit brings and git ignores with the rules of `repo`, also if a later one takes them out. */
+export function ignoredFiles(repo, from, to) {
+  const read = (args, input) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8", input, maxBuffer: 1024 * 1024 * 1024 });
+  const log = read([
+    ...["--no-replace-objects", "-c", "log.showSignature=false", "log", "-z", "--format="],
+    ...["--name-only", "--no-renames", "--diff-filter=A", ...rangeOf(repo, from, to)],
+  ]);
+  if (log.status !== 0) throw new Error("git could not read the files of the commits");
+  const files = [...new Set(log.stdout.split(/[\0\n]+/).filter(Boolean))];
+  const ignored = read(["check-ignore", "--no-index", "--stdin", "-z"], files.join("\0"));
+  // 1 is how it says that it ignores none.
+  if (ignored.status !== 0 && ignored.status !== 1)
+    throw new Error("git could not say which files it ignores");
+  return ignored.stdout.split("\0").filter(Boolean);
+}
+
+export function checkCommits(repo, from, to, blockedHashes, { mergedOnGitHub = false } = {}) {
+  const range = rangeOf(repo, from, to);
   const log = spawnSync(
     "git",
     [
@@ -72,7 +95,9 @@ if (calledDirectly(import.meta.url)) {
   const missing = missingPrivateList(privateHashes, process.env);
   if (missing) console.error(`Aviso: ${missing.message}`);
   let result = { commits: 0, problems: [] };
+  let ignored = [];
   try {
+    ignored = ignoredFiles(process.cwd(), from, to);
     result = checkCommits(process.cwd(), from, to, [...config.blockedHashes, ...privateHashes], {
       mergedOnGitHub: process.env.MIXTO_MERGED_ON_GITHUB === "true",
     });
@@ -90,6 +115,11 @@ if (calledDirectly(import.meta.url)) {
         : `Commits with a forbidden word:\n${problems.map((p) => `  - ${p}`).join("\n")}`,
     );
   }
-  if (problems.length > 0 || missing?.fail) process.exit(1);
+  if (ignored.length > 0) {
+    console.error(
+      `Files that git ignores and a commit brings. Take them out of that commit: a later one leaves them in the history.\n${ignored.map((file) => `  - ${file}`).join("\n")}`,
+    );
+  }
+  if (problems.length > 0 || ignored.length > 0 || missing?.fail) process.exit(1);
   console.log(`Commits: ${commits} reviewed, no problems.`);
 }

@@ -294,6 +294,28 @@ test("the check looks at the commits of the range and says the field, not the wo
   assert.equal(run(clone, [CHECK, "0".repeat(40), next], list).status, 1);
 });
 
+test("a file that git ignores is not carried by any commit, even if a later one takes it out", () => {
+  const { clone } = pair("ignored");
+  const from = git(clone, "rev-parse", "HEAD");
+  const write = (file, text) => {
+    mkdirSync(join(clone, file, ".."), { recursive: true });
+    writeFileSync(join(clone, file), text);
+    git(clone, "add", "-f", file);
+  };
+  write(".gitignore", "results/\n");
+  write("año/kept.txt", "kept");
+  const good = commit(clone, "what is kept");
+  assert.equal(run(clone, [CHECK, from, good]).status, 0);
+  write("año/results/output.json", "/home/ana/project");
+  commit(clone, "with the results of a test");
+  git(clone, "rm", "-q", "--cached", "año/results/output.json");
+  const taken = commit(clone, "without them");
+  const { status, stderr } = run(clone, [CHECK, from, taken]);
+  assert.equal(status, 1);
+  assert.match(stderr, /año\/results\/output\.json/);
+  assert.doesNotMatch(stderr, /kept\.txt/);
+});
+
 test("who merges with GitHub's button is not looked at in main, and everything else still is", () => {
   const { clone } = pair("merge-button");
   const list = { MIXTO_BLOCKED_HASHES: ["company", "ana"].map(sha256).join(",") };

@@ -4,10 +4,17 @@
 //
 //   node scripts/check-replay.mjs <base> <head>
 //
-// It applies them the same way, without touching any branch or file. Exits with 1 if one conflicts, and with
-// 2 if it could not be checked.
+// It applies them the same way, without touching any branch or file. Exits with 1 if one conflicts or if there are
+// more than GitHub applies, and with 2 if it could not be checked.
 import { spawnSync } from "node:child_process";
 import { calledDirectly } from "../deploy/direct-call.mjs";
+
+/**
+ * How many commits GitHub applies one by one in a pull request. With more it says that it has no conflicts, and it
+ * does not enter.
+ * https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits
+ */
+export const MOST_COMMITS = 100;
 
 /** What git answers, or an error if it ended in a way that `expected` does not have. */
 function git(repo, args, expected = [0]) {
@@ -19,6 +26,10 @@ function git(repo, args, expected = [0]) {
   if (!expected.includes(status)) throw new Error(`git ${args[0]}: ${stderr || "did not run"}`);
   return { status, lines: stdout.split("\n").filter(Boolean) };
 }
+
+/** How many commits `head` has that `base` does not, as GitHub counts those of a pull request. */
+export const commitsOf = (repo, base, head) =>
+  Number(git(repo, ["rev-list", "--count", head, "--not", base]).lines[0]);
 
 /** The first commit of `head` that conflicts when applied on `base`, or null if all of them enter. */
 export function firstConflict(repo, base, head) {
@@ -59,11 +70,18 @@ if (calledDirectly(import.meta.url)) {
     process.exit(2);
   }
   let found;
+  let commits;
   try {
+    commits = commitsOf(process.cwd(), base, head);
     found = firstConflict(process.cwd(), base, head);
   } catch (error) {
     console.error(`It could not be checked. ${error.message}`);
     process.exit(2);
+  }
+  if (commits > MOST_COMMITS) {
+    console.error(
+      `The merge queue would refuse this branch: it has ${commits} commits, and GitHub applies up to ${MOST_COMMITS}. Join the ones that go together, or send it in several pull requests.`,
+    );
   }
   if (found) {
     console.error(
@@ -71,7 +89,7 @@ if (calledDirectly(import.meta.url)) {
         `${found.files.map((file) => `  - ${file}`).join("\n")}\n` +
         "Start a new branch from main and bring your commits with git cherry-pick: CONTRIBUTING.md, «How a pull request enters main».",
     );
-    process.exit(1);
   }
+  if (found || commits > MOST_COMMITS) process.exit(1);
   console.log("The commits enter one by one, as the merge queue applies them.");
 }
