@@ -424,6 +424,7 @@ function numberFormatter(
   };
 
   const inMillions = compact && fixed !== null ? millionsWriter(fixed, decimals) : null;
+  const signFirst = kind === "currency" ? signBeforeCurrency(make) : null;
 
   return (value) => {
     const input = readNumber(value);
@@ -432,7 +433,39 @@ function numberFormatter(
     const text =
       inMillions?.(input.value) ?? (fixed ?? short ?? asItComes(input)).format(input.value);
     // Non-breaking space: the unit is not left alone on another line.
-    return done(unit === undefined ? text : `${text}\u00a0${unit}`);
+    return done(unit === undefined ? (signFirst?.(text) ?? text) : `${text}\u00a0${unit}`);
+  };
+}
+
+/**
+ * Some languages write the sign of a whole amount after its currency («$-175») and that of its short form before
+ * («-$5,8 M»): the same amount in two ways on one page. The sign goes first in both. It is asked of the
+ * language, not of a list. `null`: there it already goes first. What comes before the figure does not change from
+ * one amount to another, so it is looked up once and not in each one.
+ */
+function signBeforeCurrency(
+  make: (options: Intl.NumberFormatOptions) => Intl.NumberFormat,
+): ((text: string) => string) | null {
+  const headOf = (parts: readonly Intl.NumberFormatPart[]) =>
+    parts.slice(
+      0,
+      parts.findIndex(({ type }) => type === "integer"),
+    );
+  const join = (parts: readonly Intl.NumberFormatPart[]) =>
+    parts.map(({ value }) => value).join("");
+  // Without a sign: that is where the language says how its currency is separated from the figure.
+  const plain = join(headOf(make({ signDisplay: "never" }).formatToParts(1)));
+  const swaps = [-1, 1].flatMap((value) => {
+    const head = headOf(make({}).formatToParts(value));
+    const sign = head.find(({ type }) => type === "minusSign" || type === "plusSign");
+    const currency = head.findIndex(({ type }) => type === "currency");
+    if (sign === undefined || currency < 0 || head.indexOf(sign) < currency) return [];
+    return [{ from: join(head), to: `${sign.value}${plain}` }];
+  });
+  if (swaps.length === 0) return null;
+  return (text) => {
+    const swap = swaps.find(({ from }) => text.startsWith(from));
+    return swap === undefined ? text : `${swap.to}${text.slice(swap.from.length)}`;
   };
 }
 
