@@ -522,8 +522,11 @@ export interface QueryRunRequest {
 export interface QueryRunResponse {
   dateSuggestions?: DateSuggestion[];
   runId: string;
-  /** `masked` goes only on the columns that arrive empty because of their class (ADR 0032). */
-  columns: { name: string; type: CommonType; masked?: true }[];
+  /**
+   * `masked` goes only on the columns that arrive empty because of their class (ADR 0032), and `calculated` on those
+   * that the table calculates with a formula (ADR 0520): its query does not bring them.
+   */
+  columns: { name: string; type: CommonType; masked?: true; calculated?: true }[];
   rows: readonly Row[];
   truncated: boolean;
   truncatedBy: TruncatedBy | null;
@@ -2740,7 +2743,13 @@ async function runOnce(
   }
   request.onColumnSettings?.(columnSettingsOf(request.target, progress.resolved, result.columns));
   return {
-    ...answerOf(runId, result, outcome, durationMs),
+    ...answerOf(
+      runId,
+      result,
+      outcome,
+      durationMs,
+      request.pushdown === undefined ? progress.resolved?.columns : undefined,
+    ),
     saved: savedNote(copy, sources, deps.now?.() ?? new Date()),
   };
 }
@@ -2751,10 +2760,11 @@ function answerOf(
   result: QueryResult,
   { cached, stale }: Pick<Outcome, "cached" | "stale">,
   durationMs: number,
+  declared?: StoredTarget["columns"],
 ): Omit<QueryRunResponse, "saved"> {
   return {
     runId,
-    columns: answeredColumns(result.columns),
+    columns: answeredColumns(result.columns, declared),
     rows: result.rows,
     truncated: result.truncated,
     truncatedBy: result.truncatedBy,
@@ -2767,12 +2777,21 @@ function answerOf(
   };
 }
 
-const answeredColumns = (columns: QueryResult["columns"]): QueryRunResponse["columns"] =>
-  columns.map(({ name, type, masked }) => ({
+/** `declared`: the columns of the table, if what is answered is its rows. */
+function answeredColumns(
+  columns: QueryResult["columns"],
+  declared: StoredTarget["columns"] = [],
+): QueryRunResponse["columns"] {
+  const calculated = new Set(
+    declared.flatMap(({ name, formula }) => (formula === undefined ? [] : [name])),
+  );
+  return columns.map(({ name, type, masked }) => ({
     name,
     type,
     ...(masked === true ? { masked } : {}),
+    ...(calculated.has(name) ? { calculated: true as const } : {}),
   }));
+}
 
 /** What is asked of the saved copy of a dataset (`withSavedCopy`). */
 export interface CopyReadRequest

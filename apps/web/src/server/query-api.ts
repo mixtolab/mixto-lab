@@ -93,7 +93,8 @@ export function targetOf(
 /**
  * What comes out: the rows by position, each value already in its common form, and where they came
  * from. Nothing else (neither the built text nor the parameter values). A sensitive column that
- * arrives empty to whoever asks says so with `masked` (ADR 0032).
+ * arrives empty to whoever asks says so with `masked` (ADR 0032), and one that the table calculates with a formula,
+ * with `calculated` (ADR 0520).
  */
 export const runResultSchema = z.strictObject({
   /** Only direct previews can carry an unconfirmed review. */
@@ -104,6 +105,7 @@ export const runResultSchema = z.strictObject({
       name: z.string(),
       type: z.enum(DATASET_COLUMN_TYPES),
       masked: z.literal(true).optional(),
+      calculated: z.literal(true).optional(),
     }),
   ),
   rows: z.array(z.array(z.unknown()).readonly()).readonly(),

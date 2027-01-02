@@ -215,11 +215,13 @@ export type DateSuggestion = z.output<typeof dateSuggestionDto>;
  * because rows go by position. Whatever extra the engine sends (the type in the source, whether it
  * admits nulls) is let through without reading it. `masked` comes only in a sensitive column that
  * arrives empty to whoever does not have permission to see it (ADR 0032): its nulls are not data.
+ * `calculated`, in one that the table calculates with a formula (ADR 0520).
  */
 const runColumnDto = z.object({
   name: z.string(),
   type: z.enum(DATASET_COLUMN_TYPES),
   masked: z.literal(true).optional(),
+  calculated: z.literal(true).optional(),
 });
 export type RunColumnDto = z.output<typeof runColumnDto>;
 
@@ -290,6 +292,8 @@ export interface RunRequest {
   params: Record<string, unknown>;
   /** Only the rows that say this, looked for in all of them (ADR 0392). */
   looks?: readonly RowLookDto[];
+  /** What the date and time columns of the rows that are seen bring, with `looks` (ADR 0520). */
+  datetimes?: Readonly<Record<string, "instant" | "wall">>;
   /**
    * What whoever asks accepted to read, after the engine asked to confirm (ADR 0090): the bytes the
    * rejection showed, or `null` if they accepted without a number.
