@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
 import { createComponentLoader } from "@/lib/component-loader";
+import { hasAppleKeys } from "@/lib/keyboard";
 import { type NavItem, workspaceHref } from "@/lib/nav";
 import type { PaletteProps } from "./command-palette";
 import { menuContent } from "./menu-parts";
@@ -29,12 +30,11 @@ export function useCommandPalette({
   items: NavItem[];
   pages: readonly ShellPage[];
   actions: readonly CreateAction[];
-}): { show: () => void; mac: boolean; palette: ReactNode } {
+}): { show: () => void; palette: ReactNode } {
   const t = useTranslations("shell");
   const [Palette, setPalette] = useState<ComponentType<PaletteProps>>();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [mac, setMac] = useState(false);
 
   const show = useCallback(() => {
     setOpen(true);
@@ -49,8 +49,7 @@ export function useCommandPalette({
   }, []);
 
   useEffect(() => {
-    const apple = /mac|iphone|ipad/i.test(navigator.platform);
-    setMac(apple);
+    const apple = hasAppleKeys();
     function onKey(event: KeyboardEvent) {
       // An editor that already uses the combination marks it as handled: it is not taken from it.
       if (event.defaultPrevented || event.altKey || event.shiftKey) return;
@@ -93,5 +92,5 @@ export function useCommandPalette({
     </>
   );
 
-  return { show, mac, palette };
+  return { show, palette };
 }

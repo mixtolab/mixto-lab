@@ -511,7 +511,9 @@ export default function BarChart({
         />
       ) : null}
       {partial === null ? null : <p className={NOTE}>{partial}</p>}
-      {comparisonFailed(main) || (!figures && !lying && chosen.showCompared) ? (
+      {comparisonFailed(main) ||
+      // The figure already says what it is against, by its dates.
+      (!figures && !lying && chosen.showCompared && !headline?.base?.dated) ? (
         <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
       ) : pending ? (
         <p className={NOTE}>{f("open")}</p>

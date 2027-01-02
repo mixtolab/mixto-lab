@@ -260,7 +260,7 @@ test("one that still has something in the code is changed on screen, and says wh
   // What no control changes yet is said by its name, with the way to it.
   await expect(
     panel.getByText(t.restInCode.split("{options}")[0] ?? "", { exact: false }),
-  ).toContainText("ajustes de cada indicador");
+  ).toContainText("cuántos llegan a su meta");
   await expect(panel.getByRole("button", { name: t.seeCode })).toBeVisible();
   await panel.getByRole("textbox", { name: t.title }).fill("Every shop");
   await expect(chart(page, "Every shop")).toBeVisible();

@@ -422,10 +422,10 @@ test.describe("on a phone", () => {
     await expect(celda(page, "Totals").getByRole("definition").first()).toBeVisible();
     await arrived(page, "totals");
     expect((await noted(page)).said.some(({ cell }) => cell === "totals")).toBe(true);
-    expect((await noted(page)).said.some(({ cell }) => cell === "middle")).toBe(false);
-    await celda(page, "Further down").scrollIntoViewIfNeeded();
+    expect((await noted(page)).said.some(({ cell }) => cell === "far")).toBe(false);
+    await celda(page, "At the end").scrollIntoViewIfNeeded();
     await expect
-      .poll(async () => (await noted(page)).said.some(({ cell }) => cell === "middle"))
+      .poll(async () => (await noted(page)).said.some(({ cell }) => cell === "far"))
       .toBe(true);
     await atRest(page);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);

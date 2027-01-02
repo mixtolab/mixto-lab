@@ -93,7 +93,7 @@ describe("armazón", () => {
     const own = renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <ShellOfferProvider
-          offer={{ home: "/w/huerto-norte", actions: [], onSearch: () => undefined, mac: false }}
+          offer={{ home: "/w/huerto-norte", actions: [], onSearch: () => undefined }}
         >
           <PageBar title="Cosecha del mes" status="Este mes" reset={null} actions={<b>Editar</b>} />
         </ShellOfferProvider>
