@@ -126,8 +126,8 @@ export interface ControlChoices {
 type WriteOf = (column: WidgetColumn | undefined) => (value: unknown) => string;
 
 /**
- * The options of a control. A field variable brings its own in the document; the others come from
- * the control's data: the value, from the `value` slot, and what is read, from the `label` slot if
+ * The options of a control. A field variable brings its own in the document, and a choice one may too; the
+ * others come from the control's data: the value, from the `value` slot, and what is read, from the `label` slot if
  * it has one (if not, the same value written with the format function). A repeated option is
  * offered once, and the «rest» row is not offered: it is not a value.
  */
@@ -136,7 +136,7 @@ export function controlChoices(
   result: WidgetResult | null | undefined,
   write: WriteOf,
 ): ControlChoices {
-  if (variable.type === "field") {
+  if (variable.type === "field" || (variable.type === "choice" && variable.choices.length > 0)) {
     return {
       options: variable.choices.map((c) => ({ value: c.field, label: c.label })),
       truncated: false,
@@ -300,6 +300,11 @@ export function rowSelection(
  */
 export const PICK_TARGET =
   "m-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit after:absolute after:inset-0 after:content-[''] aria-pressed:text-foreground aria-pressed:underline aria-pressed:decoration-primary aria-pressed:underline-offset-(--spacing)";
+/** The same where the whole place of the chosen one is filled (`PICKED_PLACE`): no underline besides. */
+export const PICK_PLACE =
+  "m-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit after:absolute after:inset-0 after:content-[''] aria-pressed:text-foreground";
+export const PICKED_PLACE =
+  "has-[[aria-pressed=false]]:hover:bg-accent has-[[aria-pressed=true]]:bg-primary/10";
 
 /**
  * The declaration of the `select` event in a type (`versions[n].events`): it brings the point and,

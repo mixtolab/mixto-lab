@@ -2,6 +2,7 @@
  * Whoever builds pages looks at the tables and the models, puts them in theirs and asks for what they
  * cannot change; whoever changes the data answers (ADR 0393).
  */
+import { textScale } from "@mixto/core";
 import es from "../messages/es.json" with { type: "json" };
 import { block, DATA, openData, tableIn } from "./data-place";
 import { resetInstallation } from "./db";
@@ -135,6 +136,10 @@ test("whoever builds pages uses the data, asks for a change and proposes a measu
   const mine = windowOf(builder, texts.mine);
   await expect(mine).toContainText("La fuente no guarda la hora");
   await expect(mine.getByRole("button", { name: texts.toAnswer })).toHaveCount(0);
+  // What it asks for does not say its size, so it has that of the page and not that of the browser.
+  const asked = mine.getByText("Falta separar por hora", { exact: true });
+  await expect(asked).toHaveCSS("font-size", `${textScale.body.size}px`);
+  await expect(asked).toHaveCSS("line-height", `${textScale.body.line}px`);
   await mine.getByRole("button", { name: texts.close, exact: true }).click();
   await expect(model.getByRole("link", { name: /Doble.*900/ })).toBeVisible();
   await other.close();

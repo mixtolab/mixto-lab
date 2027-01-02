@@ -1,10 +1,16 @@
 "use client";
 
 import { DATASET_COLUMN_LABEL_MAX_LENGTH, type DatasetColumn, GRANULARITIES } from "@mixto/core";
-import { type DataModelTable, dataModelDateKinds } from "@mixto/core/data-model";
-import { Select, TextField } from "@mixto/ui";
+import {
+  DATA_MODEL_MAX_KEY_COLUMNS,
+  type DataModelTable,
+  dataModelDateKinds,
+} from "@mixto/core/data-model";
+import { iconButtonClass, Select, TextField } from "@mixto/ui";
+import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isDateColumn, withDateKind } from "@/lib/model-editor/document";
+import { useState } from "react";
+import { asSnapshots, isDateColumn, withDateKind, withKey } from "@/lib/model-editor/document";
 import { usesLeftBy } from "@/lib/model-map/changes";
 import { columnName, datasetOf, type PartProps, titlesOf } from "./shared";
 
@@ -23,6 +29,8 @@ export function TablePanel({
   const dates = columns.filter(isDateColumn);
   const uses = usesLeftBy(model, name);
   const usedBy = titlesOf(model, uses, datasets);
+  /** It was said that it holds snapshots, and not yet what tells its rows apart. */
+  const [asking, setAsking] = useState(false);
   const put = (next: DataModelTable, about?: string) =>
     onChange({ ...model, tables: { ...model.tables, [name]: next } }, about);
 
@@ -33,17 +41,19 @@ export function TablePanel({
     grain: "day",
   });
 
+  const first = table.date ?? (dates[0] ? dateFor(dates[0]) : undefined);
   const setKind = (kind: DataModelTable["kind"]) => {
-    const { label, description, datasetId, params } = table;
-    const common = { label, description, datasetId, params };
+    if (kind === table.kind) return setAsking(false);
     if (kind === "rows") {
-      put({ ...common, kind, ...(table.date ? { date: table.date } : {}) });
+      const { label, description, datasetId, params } = table;
+      const date = table.date ? { date: table.date } : {};
+      put({ label, description, datasetId, params, kind, ...date });
       return;
     }
-    const first = table.date ?? (dates[0] ? dateFor(dates[0]) : undefined);
-    const key = columns.find((one) => one.name !== first?.column);
-    if (!first || !key) return;
-    put({ ...common, kind, date: first, key: [key.name], gaps: "none" });
+    const next = asSnapshots(table, first, table.key ?? []);
+    // What tells its rows apart is asked before it is one: no column is taken for granted.
+    if (next === null) setAsking(true);
+    else put(next);
   };
 
   const setDate = (columnName: string) => {
@@ -60,18 +70,24 @@ export function TablePanel({
     if (table.date) put({ ...table, date: { ...table.date, grain } });
   };
 
-  const setKey = (column: string) => {
-    if (table.kind === "snapshot") {
-      if (column !== "") put({ ...table, key: [column] });
-      return;
-    }
-    const { key: _key, ...rest } = table;
-    put(column === "" ? rest : { ...rest, key: [column] });
+  const setKey = (next: readonly string[]) => {
+    const made = asking ? asSnapshots(table, first, next) : withKey(table, next);
+    if (made === null) return;
+    put(made);
+    setAsking(false);
   };
 
   const dateColumn = columns.find((one) => one.name === table.date?.column);
   const grains = GRANULARITIES.filter((one) => one !== "hour" || dateColumn?.type === "datetime");
-  const key = table.key?.join(", ") ?? "";
+  const isSnapshot = asking || table.kind === "snapshot";
+  const key = asking ? [] : (table.key ?? []);
+  const nameOf = (column: string) => {
+    const found = columns.find((one) => one.name === column);
+    return found ? columnName(found) : column;
+  };
+  const free = columns.filter(
+    ({ name: one }) => !key.includes(one) && !(isSnapshot && one === (table.date ?? first)?.column),
+  );
 
   return (
     <div className="flex flex-col gap-3 p-4">
@@ -91,8 +107,8 @@ export function TablePanel({
       />
       <Select
         label={t("kind")}
-        hint={table.kind === "rows" ? t("kindRowsHint") : t("kindSnapshotHint")}
-        value={table.kind}
+        hint={isSnapshot ? t("kindSnapshotHint") : t("kindRowsHint")}
+        value={isSnapshot ? "snapshot" : "rows"}
         onChange={(e) => setKind(e.target.value === "snapshot" ? "snapshot" : "rows")}
       >
         <option value="rows">{t("kindRows")}</option>
@@ -146,17 +162,42 @@ export function TablePanel({
           )}
         </Select>
       ) : null}
-      <Select label={t("key")} value={key} onChange={(e) => setKey(e.target.value)}>
-        {table.kind === "rows" ? <option value="">{t("noKey")}</option> : null}
-        {columns
-          .filter((one) => table.kind === "rows" || one.name !== table.date.column)
-          .map((one) => (
-            <option key={one.name} value={one.name}>
-              {columnName(one)}
-            </option>
-          ))}
-        {(table.key?.length ?? 0) > 1 ? <option value={key}>{key}</option> : null}
-      </Select>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-support">{t("key")}</legend>
+        {key.length === 0 && !asking ? (
+          <p className="text-caption text-muted-foreground">{t("noKey")}</p>
+        ) : null}
+        {key.map((column) => (
+          <div key={column} className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate">{nameOf(column)}</span>
+            <button
+              type="button"
+              className={iconButtonClass("ghost", "small")}
+              aria-label={t("removeKey", { name: nameOf(column) })}
+              // Snapshots cannot do without: another one is added first.
+              disabled={isSnapshot && key.length === 1}
+              onClick={() => setKey(key.filter((one) => one !== column))}
+            >
+              <X aria-hidden className="size-4" />
+            </button>
+          </div>
+        ))}
+        {free.length === 0 || key.length >= DATA_MODEL_MAX_KEY_COLUMNS ? null : (
+          <Select
+            label={key.length === 0 ? t("chooseKey") : t("addKey")}
+            hint={isSnapshot ? t("keySnapshotHint") : t("keyHint")}
+            value=""
+            onChange={(e) => setKey([...key, e.target.value])}
+          >
+            <option value="" />
+            {free.map((one) => (
+              <option key={one.name} value={one.name}>
+                {columnName(one)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </fieldset>
       {table.kind === "snapshot" ? (
         <Select
           label={t("gaps")}

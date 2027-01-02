@@ -6,9 +6,10 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { ACCENT_FILL } from "@mixto/widgets-kit/bar";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
-import { canTotal } from "@mixto/widgets-kit/columns";
+import { canTotal, decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
 import { periodNames } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote, type ComparisonNoteProps } from "@mixto/widgets-kit/comparison-note";
+import { listWriter } from "@mixto/widgets-kit/even";
 import {
   type Contrast,
   type FigureTranslate,
@@ -24,7 +25,6 @@ import { lookOf } from "@mixto/widgets-kit/names";
 import {
   comparisonFailed,
   comparisonPending,
-  oneForm,
   slotIndex,
   toNumber,
   type Writers,
@@ -39,7 +39,7 @@ import {
 } from "@mixto/widgets-kit/plot-columns";
 import { type Finding, Told } from "@mixto/widgets-kit/told";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { BarPlace, RankingOptions } from "./options";
 import { byChange, type Entry, type Ranking, rankingOf } from "./ranked";
 
@@ -49,8 +49,24 @@ const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
  * One grid for every line: the place, how much it moved, the name, the bar and the figures. A column
  * nobody asked for takes no room. In a narrow cell the bar goes behind the name.
  */
-const GRID =
-  "relative grid grid-cols-[auto_auto_fit-content(--spacing(60))_minmax(--spacing(16),1fr)_auto_auto_auto_auto_auto] text-body";
+const GRID = "relative grid text-body";
+/** The column of the bar keeps room of its own only where the bar goes beside the name. */
+const OWN_ROOM =
+  "grid-cols-[auto_auto_fit-content(--spacing(60))_minmax(--spacing(16),1fr)_auto_auto_auto_auto_auto]";
+const NO_ROOM = "grid-cols-[auto_auto_fit-content(--spacing(60))_1fr_auto_auto_auto_auto_auto]";
+const COLUMNS: Readonly<Record<BarPlace, string>> = {
+  auto: `${NO_ROOM} @cell-xl:grid-cols-[auto_auto_fit-content(--spacing(60))_minmax(--spacing(16),1fr)_auto_auto_auto_auto_auto]`,
+  beside: OWN_ROOM,
+  behind: NO_ROOM,
+  none: NO_ROOM,
+};
+/** That room, in the line that is measured. */
+const BAR_ROOM: Readonly<Record<BarPlace, string>> = {
+  auto: "hidden min-w-16 @cell-xl:block",
+  beside: "min-w-16",
+  behind: "hidden",
+  none: "hidden",
+};
 const LINE = "relative col-span-full grid grid-cols-subgrid items-center px-card";
 const NAME: Readonly<Record<BarPlace, string>> = {
   auto: "col-start-3 col-end-5 @cell-xl:col-end-4",
@@ -71,6 +87,8 @@ const BAR: Readonly<Record<BarPlace, string>> = {
   behind: "col-start-3 col-end-5 self-stretch py-0.5 pr-1 pl-1.5",
   none: "hidden",
 };
+/** With the name over its figures, the bar goes behind it from edge to edge. */
+const BAR_BELOW = "col-start-3 col-end-10 self-stretch py-0.5 pl-1.5";
 /** How strong each bar is: behind a name it has to let it be read. */
 const STRENGTH: Readonly<Record<BarPlace, { readonly strong: string; readonly soft: string }>> = {
   auto: {
@@ -90,37 +108,149 @@ const OVER: Readonly<Record<BarPlace, string>> = {
 };
 const WRITTEN = "numeric whitespace-nowrap p-0 pl-5 text-right";
 const FIGURE = `${WRITTEN} row-start-1`;
+/** The name of a column goes in several lines before it takes the room of the names. */
+const HEAD = "row-start-1 min-w-min p-0 pl-5 text-right";
 /**
- * With long figures, in a narrow cell the change goes under the value: beside it, the names would be
- * left without room and would break in the middle of a word.
+ * In a narrow cell the change goes under the value when beside it the names would be left without room
+ * and would break in the middle of a word. Until the cell is seen, by how long its figures are.
  */
 const LONG = 14;
+/** How many of the longest texts are measured: with other letters, the one with more may be narrower. */
+const TRIED = 3;
 const PLACED = {
   beside: {
+    figure: FIGURE,
     value: "",
     change: `${FIGURE} col-start-7`,
-    changeHead: `${FIGURE} col-start-7`,
+    changeHead: `${HEAD} col-start-7`,
     all: "row-start-1",
   },
   under: {
+    figure: FIGURE,
+    value: "self-end",
+    change: `${WRITTEN} col-start-5 row-start-2 self-start text-caption`,
+    changeHead: `${HEAD} col-start-3 col-end-5`,
+    all: "row-start-1 row-end-3",
+  },
+  /** Until the cell is seen: under the value, and beside it where there is usually room. */
+  unseen: {
+    figure: FIGURE,
     value: "self-end @cell-xl:self-center",
     change: `${WRITTEN} col-start-5 row-start-2 self-start @max-cell-xl:text-caption @cell-xl:col-start-7 @cell-xl:row-start-1 @cell-xl:self-center`,
-    changeHead: `${FIGURE} col-start-3 col-end-5 @cell-xl:col-start-7 @cell-xl:col-end-8`,
+    changeHead: `${HEAD} col-start-3 col-end-5 @cell-xl:col-start-7 @cell-xl:col-end-8`,
     all: "row-start-1 row-end-3 @cell-xl:row-end-2",
+  },
+  /** The name alone in the first line, and every figure in the second. */
+  below: {
+    figure: `${WRITTEN} row-start-2`,
+    value: "",
+    change: `${WRITTEN} col-start-7 row-start-2`,
+    changeHead: `${HEAD} col-start-7`,
+    all: "row-start-1",
+  },
+  /** The same, with a line for each figure. */
+  stacked: {
+    figure: `${WRITTEN} row-start-2`,
+    value: "",
+    change: `${WRITTEN} col-start-5 row-start-3`,
+    changeHead: "col-start-5 row-start-2 min-w-min p-0 pl-5 text-right",
+    all: "row-start-1",
   },
 } as const;
 /** What only goes when there is room for it. */
 const ROOMY = "hidden @cell-lg:block";
 const ROOMIER = "hidden @cell-xl:block";
+const NARROW_GONE = "@max-cell-lg:hidden";
 const HEIGHTS = { normal: "min-h-9", tight: "min-h-7" } as const;
 const SORT =
-  "cursor-pointer whitespace-nowrap rounded-theme-small border-0 bg-transparent p-0 hover:text-foreground aria-pressed:font-emphasis aria-pressed:text-foreground max-md:min-h-touch";
+  "cursor-pointer rounded-theme-small border-0 bg-transparent p-0 text-right hover:text-foreground aria-pressed:font-emphasis aria-pressed:text-foreground max-md:min-h-touch";
 
 /**
  * The lines go from edge to edge of the cell. It cuts nothing: what is said of a line can come out of a
  * short list.
  */
 const TO_THE_EDGE = "in-data-mx-cell:-mx-card in-data-mx-cell:-mb-card";
+
+const longestOf = (texts: readonly string[]): readonly string[] =>
+  [...new Set(texts)].toSorted((one, other) => other.length - one.length).slice(0, TRIED);
+
+/** After the name of the column that orders the lines. */
+const ARROW = "\u00a0↓";
+
+/** The words of a text. The arrow of the order never goes alone in a line. */
+const wordsOf = (text: string): string[] => text.split(/[^\S\u00a0]+/);
+
+/** Texts one over the other, which take as much as the widest. They are drawn, and nobody hears them. */
+function Widest({
+  texts,
+  className,
+  part,
+  heads = [],
+}: {
+  texts: readonly string[];
+  className: string;
+  part?: "value" | "change";
+  /** What its column is called: no word of it is broken either. */
+  heads?: readonly string[];
+}) {
+  return (
+    <span data-part={part} className={`grid ${className}`}>
+      {longestOf(heads.flatMap(wordsOf)).map((text) => (
+        <i
+          key={text}
+          data-head=""
+          data-text={text}
+          className="justify-self-end text-caption font-emphasis not-italic before:content-[attr(data-text)]"
+        />
+      ))}
+      {longestOf(texts).map((text) => (
+        <i key={text} data-text={text} className="not-italic before:content-[attr(data-text)]" />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * How a line is laid out so as not to break a word, in this order: the change beside the value, under
+ * it, then the figures below the name, which has the whole line for itself, and each one in its own.
+ */
+type Room = Exclude<keyof typeof PLACED, "unseen">;
+
+/**
+ * How much room a line has: `null`, until it is seen. What it would take is drawn out of sight with
+ * the letter of the theme, and does not depend on how the lines are, so looking at it never moves it.
+ */
+const HEAD_APART = 20;
+function useRoom() {
+  const line = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<Room | null>(null);
+  useLayoutEffect(() => {
+    const needed = line.current;
+    const cell = needed?.parentElement;
+    if (!needed || !cell) return;
+    const wide = (part: string) =>
+      needed.querySelector<HTMLElement>(`[data-part="${part}"]`)?.offsetWidth ?? 0;
+    const measure = () => {
+      const left = cell.clientWidth - needed.offsetWidth;
+      const [name, value, change] = [wide("name") + wide("bar"), wide("value"), wide("change")];
+      const heads = [...needed.querySelectorAll<HTMLElement>('[data-part="change"] [data-head]')];
+      const head = HEAD_APART + Math.max(0, ...heads.map((one) => one.offsetWidth));
+      // One under the other, only what is wider of the two takes room, and the head of the change goes
+      // over the names.
+      const under = left + Math.min(value, change) - Math.max(0, head - name);
+      // The name over its figures, with the bar behind it: neither takes room from the other.
+      const below = left + Math.min(name, wide("figures"));
+      setRoom(left >= 0 ? "beside" : under >= 0 ? "under" : below >= 0 ? "below" : "stacked");
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(needed);
+    observer.observe(cell);
+    return () => observer.disconnect();
+  }, []);
+  return { line, room };
+}
 
 type Lit = "half" | "below" | "mover" | "highest" | "lowest";
 
@@ -252,7 +382,6 @@ export function Lines({
       ? marked(entry)
       : chosen.strongBars === "all" || (chosen.strongBars === "main" && matters(entry));
 
-  const moves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
   const percent = compares && chosen.differences !== "none";
   const both = compares && chosen.differences === "both";
   const share = chosen.showShare && parts;
@@ -265,14 +394,22 @@ export function Lines({
   const measure = columnLabel(own.column, shared("value"));
   const against = contrast ? shared("versus", { value: contrast.name }) : "";
   const height = HEIGHTS[chosen.rowHeight];
-  const longest = Math.max(
-    ...shown.map(({ at: row }) => {
-      const change = percent ? say.change(own.values[row], contrast?.values[row]).main : "";
-      return say.value(own.values[row]).length + change.length;
-    }),
-  );
-  const placed = PLACED[percent && longest > LONG ? "under" : "beside"];
-  const named = `${NAME[chosen.barPlace]} ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]} ${placed.all}`;
+  const written = shown.map(({ at: row }) => {
+    const change = percent ? say.change(own.values[row], contrast?.values[row]) : null;
+    return {
+      value: say.value(own.values[row]),
+      change: change?.main ?? "",
+      other: change?.other ?? "",
+    };
+  });
+  const longest = Math.max(...written.map(({ value, change }) => value.length + change.length));
+  const { line, room } = useRoom();
+  const fits = room === null ? longest <= LONG : room === "beside";
+  const below = room === "below" || room === "stacked";
+  const placed = PLACED[below ? room : fits || !percent ? "beside" : (room ?? "unseen")];
+  const barPlace = below && withBar ? "behind" : chosen.barPlace;
+  const moves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
+  const named = `${below ? "col-start-3 col-end-10" : NAME[barPlace]} ${INSET[barPlace][chosen.showPosition ? "placed" : "alone"]} ${placed.all}`;
 
   const mark = (entry: Entry): ReactNode => {
     const row = main.rows[entry.at] ?? [];
@@ -303,7 +440,7 @@ export function Lines({
             <span className="hidden @cell-xl:inline">{long}</span>
           </>
         )}
-        {sort === key ? " ↓" : ""}
+        {sort === key ? ARROW : ""}
       </button>
     ) : (
       long
@@ -311,9 +448,9 @@ export function Lines({
 
   /** The figures of several lines as one: those that are not seen, or all of them. */
   const together = (rows: readonly number[]) => {
-    const only = ({ column, values }: Measure): Measure => ({
-      column,
-      values: values.map((value, row) => (rows.includes(row) ? value : null)),
+    const only = <T extends Measure>(one: T): T => ({
+      ...one,
+      values: one.values.map((value, row) => (rows.includes(row) ? value : null)),
     });
     return canTotal(own.column) ? summaryOf(only(own), contrast && only(contrast), "total") : null;
   };
@@ -324,16 +461,16 @@ export function Lines({
     const tone = FIGURE_TONES[toned && said ? said.tone : "quiet"];
     return (
       <>
-        <td className={`${FIGURE} ${placed.value} col-start-5`}>
+        <td className={`${placed.figure} ${placed.value} col-start-5`}>
           {size === null ? null : say.value(all?.value)}
         </td>
         {detail ? <td className={`${ROOMY} col-start-6 row-start-1`} /> : null}
         {percent ? <td className={`${placed.change} ${tone}`}>{said?.main}</td> : null}
         {both ? (
-          <td className={`${FIGURE} ${ROOMIER} ${tone} col-start-8`}>{said?.other}</td>
+          <td className={`${placed.figure} ${ROOMIER} ${tone} col-start-8`}>{said?.other}</td>
         ) : null}
         {share ? (
-          <td className={`${FIGURE} ${ROOMY} col-start-9 text-muted-foreground`}>
+          <td className={`${placed.figure} ${ROOMY} col-start-9 text-muted-foreground`}>
             {size === null || total === null ? null : write.share(size / total)}
           </td>
         ) : null}
@@ -344,6 +481,9 @@ export function Lines({
   const unseen = [...hidden.map((entry) => entry.at), ...(rest === null ? [] : [rest])];
   const closes = chosen.showTotal && total !== null;
   const every = total === null ? null : summaryOf(own, contrast, "total");
+  const closing =
+    closes && percent && every?.pair ? say.change(every.pair.value, every.pair.base) : null;
+  const whole = every === null ? "" : say.value(every.value);
 
   return (
     <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${TO_THE_EDGE}`}>
@@ -373,11 +513,73 @@ export function Lines({
       ) : pending ? (
         <p className={`${PLOT_NOTE} px-card pb-2`}>{f("open")}</p>
       ) : null}
-      {(chosen.showSummary || closes) && every?.partial ? (
-        <p className={`${PLOT_NOTE} px-card pb-2`}>{f("partial")}</p>
+      {(chosen.showSummary || closes) && every?.partial && every.pair ? (
+        <p className={`${PLOT_NOTE} px-card pb-2`}>
+          {f("partial", { value: say.value(every.pair.value), base: say.value(every.pair.base) })}
+        </p>
       ) : null}
       <div className="@container min-w-0 pb-1.5">
-        <table aria-label={t("label")} className={GRID} onPointerLeave={() => setPointed(null)}>
+        <div aria-hidden="true" className="invisible absolute inset-x-0 h-0 overflow-hidden">
+          <div ref={line} className="flex w-max px-card text-body">
+            {chosen.showPosition ? <i className="min-w-5" /> : null}
+            {moves ? <i className="min-w-6" /> : null}
+            <span
+              data-part="name"
+              className={`flex gap-2 pr-3 ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]}`}
+            >
+              {shown.some((entry) => mark(entry) !== null) ? <i className="w-4" /> : null}
+              <Widest texts={shown.flatMap((entry) => nameOf(entry).split(/\s+/))} className="" />
+            </span>
+            <i data-part="bar" className={BAR_ROOM[chosen.barPlace]} />
+            <span data-part="figures" className="flex">
+              <Widest
+                part="value"
+                texts={[...written.map(({ value }) => value), ...(closes ? [whole] : [])]}
+                heads={[`${measure}${percent ? ARROW : ""}`]}
+                className={`${WRITTEN} font-emphasis`}
+              />
+              {percent ? (
+                <Widest
+                  part="change"
+                  texts={[...written.map(({ change }) => change), closing?.main ?? ""]}
+                  heads={[`${t("change")}${ARROW}`]}
+                  className={WRITTEN}
+                />
+              ) : null}
+              {detail ? (
+                <Widest
+                  texts={shown.map(({ at: row }) => detail.text(row))}
+                  heads={[detail.name]}
+                  className={`${WRITTEN} ${NARROW_GONE}`}
+                />
+              ) : null}
+              {both ? (
+                <Widest
+                  texts={[...written.map(({ other }) => other), closing?.other ?? ""]}
+                  heads={[f("difference")]}
+                  className={`${WRITTEN} hidden @cell-xl:grid`}
+                />
+              ) : null}
+              {share ? (
+                <Widest
+                  heads={[f("share")]}
+                  texts={[
+                    ...shown.map(({ value }) =>
+                      total === null ? "" : write.share((value ?? 0) / total),
+                    ),
+                    closes ? write.share(1) : "",
+                  ]}
+                  className={`${WRITTEN} ${NARROW_GONE}`}
+                />
+              ) : null}
+            </span>
+          </div>
+        </div>
+        <table
+          aria-label={t("label")}
+          className={`${GRID} ${COLUMNS[barPlace]}`}
+          onPointerLeave={() => setPointed(null)}
+        >
           <thead className="contents text-caption text-muted-foreground">
             <tr
               className={`${LINE} min-h-7 border-b-(length:--mx-border-thin) [&>th]:font-regular`}
@@ -395,7 +597,7 @@ export function Lines({
               <th scope="col" className={`py-0 pr-0 ${named}`}>
                 <span className="sr-only">{columnLabel(main.columns[labelAt], t("name"))}</span>
               </th>
-              {contrast && marksBase ? (
+              {contrast && marksBase && !below ? (
                 <td
                   aria-hidden="true"
                   className={`col-start-4 row-start-1 items-center gap-1.5 p-0 ${chosen.barPlace === "auto" ? "hidden @cell-xl:flex" : "flex"}`}
@@ -407,12 +609,12 @@ export function Lines({
               <th
                 scope="col"
                 aria-sort={percent && sort === "value" ? "descending" : undefined}
-                className={`${FIGURE} col-start-5`}
+                className={`${HEAD} col-start-5`}
               >
                 {head("value", measure)}
               </th>
               {detail ? (
-                <th scope="col" className={`${FIGURE} ${ROOMY} col-start-6`}>
+                <th scope="col" className={`${HEAD} ${ROOMY} col-start-6`}>
                   {detail.name}
                 </th>
               ) : null}
@@ -426,12 +628,12 @@ export function Lines({
                 </th>
               ) : null}
               {both ? (
-                <th scope="col" className={`${FIGURE} ${ROOMIER} col-start-8`}>
+                <th scope="col" className={`${HEAD} ${ROOMIER} col-start-8`}>
                   {f("difference")}
                 </th>
               ) : null}
               {share ? (
-                <th scope="col" className={`${FIGURE} ${ROOMY} col-start-9`}>
+                <th scope="col" className={`${HEAD} ${ROOMY} col-start-9`}>
                   {f("share")}
                 </th>
               ) : null}
@@ -482,7 +684,7 @@ export function Lines({
                     ) : null}
                     <th
                       scope="row"
-                      className={`relative z-1 flex min-w-0 items-center gap-2 py-1 pr-3 text-left font-regular ${named}`}
+                      className={`relative z-1 flex ${room === null || room === "stacked" ? "min-w-0" : "min-w-min"} items-center gap-2 py-1 text-left font-regular ${below ? "pr-0" : "pr-3"} ${named}`}
                     >
                       {mark(entry)}
                       <span className="min-w-0 break-words">{nameOf(entry)}</span>
@@ -490,24 +692,24 @@ export function Lines({
                     {withBar ? (
                       <td
                         aria-hidden="true"
-                        className={`min-w-0 p-0 ${placed.all} ${BAR[chosen.barPlace]}`}
+                        className={`min-w-0 p-0 ${placed.all} ${below ? BAR_BELOW : BAR[barPlace]}`}
                       >
                         <LineBar
                           entry={entry}
                           at={at}
                           signed={signed}
                           fill={`${ACCENT_FILL[chosen.accent]} ${ACCENT_STROKE[chosen.accent]}`}
-                          strength={STRENGTH[chosen.barPlace][isStrong(entry) ? "strong" : "soft"]}
+                          strength={STRENGTH[barPlace][isStrong(entry) ? "strong" : "soft"]}
                           base={marksBase}
-                          over={OVER[chosen.barPlace]}
+                          over={OVER[barPlace]}
                         />
                       </td>
                     ) : null}
-                    <td className={`${FIGURE} ${placed.value} col-start-5 font-emphasis`}>
+                    <td className={`${placed.figure} ${placed.value} col-start-5 font-emphasis`}>
                       {say.value(own.values[entry.at])}
                     </td>
                     {detail ? (
-                      <td className={`${FIGURE} ${ROOMY} col-start-6 text-muted-foreground`}>
+                      <td className={`${placed.figure} ${ROOMY} col-start-6 text-muted-foreground`}>
                         {detail.text(entry.at)}
                       </td>
                     ) : null}
@@ -520,10 +722,12 @@ export function Lines({
                       </td>
                     ) : null}
                     {both ? (
-                      <td className={`${FIGURE} ${ROOMIER} ${tone} col-start-8`}>{change.other}</td>
+                      <td className={`${placed.figure} ${ROOMIER} ${tone} col-start-8`}>
+                        {change.other}
+                      </td>
                     ) : null}
                     {share ? (
-                      <td className={`${FIGURE} ${ROOMY} col-start-9 text-muted-foreground`}>
+                      <td className={`${placed.figure} ${ROOMY} col-start-9 text-muted-foreground`}>
                         {total === null ? null : write.share((entry.value ?? 0) / total)}
                       </td>
                     ) : null}
@@ -570,7 +774,10 @@ export function Lines({
                   data-total=""
                   className={`${LINE} ${height} mt-1 border-t-(length:--mx-border-thin) font-emphasis`}
                 >
-                  <th scope="row" className={`py-0 pr-0 text-left font-emphasis ${named}`}>
+                  <th
+                    scope="row"
+                    className={`pr-0 pb-0 text-left font-emphasis ${below ? "pt-1" : "pt-0"} ${named}`}
+                  >
                     {t("total")}
                   </th>
                   {summed(
@@ -655,7 +862,11 @@ function Fragmented({ closing, children }: { closing: string | null; children: R
     <>
       {children}
       {closing === null ? null : (
-        <tr data-half="" data-enter="row" className="col-span-full flex h-5 items-center px-card">
+        <tr
+          data-half=""
+          data-enter="row"
+          className="col-span-full flex min-h-5 items-center px-card"
+        >
           <td
             colSpan={9}
             className="flex min-w-0 flex-1 items-center gap-2 p-0 text-caption text-foreground before:flex-1 before:border-t-(length:--mx-border-thin) before:border-dashed before:border-muted-foreground after:w-6 after:border-t-(length:--mx-border-thin) after:border-dashed after:border-muted-foreground"
@@ -705,15 +916,26 @@ function sayerOf({
   write: Writers;
   shared: SharedTranslate;
 }): Sayer {
-  const form = oneForm(chosen, [...own.values, ...(contrast?.values ?? [])]);
-  const value = write.value(own.column, form, chosen.signed);
-  const signed = write.value(own.column, form, true);
-  const changeOf = (one: unknown, base: unknown) =>
-    write.change(own.column, form, one, base, contrast?.column, chosen.changeDecimals ?? undefined);
   const amountIn = (one: unknown, base: unknown): number | null => {
     const [now, before] = [toNumber(one), toNumber(base)];
-    return now === null || before === null ? null : now - before;
+    return now === null || before === null
+      ? null
+      : toDecimals(now - before, decimalsIn([one, base]));
   };
+  const {
+    form,
+    value,
+    difference: signed,
+  } = listWriter(
+    write,
+    own.column,
+    chosen,
+    [...own.values, ...(contrast?.values ?? [])],
+    contrast ? own.values.map((one, at) => amountIn(one, contrast.values[at])) : [],
+    chosen.signed,
+  );
+  const changeOf = (one: unknown, base: unknown) =>
+    write.change(own.column, form, one, base, contrast?.column, chosen.changeDecimals ?? undefined);
   // From zero, or with something under it, a percentage says nothing that is understood.
   const relative = (one: unknown, base: unknown) =>
     (toNumber(base) ?? 0) > 0 && (toNumber(one) ?? 0) >= 0;

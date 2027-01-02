@@ -9,6 +9,8 @@ import {
   type DataModel,
   type DataModelDateKind,
   type DataModelMeasure,
+  type DataModelSet,
+  type DataModelTable,
   isFormulaMeasure,
 } from "@mixto/core/data-model";
 import { namesIn } from "@mixto/core/formula";
@@ -53,7 +55,7 @@ const without = <T>(map: Readonly<Record<string, T>>, name: string): Record<stri
  * What uses a piece: it is shown before removing it, because it would be left pointing at nothing.
  */
 export interface Use {
-  readonly kind: "relation" | "dimension" | "measure" | "hierarchy" | "calendar" | "rates";
+  readonly kind: "relation" | "dimension" | "measure" | "set" | "hierarchy" | "calendar" | "rates";
   readonly name: string;
 }
 
@@ -107,18 +109,32 @@ export function usesOfDimension(model: DataModel, dimension: string): Use[] {
       uses.push({ kind: "measure", name });
     }
   }
+  for (const [name, set] of Object.entries(model.sets ?? {})) {
+    if (set.dimension === dimension) uses.push({ kind: "set", name });
+  }
   return uses;
 }
 
 export function usesOfMeasure(model: DataModel, measure: string): Use[] {
-  return Object.entries(model.measures).flatMap(([name, other]) =>
-    name !== measure &&
-    isFormulaMeasure(other) &&
-    namesIn(other.value.formula).measures.some((one) => one.name === measure)
-      ? [{ kind: "measure" as const, name }]
-      : [],
-  );
+  return [
+    ...Object.entries(model.measures).flatMap(([name, other]) =>
+      name !== measure &&
+      isFormulaMeasure(other) &&
+      namesIn(other.value.formula).measures.some((one) => one.name === measure)
+        ? [{ kind: "measure" as const, name }]
+        : [],
+    ),
+    ...Object.entries(model.sets ?? {}).flatMap(([name, { has }]) =>
+      has === measure ? [{ kind: "set" as const, name }] : [],
+    ),
+  ];
 }
+
+/** The measures that look only at that set. */
+export const usesOfSet = (model: DataModel, set: string): Use[] =>
+  Object.entries(model.measures).flatMap(([name, { sets }]) =>
+    sets?.includes(set) ? [{ kind: "measure" as const, name }] : [],
+  );
 
 export function removeTable(model: DataModel, table: string): DataModel {
   return {
@@ -142,6 +158,18 @@ export const removeMeasure = (model: DataModel, name: string): DataModel => ({
   ...model,
   measures: without(model.measures, name),
 });
+
+export const withSet = (model: DataModel, name: string, set: DataModelSet): DataModel => ({
+  ...model,
+  sets: { ...model.sets, [name]: set },
+});
+
+/** A model without any set is the same as one that never had them. */
+export function removeSet(model: DataModel, name: string): DataModel {
+  const { sets, ...rest } = model;
+  const left = without(sets ?? {}, name);
+  return Object.keys(left).length === 0 ? rest : { ...rest, sets: left };
+}
 
 /**
  * Says how the time of a date column comes in all the places that name it: the column belongs to the
@@ -232,6 +260,29 @@ export const isDateColumn = (column: Pick<DatasetColumn, "type">): boolean =>
 export const isNumberColumn = (column: Pick<DatasetColumn, "type">): boolean =>
   family(column.type) === "number";
 
+/**
+ * The table as snapshots, each row told apart within a date by those columns; `null` if there is no
+ * date or no column: which ones they are is not known from their names, and it is not made up.
+ */
+export function asSnapshots(
+  table: DataModelTable,
+  date: DataModelTable["date"],
+  key: readonly string[],
+): DataModelTable | null {
+  const own = key.filter((column) => column !== date?.column);
+  if (date === undefined || own.length === 0) return null;
+  const { label, description, datasetId, params } = table;
+  const gaps = table.kind === "snapshot" ? table.gaps : "none";
+  return { label, description, datasetId, params, kind: "snapshot", date, key: own, gaps };
+}
+
+/** The table with those columns as what tells its rows apart. A list can do without; snapshots, not. */
+export function withKey(table: DataModelTable, key: readonly string[]): DataModelTable {
+  if (table.kind === "snapshot") return asSnapshots(table, table.date, key) ?? table;
+  const { key: _key, ...rest } = table;
+  return key.length === 0 ? rest : { ...rest, key: [...key] };
+}
+
 export interface RelationSuggestion {
   readonly from: string;
   readonly to: string;
@@ -286,6 +337,7 @@ export type ProblemSection =
   | "dimensions"
   | "hierarchies"
   | "measures"
+  | "sets"
   | "time"
   | "rates"
   | "openTables"
@@ -297,6 +349,7 @@ const SECTIONS: readonly string[] = [
   "dimensions",
   "hierarchies",
   "measures",
+  "sets",
   "time",
   "rates",
   "openTables",

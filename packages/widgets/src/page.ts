@@ -266,6 +266,8 @@ function dataProblems(
       [...modelAt, "slots"],
       out,
     );
+    if (modelData.compare && !declared.compare)
+      out.push(problem([...modelAt, "compare"], "compare_not_allowed"));
     // That of a model brings a single result: a type that demands another shape cannot use it.
     for (const [name, decl] of Object.entries(declared.extra)) {
       if (decl.required) out.push(problem([...modelAt, "extra", name], "required"));
@@ -482,13 +484,7 @@ function boundData(
   // With both, the page is not valid: it is left as it is so that its check says so.
   if (widget.data) return { ...(converted ? { data: converted } : {}), modelData };
   if (converted === undefined) return { modelData };
-  const slots = Object.fromEntries(
-    Object.entries(converted.slots).map(([slot, fields]) => [
-      slot,
-      fields.filter((field) => typeof field === "string"),
-    ]),
-  );
-  return { modelData: { ...modelData, slots } };
+  return { modelData: { ...modelData, slots: converted.slots } };
 }
 
 /** Converts the parts of a widget up to the current version of its type. */

@@ -177,6 +177,12 @@ export interface ExecuteRequest {
   /** The values, in the order of their placeholders. */
   readonly params: readonly QueryParam[];
   readonly limits: ExecutionLimits;
+  /**
+   * The first row of the answer is only known after reading everything: it is a total, or one row for each
+   * group. A source that works such an answer out faster when it is told it will not be stopped halfway can do
+   * it (ADR 0482). It changes neither the rows nor how they are delivered, and ignoring it is right.
+   */
+  readonly whole?: boolean;
 }
 
 export interface EstimateRequest {

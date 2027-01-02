@@ -1,4 +1,8 @@
-import { DATASET_COLUMN_NAME_MAX_LENGTH, UNNAMED_COLUMN_PREFIX } from "@mixto/core";
+import {
+  type ColumnClass,
+  DATASET_COLUMN_NAME_MAX_LENGTH,
+  UNNAMED_COLUMN_PREFIX,
+} from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import type { DatasetAccessDto } from "./data-access-api";
 import {
@@ -12,6 +16,8 @@ import {
   columnsToConfirm,
   confirmationOf,
   EMPTY_ACCESS_DRAFT,
+  effectiveClass,
+  inheritedClass,
   type KnownColumn,
   unsavedClasses,
 } from "./data-access-form";
@@ -338,5 +344,36 @@ describe("lo elegido sin guardar, como lo cuenta el editor", () => {
     expect(unsavedClasses(draft, [col("canal")])).toBe(1);
     // The editor measured again and the column is no longer there: there is no row to save.
     expect(unsavedClasses(draft, [])).toBe(0);
+  });
+});
+
+describe("la clase de una columna calculada", () => {
+  const formula = (...names: string[]) => ({
+    kind: "call" as const,
+    fn: "add",
+    args: names.map((name) => ({ kind: "column" as const, name })),
+  });
+  const columns = [
+    { name: "lluvia" },
+    { name: "duenno" },
+    { name: "deuda" },
+    { name: "a", formula: formula("lluvia", "duenno") },
+    { name: "b", formula: formula("a", "deuda") },
+  ];
+  const classes: Record<string, ColumnClass> = { duenno: "sensitive", deuda: "hidden" };
+  const classOf = (name: string): ColumnClass => classes[name] ?? "normal";
+
+  it("es la más cerrada de las que usa, también a través de otra", () => {
+    const all = columns.map(({ name }) => effectiveClass(name, columns, classOf));
+    expect(all).toEqual(["normal", "sensitive", "hidden", "sensitive", "hidden"]);
+  });
+
+  it("dice de cuáles viene, y lo que se eligió para ella no cuenta como heredado", () => {
+    expect(inheritedClass("a", columns, classOf)).toEqual({ class: "sensitive", from: ["duenno"] });
+    expect(inheritedClass("b", columns, classOf)).toEqual({ class: "hidden", from: ["deuda"] });
+    const own = (name: string): ColumnClass => (name === "a" ? "hidden" : "normal");
+    expect(inheritedClass("a", columns, own)).toEqual({ class: "normal", from: [] });
+    expect(inheritedClass("b", columns, own)).toEqual({ class: "hidden", from: ["a"] });
+    expect(inheritedClass("duenno", columns, classOf)).toEqual({ class: "normal", from: [] });
   });
 });

@@ -1,12 +1,12 @@
 /**
- * What sums up a chart (ADR 0336 and 0339): the figure over it, with what it is compared with, and
- * those of the measures that are looked at one at a time.
+ * What sums up a chart (ADR 0336 and 0339): the figure over it with what it is compared with, all in
+ * one line (ADR 0424), and those of the measures that are looked at one at a time.
  */
 
 import type { ReactNode } from "react";
 import type { GoodWhen, ValueForm } from "./choices";
 import { countUp } from "./entrance";
-import { Figure } from "./figure";
+import { FIGURE_OF_PIECE, Figure } from "./figure";
 import {
   amountOf,
   type Contrast,
@@ -27,11 +27,30 @@ export interface SaidSummary {
   readonly single: boolean;
   readonly value: unknown;
   readonly text: (value: unknown) => string;
-  readonly base: { readonly text: string; readonly name: string; readonly swatch: string } | null;
+  readonly base: {
+    readonly text: string;
+    readonly name: string;
+    readonly swatch: string;
+    readonly whole?: boolean | undefined;
+    readonly dated?: boolean | undefined;
+  } | null;
   readonly amount: string | null;
   readonly change: string | null;
   readonly tone: FigureTone;
-  readonly partial: boolean;
+  /** With rows that have nothing to be compared with, what the change is between. */
+  readonly partial: { readonly value: string; readonly base: string } | null;
+}
+
+/**
+ * Why the change is not the figure less the other one: it is only of the rows that have both, and it
+ * says which two it comes out of. The first one it happens to says it for all.
+ */
+export function partialText(
+  summaries: readonly (SaidSummary | null | undefined)[],
+  t: (key: "partial", values: { value: string; base: string }) => string,
+): string | null {
+  const found = summaries.find((one) => one?.partial)?.partial;
+  return found ? t("partial", found) : null;
 }
 
 /** Writes what sums up a measure: its figure, what it is compared with and the change. */
@@ -83,7 +102,16 @@ export function saySummary({
     single: summary.row !== null,
     value: summary.value,
     text,
-    base: pair && contrast ? { text: text(pair.base), name: contrast.name, swatch } : null,
+    base:
+      pair && contrast
+        ? {
+            text: text(pair.base),
+            name: contrast.name,
+            swatch,
+            whole: contrast.whole,
+            dated: contrast.dated,
+          }
+        : null,
     // Between two percentages the difference already is in points.
     amount: amount === null || change?.points ? null : write.value(own.column, one, true)(amount),
     change:
@@ -93,7 +121,7 @@ export function saySummary({
           ? shared("points", { value: change.text })
           : change.text,
     tone: toneOf(change?.change ?? null, goodWhen),
-    partial: summary.partial,
+    partial: summary.partial && pair ? { value: text(pair.value), base: text(pair.base) } : null,
   };
 }
 
@@ -116,17 +144,71 @@ function Word({ tone, shared }: { tone: FigureTone; shared: SharedTranslate }) {
   return <span className="sr-only"> {shared(tone === "up" ? "tone.good" : "tone.bad")}</span>;
 }
 
-const HeadlineName = ({ name, cut }: { name: string; cut: boolean }) =>
-  cut ? <span className="truncate">{name}</span> : name;
+/** What it is compared with and how much it changed, one right after the other. */
+function Against({
+  summary: { base, amount, change, tone },
+  t,
+  shared,
+}: {
+  summary: SaidSummary;
+  t: FigureTranslate;
+  shared: SharedTranslate;
+}) {
+  const changed = [amount, change].filter((one) => one !== null).join(" · ");
+  if (base === null && changed === "") return null;
+  return (
+    <span className="numeric flex min-w-0 items-baseline gap-2 text-body text-muted-foreground">
+      {base ? (
+        <>
+          <span aria-hidden="true" className={`self-center ${base.swatch}`} />
+          <span className="min-w-0">
+            {base.whole
+              ? t("inPeriod", { value: base.text, name: base.name })
+              : // A day right after a figure would read as one more of it.
+                base.dated
+                ? `${base.text} (${base.name})`
+                : `${base.text} ${base.name}`}
+          </span>
+        </>
+      ) : null}
+      {changed === "" ? null : (
+        <span
+          className={`whitespace-nowrap rounded-theme-small px-1.5 py-0.5 font-emphasis ${CHIP[tone]}`}
+        >
+          {changed}
+          <Word tone={tone} shared={shared} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** What a figure is of, without what its title has just said. */
+export function calledBeside(
+  title: string | null,
+  name: string,
+  when: string,
+  t: FigureTranslate,
+): string {
+  const said = title?.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase();
+  if (said) return when;
+  return when === "" ? name : t("headline", { name, when });
+}
 
 export function Headline({
   summary,
+  also = [],
+  title = null,
   swatch,
   t,
   shared,
   children,
 }: {
   summary: SaidSummary;
+  /** The same figure against the other things it is compared with. */
+  also?: readonly SaidSummary[] | undefined;
+  /** What is read right before it: if it already says what the figure is, it is not said twice. */
+  title?: string | null | undefined;
   /** The sample of what it is of, as it is drawn, when more than one thing is. */
   swatch?: string | undefined;
   t: FigureTranslate;
@@ -134,34 +216,23 @@ export function Headline({
   /** What can be done with what it says, at its end. */
   children?: ReactNode;
 }) {
-  const { name, when, value, text, base, amount, change, tone } = summary;
-  const changed = [amount, change].filter((one) => one !== null).join(" · ");
+  const { name, when, value, text } = summary;
+  const called = calledBeside(title, name, when, t);
   return (
-    <div className="flex min-w-0 flex-col">
-      <p
-        className={`m-0 min-w-0 truncate text-caption text-muted-foreground ${swatch === undefined ? "" : "flex items-center gap-1.5"}`}
-      >
-        {swatch === undefined ? null : <span aria-hidden="true" className={swatch} />}
-        <HeadlineName name={when === "" ? name : t("headline", { name, when })} cut={!!swatch} />
-      </p>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <Figure text={text(value)} count={countUp(value, text)} wholeUnit />
-        {base ? (
-          <span className="numeric flex min-w-0 items-center gap-2 text-body text-muted-foreground">
-            <span aria-hidden="true" className={base.swatch} />
-            {base.text} {base.name}
-          </span>
-        ) : null}
-        {changed === "" ? null : (
-          <span
-            className={`numeric rounded-theme-small px-2 py-0.5 text-body font-emphasis ${CHIP[tone]}`}
-          >
-            {changed}
-            <Word tone={tone} shared={shared} />
-          </span>
-        )}
-        {children}
-      </div>
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      {called === "" ? null : (
+        <p className="m-0 flex min-w-0 items-baseline gap-1.5 text-body text-muted-foreground">
+          {swatch === undefined ? null : (
+            <span aria-hidden="true" className={`self-center ${swatch}`} />
+          )}
+          <span className="truncate">{called}</span>
+        </p>
+      )}
+      <Figure text={text(value)} size={FIGURE_OF_PIECE} count={countUp(value, text)} wholeUnit />
+      {[summary, ...also].map((one) => (
+        <Against key={one.base?.name ?? ""} summary={one} t={t} shared={shared} />
+      ))}
+      {children}
     </div>
   );
 }
@@ -202,7 +273,7 @@ export function MeasurePicker({
             </span>
             {summary ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="numeric text-subtitle font-figure text-foreground">
+                <span className="numeric text-display-small font-figure text-foreground">
                   {summary.text(summary.value)}
                 </span>
                 {summary.change === null ? null : (

@@ -7,11 +7,22 @@ import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-pos
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
 import type { ConnectorSession, SqlDialect } from "@mixto/connectors";
 import { createTestContext } from "@mixto/connectors/testing";
-import type { AccessSubject, DataAccessPolicy, DatasetColumn } from "@mixto/core";
+import {
+  type AccessSubject,
+  type DataAccessPolicy,
+  type DatasetColumn,
+  plainColumn,
+} from "@mixto/core";
 import type { DataModel, DataModelAnswer } from "@mixto/core/data-model";
 import { parseFormula } from "@mixto/core/formula";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import { compileQuery, executeQuery, parseTemplate, resolveParameters } from "@mixto/query";
+import {
+  compileQuery,
+  executeQuery,
+  parseTemplate,
+  resolveParameters,
+  withCalculatedColumns,
+} from "@mixto/query";
 import {
   answerModelQuestion,
   type ModelDataset,
@@ -32,6 +43,8 @@ import {
   SOURCES,
   type Source,
 } from "./testing/model-fixture";
+import { untilTogether } from "./testing/together";
+import { turnsOf } from "./turns";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
 const LOCALE = "es";
@@ -44,6 +57,8 @@ let session: ConnectorSession;
  */
 let reader: ReaderAccount;
 let data: Run;
+/** These tests read in one session, which takes one statement at a time. */
+const inSession = turnsOf(1);
 /** The statements the last question ran. */
 let statements: ModelStatement[] = [];
 
@@ -112,7 +127,7 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
           location,
           saved: location === "copias",
           dialect: setup.dialect ?? POSTGRES_MANIFEST.dialect,
-          compile: (firstParameter) => {
+          compile: (firstParameter, _table, names) => {
             const template = parseTemplate(text, POSTGRES_MANIFEST.dialect);
             const declarations = text.includes("{{")
               ? [
@@ -131,7 +146,7 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
               workspace: { timezone: "UTC", weekStart: 1 },
               now: new Date("2026-10-01T00:00:00Z"),
             };
-            return compileQuery({
+            const query = compileQuery({
               template,
               declarations,
               values: resolveParameters(
@@ -143,6 +158,17 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
               dialect: POSTGRES_MANIFEST.dialect,
               firstParameter,
             });
+            return withCalculatedColumns(
+              query,
+              {
+                columns: dataset.definition.columns,
+                settings: { timezone: "UTC", weekStart: 1, today: "2026-10-01" },
+                datetimes: {},
+              },
+              names,
+              POSTGRES_MANIFEST.dialect,
+              { keepOrder: false, firstParameter },
+            );
           },
         })),
       };
@@ -175,6 +201,8 @@ interface Ask {
   currency?: string | null;
   /** Runs before each statement: that way the data changes halfway through a question. */
   before?: (statement: ModelStatement) => Promise<void>;
+  /** Runs when each statement is asked for, without waiting for its turn in the session. */
+  asked?: () => Promise<void>;
   now?: string;
   /** The comparison rules saved in the workspace. */
   rule?: ModelEngineInput["comparisonRule"];
@@ -197,19 +225,23 @@ async function ask(question: Record<string, unknown>, options: Ask = {}): Promis
     comparisonRule: options.rule ?? (async () => null),
     run: async (statement) => {
       statements.push(statement);
-      await options.before?.(statement);
-      const result = await executeQuery({
-        session,
-        capabilities: POSTGRES_MANIFEST.capabilities,
-        query: statement.query,
-        limits: {
-          maxRows: 50_000,
-          timeoutMs: 60_000,
-          maxResultBytes: 64 * 1024 * 1024,
-          maxBytesRead: 10 ** 12,
-        },
-        access: null,
-        appliedAccess: statement.access,
+      await options.asked?.();
+      const result = await inSession(async () => {
+        // In its turn: what changes halfway is there for every statement that comes after.
+        await options.before?.(statement);
+        return executeQuery({
+          session,
+          capabilities: POSTGRES_MANIFEST.capabilities,
+          query: statement.query,
+          limits: {
+            maxRows: 50_000,
+            timeoutMs: 60_000,
+            maxResultBytes: 64 * 1024 * 1024,
+            maxBytesRead: 10 ** 12,
+          },
+          access: null,
+          appliedAccess: statement.access,
+        });
       });
       return { rows: result.rows, truncated: result.truncated };
     },
@@ -743,6 +775,10 @@ describe("detalle distinto", () => {
     expect(await reasonOf(ask({ measures: ["presupuesto"], filters: half }))).toBe(
       "grain_not_available",
     );
+    // It says what its data come by, which is what there is to choose whole.
+    await expect(ask({ measures: ["presupuesto"], filters: half })).rejects.toMatchObject({
+      details: { grain: "month" },
+    });
     const whole = [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-31"] }];
     const answer = await ask({ measures: ["presupuesto"], filters: whole });
     const august = budget().filter((row) => row.mes === "2026-08-01");
@@ -1530,6 +1566,128 @@ describe("the columns a question brings, that the model does not declare (ADR 03
     const said =
       answer instanceof Error ? (answer as { details?: object }).details : answer.notices;
     expect(JSON.stringify(said)).toContain("_gone");
+  });
+});
+
+describe("a cut that goes by another column (ADR 0462)", () => {
+  const PLACE: DatasetColumn = {
+    name: "puesto",
+    type: "integer",
+    label: null,
+    format: null,
+    decimals: null,
+    currency: null,
+    unit: null,
+    role: "dimension",
+  };
+  /** The brands with a place of their own: three share each one, and one has none. */
+  const setup: Setup = {
+    queries: {
+      marcas: "select *, nullif(marca_id % 3, 0) * 10 as puesto from ref.marcas",
+    },
+    extra: { marcas: [PLACE] },
+  };
+  const placed = model(A, (one) => {
+    must(one.dimensions.marca).orderBy = "puesto";
+  });
+  const byName = new Intl.Collator(LOCALE);
+  const places = () =>
+    new Map(
+      data
+        .records("marcas")
+        .map((row) => [
+          String(row.nombre),
+          ((Number(row.marca_id) % 3) * 10 || null) as number | null,
+        ]),
+    );
+  /** By hand: by their place, those without one at the end, and by name where it ties. */
+  const inPlace = (names: readonly string[], turn = 1) => {
+    const known = places();
+    return [...names].sort((a, b) => {
+      const [one, other] = [known.get(a) ?? null, known.get(b) ?? null];
+      if (one !== other) {
+        if (one === null || other === null) return one === null ? 1 : -1;
+        return (one - other) * turn;
+      }
+      return byName.compare(a, b) * turn;
+    });
+  };
+  const names = (answer: DataModelAnswer, at = 0) => answer.rows.map((row) => String(row[at]));
+  const question = { measures: ["venta"], by: [{ dimension: "marca" }] };
+
+  it("comes in that order, and turned around when it is asked so", async () => {
+    const answer = await ask(question, { model: placed, setup });
+    const wanted = inPlace(names(answer));
+    expect(names(answer)).toEqual(wanted);
+    // The order says something: it is not that of the names.
+    expect(wanted).not.toEqual([...wanted].sort(byName.compare));
+    expect(answer.columns[0]?.ordered).toEqual(wanted);
+
+    const turned = await ask(
+      { ...question, sort: [{ field: "marca", direction: "desc" }] },
+      { model: placed, setup },
+    );
+    expect(names(turned)).toEqual(inPlace(wanted, -1));
+    // What the values go by is the same, whichever way they were asked for.
+    expect(turned.columns[0]?.ordered).toEqual(wanted);
+  });
+
+  it("gives the same figures as without it, and the first ones by a figure are the same", async () => {
+    const plain = await ask(question, { setup });
+    const answer = await ask(question, { model: placed, setup });
+    expect(new Map(answer.rows.map(([name, sum]) => [name, sum]))).toEqual(
+      new Map(plain.rows.map(([name, sum]) => [name, sum])),
+    );
+    expect(plain.columns[0]).not.toHaveProperty("ordered");
+
+    const first = {
+      ...question,
+      sort: [{ field: "venta", direction: "desc" }],
+      limit: { count: 4, rest: false },
+    };
+    const [with_, without] = [
+      await ask(first, { model: placed, setup }),
+      await ask(first, { setup }),
+    ];
+    expect(with_.rows).toEqual(without.rows);
+    expect(with_.columns[0]?.ordered).toEqual(inPlace(names(with_)));
+  });
+
+  it("is said of the second of two cuts, whose rows do not tell it", async () => {
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "tienda" }, { dimension: "marca" }] },
+      { model: placed, setup },
+    );
+    expect(answer.columns[0]).not.toHaveProperty("ordered");
+    expect(answer.columns[1]?.ordered).toEqual(inPlace([...new Set(names(answer, 1))]));
+  });
+
+  it("holds for the column a question brings", async () => {
+    const brought = await ask(
+      {
+        columns: { _brand: { kind: "dimension", table: "marcas", column: "nombre" } },
+        measures: ["venta"],
+        by: [{ dimension: "_brand" }],
+      },
+      { model: placed, setup },
+    );
+    expect(names(brought)).toEqual(inPlace(names(brought)));
+  });
+
+  it("goes by its own values for whoever cannot see that column, without telling it", async () => {
+    const closed: Setup = {
+      ...setup,
+      policies: { marcas: { rows: [], columns: [{ column: "puesto", class: "sensitive" }] } },
+    };
+    const subject: AccessSubject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask(question, { model: placed, setup: closed, subject });
+    expect(names(answer)).toEqual([...names(answer)].sort(byName.compare));
+    expect(answer.columns[0]).not.toHaveProperty("ordered");
+  });
+
+  it("goes by its own values when the column is no longer there: no figure is lost", async () => {
+    const answer = await ask(question, { model: placed });
+    expect(answer.rows).toEqual((await ask(question)).rows);
   });
 });
 
@@ -3331,7 +3489,12 @@ describe("medidas por fórmula", () => {
       };
       const without = await ask({ measures: ["media"] }, { model: plain, setup, currency: null });
       expect(without.rows[0]?.[0]).not.toBeNull();
-      expect(without.columns[0]).toEqual({ name: "media", role: "measure", type: "float" });
+      expect(without.columns[0]).toEqual({
+        name: "media",
+        role: "measure",
+        type: "float",
+        divided: true,
+      });
       const asked = await ask({ measures: ["media"] }, { model: plain, setup });
       expect(asked.columns[0]?.currency).toBe("XAA");
       const nobody = await ask(
@@ -3939,6 +4102,8 @@ describe("comparar con otro período", () => {
     const whole = await ask(question);
     expect(whole.rows[0]?.slice(0, 2)).toEqual([count("2026-09-01", "2026-09-30"), august]);
     expect(whole.comparison).toEqual({
+      against: "shift",
+      shift: { amount: 1, unit: "month" },
       current: { from: "2026-09-01", to: "2026-09-30" },
       compared: { from: "2026-08-01", to: "2026-08-31" },
       inProgress: false,
@@ -4095,6 +4260,7 @@ describe("comparar con otro período", () => {
       filters: [between("2028-02-01", "2028-02-29")],
     });
     expect(leap.comparison).toEqual({
+      against: "previous_year",
       current: { from: "2028-02-01", to: "2028-02-29" },
       compared: { from: "2027-02-01", to: "2027-02-28" },
       inProgress: false,
@@ -4168,6 +4334,121 @@ describe("comparar con otro período", () => {
       expect(new Map(got)).toEqual(sums);
       expect(sums.size).toBeGreaterThan(15);
     }
+  });
+
+  it("a figure that only reads a column looks at its value once per row (ADR 0479)", async () => {
+    // The column already comes read: a layer of its own for the formula read it again in each row.
+    const question = { measures: ["solo"], by: [{ dimension: "tienda" }] };
+    const looks = async (formula: string) => {
+      const answer = await ask(question, { model: withFormulas({ solo: formula }) });
+      expect(answer.rows.length).toBeGreaterThan(1);
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return summed.query.sql.split("scale(").length - 1;
+    };
+    expect(await looks("SUM([lineas].[importe_neto])")).toBe(1);
+    // A calculation can give what is not a number: that one is looked at.
+    expect(await looks("SUM([lineas].[importe_neto] * 2)")).toBe(2);
+  });
+
+  it("what a calculated column gives is not looked at again (ADR 0520)", async () => {
+    // Only what its query brings has to be looked at. The source copies the formula in each place that names it.
+    const formulaOf = (text: string) => {
+      const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+      if (!parsed.ok) throw new Error(parsed.problem.reason);
+      return parsed.formula;
+    };
+    const the = model(A, (m) => {
+      m.dimensions.letra = { table: "tiendas", column: "letra" };
+      m.measures.doble = {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column: "doble" },
+      };
+    });
+    const doble: DatasetColumn = plainColumn("doble", "decimal");
+    const letra: DatasetColumn = plainColumn("letra", "text");
+    const question = { measures: ["doble"], by: [{ dimension: "letra" }] };
+    const looked = async (setup: Setup) => {
+      const { rows } = await ask(question, { model: the, setup });
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return { rows, scales: summed.query.sql.split("scale(").length - 1, sql: summed.query.sql };
+    };
+    const written = await looked({
+      extra: { venta_lineas: [doble], tiendas: [letra] },
+      queries: {
+        venta_lineas: "select *, importe_neto * 2 as doble from ref.venta_lineas",
+        tiendas: "select *, upper(left(nombre, 1)) as letra from ref.tiendas",
+      },
+    });
+    const made = await looked({
+      extra: {
+        venta_lineas: [{ ...doble, formula: formulaOf("[importe_neto] * 2") }],
+        tiendas: [{ ...letra, formula: formulaOf("UPPER(LEFT([nombre], 1))") }],
+      },
+    });
+    expect(made.rows).toEqual(written.rows);
+    expect(made.rows.length).toBeGreaterThan(1);
+    expect([written.scales, made.scales]).toEqual([1, 1]);
+    // And its text, where it is read: by its name.
+    expect(made.sql).toMatch(/x\."letra" AS /);
+  });
+
+  it("knowing which snapshots there are does not look for repeated keys in all of them (ADR 0479)", async () => {
+    // Looking for them orders every row of every snapshot. They are looked for in the ones the figure uses.
+    const repeatedIn = (order: string): Setup => ({
+      queries: {
+        inventario: `select * from ref.inventario union all
+          (select * from ref.inventario order by fecha ${order}, tienda_id, variante_id limit 1)`,
+      },
+    });
+    const question = { measures: ["existencias"] };
+    const clean = await ask(question);
+    const looks = statements.filter(({ query }) => query.sql.includes("COUNT(*) OVER"));
+    expect(statements.length).toBeGreaterThan(looks.length);
+    expect(looks.every(({ query }) => query.sql.includes(" IN (CAST("))).toBe(true);
+    // In the last snapshot, the one that is used, a repeated key still delivers nothing.
+    expect(await reasonOf(ask(question, { setup: repeatedIn("desc") }))).toBe(
+      "relation_key_not_unique",
+    );
+    // In the first one, which this figure does not read, it changes nothing.
+    expect((await ask(question, { setup: repeatedIn("asc") })).rows).toEqual(clean.rows);
+  });
+
+  it("looking for repeated keys does not stop the source from sharing the query out (ADR 0482)", async () => {
+    // With a window function in any of its tables, a single process reads them all.
+    const question = { measures: ["venta"], by: [{ dimension: "region" }, { dimension: "marca" }] };
+    expect((await ask(question)).rows.length).toBeGreaterThan(1);
+    const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+    expect(summed.query.sql).not.toContain("OVER (");
+    // And each joined table is read once: it can be a query that takes long.
+    expect(summed.query.sql).toContain("COUNT(*) > 1 THEN 1 ELSE 0 END AS p");
+    expect(summed.query.sql.match(/LEFT JOIN/g)).toHaveLength(2);
+  });
+
+  it("a text the query calculates is calculated once per row, if nothing else filters (ADR 0479)", async () => {
+    const the = model(B, (m) => {
+      m.dimensions.moneda = { table: "pedidos", column: "moneda" };
+      m.measures.cuantos = {
+        table: "pedidos",
+        value: { kind: "aggregate", agg: "sum", column: "unidades" },
+      };
+    });
+    const closed = async (question: Record<string, unknown>) => {
+      const answer = await ask({ measures: ["cuantos"], ...question }, { model: the });
+      expect(answer.rows.length).toBeGreaterThan(0);
+      const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+      return { closed: summed.query.sql.includes("OFFSET 0"), answer };
+    };
+    const byText = { by: [{ dimension: "moneda" }] };
+    const whole = await closed(byText);
+    expect(whole.closed).toBe(true);
+    // Without reading any text there is nothing to save.
+    expect((await closed({})).closed).toBe(false);
+    // With a condition the source may have an index for it: nothing is put in between.
+    const [one] = whole.answer.rows;
+    const only = { field: "moneda", op: "eq", value: one?.[0] };
+    const filtered = await closed({ ...byText, filters: [only] });
+    expect(filtered.closed).toBe(false);
+    expect(filtered.answer.rows).toEqual([one]);
   });
 
   it("comparar no escribe una condición por cada día del rango", { timeout: 300_000 }, async () => {
@@ -4720,6 +5001,13 @@ describe("comparar con otro período", () => {
     for (const filters of [[], [date("gte", "2026-09-02")], [date("lt", "2026-09-02")]]) {
       expect(await reasonOf(rangeOf(...filters))).toBe("range_not_chosen");
     }
+    // The dates were chosen, but of another date: saying that they are missing would not help.
+    const columns = {
+      _otra: { kind: "dimension", table: "lineas", column: "fecha_negocio", date: true },
+    };
+    const other = { field: "_otra", op: "between", value: ["2026-09-02", "2026-09-09"] };
+    const asked = { columns, measures: ["lineas"], compare, filters: [other] };
+    expect(await reasonOf(ask(asked))).toBe("range_of_another_date");
     for (const filter of [
       date("in", ["2026-09-02", "2026-09-04"]),
       date("ne", "2026-09-04"),
@@ -4804,6 +5092,790 @@ describe("comparar con otro período", () => {
         ),
       ),
     ).toBe("date_filter_not_comparable");
+  });
+});
+
+describe("how far the other period goes, and the order by what changed (ADR 0431)", () => {
+  const during = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const september = during("2026-09-01", "2026-09-30");
+  const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+  const net = (from: string, to: string, where: (row: Line) => boolean = () => true) =>
+    total(
+      lines().filter((row) => row.day >= from && row.day <= to && where(row)),
+      (row) => row.cents,
+    );
+  /** The sales loaded up to that day: as a source is in the middle of a month. */
+  const loadedUntil = (day: string): Setup => ({
+    queries: { venta_lineas: `select * from ref.venta_lineas where fecha_negocio <= '${day}'` },
+  });
+  const middle = { now: "2026-09-15T18:00:00Z" };
+
+  it("up to the same point, the other period stops on the day that corresponds to today", async () => {
+    const question = { measures: ["venta"], compare: oneMonth, filters: [september] };
+    const setup = loadedUntil("2026-09-15");
+    const whole = await ask(question, { ...middle, setup });
+    const same = await ask({ ...question, until: "same_point" }, { ...middle, setup });
+    const [now, before] = [net("2026-09-01", "2026-09-15"), net("2026-08-01", "2026-08-15")];
+    expect(cents(whole.rows[0]?.[1])).toBe(net("2026-08-01", "2026-08-31"));
+    expect([cents(same.rows[0]?.[0]), cents(same.rows[0]?.[1])]).toEqual([now, before]);
+    expect(same.comparison).toMatchObject({
+      against: "shift",
+      current: { from: "2026-09-01", to: "2026-09-30" },
+      compared: { from: "2026-08-01", to: "2026-08-15" },
+      inProgress: true,
+      samePoint: true,
+    });
+    expect(whole.comparison).not.toHaveProperty("samePoint");
+  });
+
+  it.each([
+    ["a whole month", september],
+    ["the month up to today", during("2026-09-01", "2026-09-15")],
+  ])("the same point is the last day with data, in %s (ADR 0470)", async (_, chosen) => {
+    // It is the 15th, and what was sold that day has not been loaded: 14 days against 14.
+    const question = {
+      measures: ["venta", "boletas"],
+      compare: oneMonth,
+      filters: [chosen],
+      until: "same_point",
+    };
+    const answer = await ask(question, { ...middle, setup: loadedUntil("2026-09-14") });
+    expect([cents(answer.rows[0]?.[0]), cents(answer.rows[0]?.[1])]).toEqual([
+      net("2026-09-01", "2026-09-14"),
+      net("2026-08-01", "2026-08-14"),
+    ]);
+    expect(answer.comparison).toMatchObject({
+      compared: { from: "2026-08-01", to: "2026-08-14" },
+      inProgress: true,
+      samePoint: true,
+    });
+    // By day, the one before does not go on past them either.
+    const daily = { ...question, measures: ["venta"], by: [{ dimension: "fecha", level: "day" }] };
+    const days = await ask(daily, { ...middle, setup: loadedUntil("2026-09-14") });
+    const before = days.rows.flatMap((row) => (row[2] === null ? [] : [cents(row[2])]));
+    expect(before.reduce((sum, one) => sum + one, 0)).toBe(net("2026-08-01", "2026-08-14"));
+  });
+
+  it("with nothing loaded in the period, it stops at today", async () => {
+    const answer = await ask(
+      { measures: ["venta"], compare: oneMonth, filters: [september], until: "same_point" },
+      { ...middle, setup: loadedUntil("2026-08-31") },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(cents(answer.rows[0]?.[1])).toBe(net("2026-08-01", "2026-08-15"));
+  });
+
+  it("each table stops at its own last day, and the period that is told is the longest", async () => {
+    const photos = data.records("inventario").map((row) => row.fecha as string);
+    const [first, last] = [must(photos.sort()[0]), must(photos.sort().at(-1))];
+    const to = plus(last, 1);
+    const days = Math.round((utc(to).getTime() - utc(first).getTime()) / 86_400_000);
+    const answer = await ask(
+      {
+        measures: ["venta", "existencias"],
+        compare: { kind: "shift", amount: 7, unit: "day" },
+        filters: [during(plus(to, -3), to)],
+        until: "same_point",
+      },
+      { now: `${to}T18:00:00Z`, setup: loadedUntil(plus(last, -1)) },
+    );
+    expect(days).toBeGreaterThan(10);
+    expect(cents(answer.rows[0]?.[1])).toBe(net(plus(to, -10), plus(last, -8)));
+    expect(answer.comparison).toMatchObject({
+      compared: { from: plus(to, -10), to: plus(last, -7) },
+    });
+  });
+
+  it("of a period that has already ended, it changes nothing", async () => {
+    const question = {
+      measures: ["venta"],
+      by: [{ dimension: "tienda" }],
+      compare: oneMonth,
+      filters: [september],
+    };
+    const later = { now: "2026-10-20T12:00:00Z" };
+    expect(await ask({ ...question, until: "same_point" }, later)).toEqual(
+      await ask(question, later),
+    );
+  });
+
+  it("does not compare a table that already has rows of days to come, and says so", async () => {
+    const answer = await ask(
+      { measures: ["venta"], compare: oneMonth, filters: [september], until: "same_point" },
+      middle,
+    );
+    // The figure of the period is right; what it would be compared with is not the same days.
+    expect(cents(answer.rows[0]?.[0])).toBe(net("2026-09-01", "2026-09-30"));
+    expect(answer.rows[0]?.slice(1)).toEqual([null, null, null]);
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta",
+      reason: "after_today",
+      name: null,
+      compared: true,
+    });
+  });
+
+  it.each(["comparison", "difference", "change"] as const)(
+    "orders by the %s, and keeps the ones that come first with a limit",
+    async (part) => {
+      const question = {
+        measures: ["venta"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+      };
+      const at = { comparison: 2, difference: 3, change: 4 }[part];
+      const all = await ask(question);
+      const byHand = all.rows
+        .filter((row) => row[at] !== null)
+        .map((row) => ({ name: row[0], value: Number(row[at]) }))
+        .sort((a, b) => b.value - a.value);
+      expect(new Set(byHand.map((one) => one.value)).size).toBe(byHand.length);
+      const sort = [{ field: "venta", direction: "desc", part }];
+      const first = await ask({ ...question, sort, limit: { count: 4, rest: true } });
+      expect(first.rows.slice(0, 4).map((row) => row[0])).toEqual(
+        byHand.slice(0, 4).map((one) => one.name),
+      );
+      const figure = [...all.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
+      expect(byHand.map((one) => one.name)).not.toEqual(figure.map((row) => row[0]));
+    },
+  );
+
+  it("without comparing, the order by what changed is the one by the figure", async () => {
+    const question = { measures: ["venta"], by: [{ dimension: "tienda" }], filters: [september] };
+    const order = { field: "venta", direction: "desc" };
+    const plain = await ask({ ...question, sort: [order] });
+    expect((await ask({ ...question, sort: [{ ...order, part: "change" }] })).rows).toEqual(
+      plain.rows,
+    );
+  });
+});
+
+describe("the sets of a model (ADR 0430)", () => {
+  const between = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const september = between("2026-09-01", "2026-09-30");
+  const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+  const weekBefore = { kind: "shift", amount: 7, unit: "day" };
+  const august = (row: Line) => row.day >= "2026-08-01" && row.day < "2026-09-01";
+  const inSeptember = (row: Line) => row.day >= "2026-09-01" && row.day < "2026-10-01";
+  const net = (rows: readonly Line[]) => total(rows, (row) => row.cents);
+  const storesOf = (rows: readonly Line[]) => new Set(rows.flatMap((row) => row.tienda ?? []));
+  const both = (a: readonly Line[], b: readonly Line[]) => {
+    const other = storesOf(b);
+    return new Set([...storesOf(a)].filter((store) => other.has(store)));
+  };
+  const numberOf = (store: string) =>
+    must(data.records("tiendas").find((row) => row.nombre === store)).tienda_id;
+  /** The stores by name: the first had not opened in August, the second closed in September. */
+  const named = () => [...storesOf(lines())].sort();
+  const opened = () => must(named()[0]);
+  const closed = () => must(named()[1]);
+
+  /** The sales as the source gives them, without the ones of `gone`. Some have no store: those stay. */
+  const without = (gone: string): Setup => ({
+    queries: { venta_lineas: `select * from ref.venta_lineas where (${gone}) is not true` },
+  });
+  const moving = (): Setup =>
+    without(
+      `(tienda_id = ${numberOf(opened())} and fecha_negocio < '2026-09-01') or
+       (tienda_id = ${numberOf(closed())} and fecha_negocio >= '2026-09-01')`,
+    );
+  const moved = () =>
+    lines().filter(
+      (row) =>
+        !(row.tienda === opened() && row.day < "2026-09-01") &&
+        !(row.tienda === closed() && row.day >= "2026-09-01"),
+    );
+
+  const withSets = (
+    texts: Record<string, string> = {},
+    change: (m: DataModel) => void = () => {},
+    atLeastDays?: number,
+  ) =>
+    withFormulas(texts, A, (m) => {
+      m.sets = {
+        comparables: {
+          dimension: "tienda",
+          has: "lineas",
+          ...(atLeastDays === undefined ? {} : { atLeastDays }),
+        },
+      };
+      m.measures.venta_comparable = { ...must(m.measures.venta), sets: ["comparables"] };
+      change(m);
+    });
+
+  it("a measure with a set goes next to the same one without it", async () => {
+    const rows = moved();
+    const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+    const stores = both(now, before);
+    expect(stores.has(opened()) || stores.has(closed())).toBe(false);
+    expect(stores.size).toBeGreaterThan(5);
+    const inside = (list: readonly Line[]) => list.filter((row) => stores.has(row.tienda ?? ""));
+    const answer = await ask(
+      { measures: ["venta", "venta_comparable"], compare: oneMonth, filters: [september] },
+      { model: withSets(), setup: moving() },
+    );
+    const [row = []] = answer.rows;
+    expect(cents(row[0])).toBe(net(now));
+    expect(cents(row[1])).toBe(net(before));
+    expect(cents(row[4])).toBe(net(inside(now)));
+    expect(cents(row[5])).toBe(net(inside(before)));
+    expect(net(inside(now))).not.toBe(net(now));
+    expect(row[7]).toBeCloseTo(net(inside(now)) / net(inside(before)) - 1, 9);
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("asked by the question, every measure looks at it, also cut and with a rest row", async () => {
+    const rows = moved();
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    const now = rows.filter(inSeptember).filter((row) => stores.has(row.tienda ?? ""));
+    const answer = await ask(
+      {
+        measures: ["venta", "parte"],
+        sets: ["comparables"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+        sort: [{ field: "venta", direction: "desc" }],
+        limit: { count: 3, rest: true },
+      },
+      {
+        model: withSets({ parte: "[venta] / TOTAL([venta])" }),
+        setup: moving(),
+      },
+    );
+    expect(answer.rowsBeforeLimit).toBe(stores.size);
+    expect(answer.rows.map((row) => row[0])).not.toContain(opened());
+    expect(total(answer.rows, (row) => cents(row[1]))).toBe(net(now));
+    expect(total(answer.rows, (row) => Number(row[5]))).toBeCloseTo(1, 9);
+  });
+
+  it("if its table cannot be compared up to the same point, nobody is said to be out of it", async () => {
+    const asked = {
+      measures: ["venta", "venta_comparable"],
+      compare: oneMonth,
+      filters: [september],
+      until: "same_point",
+    };
+    const answer = await ask(asked, { model: withSets(), now: "2026-09-15T18:00:00Z" });
+    expect(cents(answer.rows[0]?.[0])).toBe(net(lines().filter(inSeptember)));
+    expect(answer.rows[0]?.[4]).toBeNull();
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta_comparable",
+      reason: "after_today",
+      name: "comparables",
+    });
+    expect(answer).not.toHaveProperty("sets");
+  });
+
+  it("which stores are in it does not depend on the other filters", async () => {
+    const rows = moved();
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    // A store in the set did not sell this brand in August, and sold others.
+    const late = must([...stores].sort()[0]);
+    const brand = must(
+      rows.find((row) => row.tienda === late && inSeptember(row) && row.marca !== null)?.marca,
+    );
+    const { marca_id } = must(data.records("marcas").find((row) => row.nombre === brand));
+    const query = must(must(moving().queries).venta_lineas);
+    const setup: Setup = {
+      queries: {
+        venta_lineas: `${query} and (tienda_id = ${numberOf(late)} and marca_id = ${marca_id}
+          and fecha_negocio < '2026-09-01') is not true`,
+      },
+    };
+    const wanted = rows.filter(
+      (row) => inSeptember(row) && row.marca === brand && stores.has(row.tienda ?? ""),
+    );
+    const answer = await ask(
+      {
+        measures: ["venta_comparable"],
+        compare: oneMonth,
+        filters: [september, { field: "marca", op: "eq", value: brand }],
+      },
+      { model: withSets(), setup },
+    );
+    expect(wanted.some((row) => row.tienda === late)).toBe(true);
+    expect(cents(answer.rows[0]?.[0])).toBe(net(wanted));
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("inside a formula, the same measure counts with the set and without it", async () => {
+    const rows = moved();
+    const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+    const stores = both(now, before);
+    const inside = (list: readonly Line[]) => list.filter((row) => stores.has(row.tienda ?? ""));
+    const tickets = (list: readonly Line[]) => new Set(list.map((row) => row.venta_id)).size;
+    const the = withSets(
+      {
+        ticket: "[venta] / [boletas]",
+        cuanto: "[venta_comparable] / [venta]",
+        sube: "CHANGE([venta_comparable])",
+        suma: "[ticket_comparable] - [ticket]",
+      },
+      (m) => {
+        // It is of its own by using another one: all that goes in below is of the set.
+        m.measures.ticket_comparable = { ...formulaMeasure("[ticket]"), sets: ["comparables"] };
+      },
+    );
+    const answer = await ask(
+      {
+        measures: ["cuanto", "sube", "ticket_comparable", "suma"],
+        compare: oneMonth,
+        filters: [september],
+      },
+      { model: the, setup: moving() },
+    );
+    const ticket = (list: readonly Line[]) => net(list) / 100 / tickets(list);
+    const at = (name: string, part?: string) =>
+      Number(
+        answer.rows[0]?.[answer.columns.findIndex((one) => one.name === name && one.part === part)],
+      );
+    expect(at("cuanto")).toBeCloseTo(net(inside(now)) / net(now), 9);
+    expect(at("cuanto", "comparison")).toBeCloseTo(net(inside(before)) / net(before), 9);
+    expect(at("sube")).toBeCloseTo(net(inside(now)) / net(inside(before)) - 1, 9);
+    expect(at("ticket_comparable")).toBeCloseTo(ticket(inside(now)), 6);
+    expect(at("suma")).toBeCloseTo(ticket(inside(now)) - ticket(now), 6);
+  });
+
+  it("without comparing, they are those that have a figure in the period", async () => {
+    const answer = await ask(
+      { measures: ["venta_comparable"], filters: [september] },
+      { model: withSets(), setup: moving() },
+    );
+    // A sale without a store is of none of them.
+    const now = moved().filter((row) => inSeptember(row) && row.tienda !== null);
+    expect(cents(answer.rows[0]?.[0])).toBe(net(now));
+    expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+  });
+
+  describe("in another period than its figures (ADR 0467)", () => {
+    const among = { against: oneMonth };
+    const periods = () => {
+      const rows = moved();
+      const [now, before] = [rows.filter(inSeptember), rows.filter(august)];
+      const inside = (list: readonly Line[], stores: ReadonlySet<string>) =>
+        list.filter((row) => stores.has(row.tienda ?? ""));
+      return { rows, now, before, inside };
+    };
+
+    it("a figure that is not compared is of those in both, and is still not compared", async () => {
+      const { now, before, inside } = periods();
+      const stores = both(now, before);
+      const question = { measures: ["venta"], sets: ["comparables"], filters: [september] };
+      const options = { model: withSets(), setup: moving() };
+      const answer = await ask({ ...question, setsPeriod: among }, options);
+      expect(answer.columns.map((one) => one.part)).toEqual([undefined]);
+      expect(answer.comparison).toBeNull();
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(now, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      // Without saying it they are others: the one that opened this month is in too.
+      const alone = await ask(question, options);
+      expect(cents(alone.rows[0]?.[0])).toBe(net(inside(now, storesOf(now))));
+      expect(alone.rows).not.toEqual(answer.rows);
+    });
+
+    it("also for the set of a measure, and next to one that looks at everything", async () => {
+      const { now, before, inside } = periods();
+      const answer = await ask(
+        { measures: ["venta", "venta_comparable"], filters: [september], setsPeriod: among },
+        { model: withSets(), setup: moving() },
+      );
+      expect(answer.rows[0]?.map(cents)).toEqual([net(now), net(inside(now, both(now, before)))]);
+    });
+
+    it("compared with one period, and with the stores of another", async () => {
+      const { rows, now, before, inside } = periods();
+      const stores = both(now, before);
+      const earlier = rows.filter((row) => row.day >= "2026-08-25" && row.day <= "2026-09-23");
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          compare: weekBefore,
+          filters: [september],
+          setsPeriod: among,
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(now, stores)));
+      expect(cents(answer.rows[0]?.[1])).toBe(net(inside(earlier, stores)));
+      expect(answer.comparison?.compared).toEqual({ from: "2026-08-25", to: "2026-09-23" });
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    });
+
+    it("in none, they are those of the period asked for, whatever it is compared with", async () => {
+      const { now } = periods();
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          compare: oneMonth,
+          filters: [september],
+          setsPeriod: { against: null },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+    });
+
+    it("looking before, the other period is that of the days asked for", async () => {
+      const { rows, now, before, inside } = periods();
+      const stores = both(now, before);
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          by: [{ dimension: "fecha", level: "month" }],
+          filters: [september],
+          before: { amount: 2 },
+          setsPeriod: among,
+        },
+        { model: withSets(), setup: moving() },
+      );
+      const since = rows.filter((row) => row.day >= "2026-07-01" && row.day <= "2026-09-30");
+      expect(total(answer.rows, (row) => cents(row[1]))).toBe(net(inside(since, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    });
+
+    it("one that shows all its history is of those in the days said apart, and of their other ones", async () => {
+      const { rows, now, before, inside } = periods();
+      const during = ["2026-09-01", "2026-09-30"];
+      const question = { measures: ["venta"], sets: ["comparables"] };
+      const options = { model: withSets(), setup: moving() };
+      const answer = await ask({ ...question, setsPeriod: { during, ...among } }, options);
+      const stores = both(now, before);
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(rows, stores)));
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      expect(stores.size).toBeLessThan(storesOf(rows).size);
+      // With no other period, those of these days.
+      const only = await ask({ ...question, setsPeriod: { during, against: null } }, options);
+      expect(only.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
+    });
+
+    it("one with days of its own is of those in the days said apart", async () => {
+      const { now, before, inside } = periods();
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          filters: [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-31"] }],
+          setsPeriod: { during: ["2026-09-01", "2026-09-30"], ...among },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(inside(before, both(now, before))));
+    });
+
+    it("without a period to move, only what depends on the set goes empty, and it is said", async () => {
+      const answer = await ask(
+        { measures: ["venta", "venta_comparable"], setsPeriod: among },
+        { model: withSets(), setup: moving() },
+      );
+      expect(cents(answer.rows[0]?.[0])).toBe(net(moved()));
+      expect(answer.rows[0]?.[1]).toBeNull();
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "venta_comparable",
+        reason: "set_not_available",
+        name: "comparables",
+      });
+    });
+  });
+
+  describe("looking before the days asked for (ADR 0457)", () => {
+    const byWeek = (day: string) => {
+      const date = new Date(`${day}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+      return date.toISOString().slice(0, 10);
+    };
+    const sums = (rows: readonly Line[], key: (row: Line) => string) => {
+      const found = new Map<string, number>();
+      for (const row of rows) found.set(key(row), (found.get(key(row)) ?? 0) + row.cents);
+      return [...found].sort(([x], [y]) => (x < y ? -1 : 1));
+    };
+    const got = (answer: DataModelAnswer) =>
+      answer.rows.map((row) => [String(row[0]).slice(0, 10), cents(row[1])]);
+    const cut = (level: string) => [{ dimension: "fecha", level }];
+
+    it("brings as many periods more, of those it is cut by, and says which days were asked for", async () => {
+      const months = await ask({
+        measures: ["venta"],
+        by: cut("month"),
+        filters: [september],
+        before: { amount: 1 },
+      });
+      const upTo = lines().filter((row) => row.day >= "2026-08-01" && row.day <= "2026-09-30");
+      expect(got(months)).toEqual(sums(upTo, (row) => `${row.day.slice(0, 7)}-01`));
+      expect(months.before).toEqual({
+        current: { from: "2026-09-01", to: "2026-09-30" },
+        from: "2026-08-01",
+      });
+      // September starts on a Tuesday: the first week is whole, and so is the one it starts in.
+      const weeks = await ask({
+        measures: ["venta"],
+        by: cut("week"),
+        filters: [september],
+        before: { amount: 2 },
+      });
+      const since = lines().filter((row) => row.day >= "2026-08-17" && row.day <= "2026-09-30");
+      expect(got(weeks)).toEqual(sums(since, (row) => byWeek(row.day)));
+      expect(weeks.before?.from).toBe("2026-08-17");
+    });
+
+    it("with a unit of its own, it looks back that long whatever it is cut by", async () => {
+      const days = await ask({
+        measures: ["venta"],
+        by: cut("day"),
+        filters: [between("2026-09-28", "2026-09-30")],
+        before: { amount: 1, unit: "month" },
+      });
+      const since = lines().filter((row) => row.day >= "2026-08-28" && row.day <= "2026-09-30");
+      expect(got(days)).toEqual(sums(since, (row) => row.day));
+    });
+
+    it("without a start there is nothing before: it already looks at everything", async () => {
+      const question = {
+        measures: ["venta"],
+        by: cut("month"),
+        filters: [{ field: "fecha", op: "lte", value: "2026-09-30" }],
+      };
+      const answer = await ask({ ...question, before: { amount: 1 } });
+      expect(answer).toEqual(await ask(question));
+      expect(answer).not.toHaveProperty("before");
+    });
+
+    it("who is in a set is said by the days asked for, and its past comes with it", async () => {
+      const rows = moved();
+      const stores = storesOf(rows.filter(inSeptember));
+      expect(stores.has(closed())).toBe(false);
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          by: cut("month"),
+          filters: [september],
+          before: { amount: 1 },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      const inside = rows.filter((row) => stores.has(row.tienda ?? ""));
+      const upTo = inside.filter((row) => row.day >= "2026-08-01" && row.day <= "2026-09-30");
+      expect(got(answer)).toEqual(sums(upTo, (row) => `${row.day.slice(0, 7)}-01`));
+    });
+
+    it("a total that is not cut by the date has no periods to bring", async () => {
+      const question = { measures: ["venta"], filters: [september] };
+      expect(await ask({ ...question, before: { amount: 1 } })).toEqual(await ask(question));
+    });
+
+    it("it does not go together with comparing", async () => {
+      const question = { measures: ["venta"], filters: [september], before: { amount: 1 } };
+      await expect(ask({ ...question, by: cut("month"), compare: oneMonth })).rejects.toMatchObject(
+        { details: { reason: "before_and_compare" } },
+      );
+    });
+  });
+
+  describe("a short period", () => {
+    const day = "2026-09-18";
+    const holiday = between(day, day);
+    /** That day only two stores opened, and all of them the rest of the week. */
+    const few = () => named().slice(2, 4);
+    const setup = () =>
+      without(`fecha_negocio = '${day}' and tienda_id not in (${few().map(numberOf).join(", ")})`);
+    const rows = () => lines().filter((row) => row.day !== day || few().includes(row.tienda ?? ""));
+
+    it("looks back the days the set says, in each of the two", async () => {
+      const the = withSets({}, () => {}, 7);
+      const question = { measures: ["venta_comparable"], compare: weekBefore, filters: [holiday] };
+      const answer = await ask(question, { model: the, setup: setup() });
+      const week = (last: string) => (row: Line) => row.day > plus(last, -7) && row.day <= last;
+      const before = plus(day, -7);
+      const stores = both(rows().filter(week(day)), rows().filter(week(before)));
+      const inside = rows().filter((row) => stores.has(row.tienda ?? ""));
+      expect(stores.size).toBeGreaterThan(2);
+      const [row = []] = answer.rows;
+      expect(cents(row[0])).toBe(net(inside.filter((one) => one.day === day)));
+      expect(cents(row[1])).toBe(net(inside.filter((one) => one.day === before)));
+      expect(answer.sets).toEqual([
+        {
+          name: "comparables",
+          values: stores.size,
+          widened: {
+            current: { from: plus(day, -6), to: day },
+            compared: { from: plus(before, -6), to: before },
+          },
+        },
+      ]);
+    });
+
+    it("if the set does not say it, only the day itself", async () => {
+      const question = { measures: ["venta_comparable"], compare: weekBefore, filters: [holiday] };
+      const answer = await ask(question, { model: withSets(), setup: setup() });
+      const stores = both(
+        rows().filter((row) => row.day === day),
+        rows().filter((row) => row.day === plus(day, -7)),
+      );
+      expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+      expect(stores.size).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it("with a calendar of loose days, it looks only at the days that are compared", async () => {
+    // The 5th is compared with August 20, and the 6th with the 3rd: what is in between is not looked at.
+    const alignment = new Map([
+      ["2026-09-05", "2026-08-20"],
+      ["2026-09-06", "2026-08-03"],
+    ]);
+    const pairs = [...alignment.values()];
+    const gone = `tienda_id = ${numberOf(opened())} and fecha_negocio in ('${pairs.join("', '")}')`;
+    const answer = await ask(
+      {
+        measures: ["venta_comparable"],
+        compare: { kind: "rule", name: "evento" },
+        filters: [between("2026-09-05", "2026-09-06")],
+      },
+      {
+        model: withSets(),
+        setup: without(gone),
+        rule: async () => ({
+          kind: "calendar",
+          alignment: {
+            pairs: alignment,
+            range: { from: "2026-08-03", to: "2026-08-20" },
+            contiguous: false,
+          },
+        }),
+      },
+    );
+    const rows = lines().filter((row) => !(row.tienda === opened() && pairs.includes(row.day)));
+    const stores = both(
+      rows.filter((row) => alignment.has(row.day)),
+      rows.filter((row) => pairs.includes(row.day)),
+    );
+    expect(stores.has(opened())).toBe(false);
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+  });
+
+  it("without anyone in it there is no row, and not all of them", async () => {
+    // Nobody sold in August.
+    const answer = await ask(
+      {
+        measures: ["venta_comparable", "venta"],
+        by: [{ dimension: "tienda" }],
+        compare: oneMonth,
+        filters: [september],
+      },
+      { model: withSets(), setup: without("fecha_negocio < '2026-09-01'") },
+    );
+    expect(answer.sets).toEqual([{ name: "comparables", values: 0 }]);
+    expect(answer.rows.length).toBeGreaterThan(5);
+    expect(answer.rows.every((row) => Number(row[1] ?? 0) === 0)).toBe(true);
+    expect(answer.rows.some((row) => Number(row[5]) > 0)).toBe(true);
+  });
+
+  it("each person gets the set of what they see", async () => {
+    const region = must(regions()[0]);
+    const rows = moved().filter((row) => row.region === region);
+    const stores = both(rows.filter(inSeptember), rows.filter(august));
+    const answer = await ask(
+      { measures: ["venta_comparable"], compare: oneMonth, filters: [september] },
+      {
+        model: withSets(),
+        setup: { ...moving(), ...BY_REGION },
+        subject: holding([region]),
+      },
+    );
+    const now = rows.filter(inSeptember).filter((row) => stores.has(row.tienda ?? ""));
+    expect(cents(answer.rows[0]?.[0])).toBe(net(now));
+    expect(answer.sets).toEqual([{ name: "comparables", values: stores.size }]);
+    expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta_comparable" });
+  });
+
+  it("whoever does not see what the set is made of does not get its figures", async () => {
+    const setup: Setup = {
+      policies: {
+        tiendas: { rows: [], columns: [{ column: "nombre", class: "sensitive" }] },
+      },
+    };
+    const answer = await ask(
+      { measures: ["venta_comparable", "venta"], compare: oneMonth, filters: [september] },
+      {
+        model: withSets(),
+        setup,
+        subject: { grants: new Map(), seesSensitive: false },
+      },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(answer.rows[0]?.[4]).not.toBeNull();
+    expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta_comparable" });
+    expect(answer.sets).toEqual([{ name: "comparables", values: null }]);
+  });
+
+  it("a table that does not reach its dimension says so, and the rest comes out", async () => {
+    const answer = await ask(
+      { measures: ["presupuesto", "venta"], sets: ["comparables"], filters: [september] },
+      { model: withSets() },
+    );
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "presupuesto",
+      reason: "grain_not_available",
+      name: "tienda",
+    });
+    expect(answer.rows[0]?.[1]).not.toBeNull();
+  });
+
+  it("one whose measure can no longer be calculated leaves only its figures empty", async () => {
+    const the = withSets({}, (m) => {
+      m.sets = { comparables: { dimension: "tienda", has: "rota" } };
+      m.measures.rota = {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column: "se_fue" },
+      };
+    });
+    const answer = await ask(
+      { measures: ["venta_comparable", "venta"], filters: [september] },
+      { model: the },
+    );
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(answer.rows[0]?.[1]).not.toBeNull();
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "venta_comparable",
+      reason: "set_not_available",
+      name: "comparables",
+    });
+  });
+
+  it("one with more values than can be looked for says so", async () => {
+    const columns = columnsOf("venta_lineas").map(({ name }) =>
+      name === "canal_id" ? "g as canal_id" : `l.${name}`,
+    );
+    const many = `select ${columns.join(", ")} from generate_series(1, 10001) g
+      cross join (select * from ref.venta_lineas where fecha_negocio = '2026-09-02' limit 1) l`;
+    const the = withSets({}, (m) => {
+      m.sets = { comparables: { dimension: "canal", has: "lineas" } };
+    });
+    expect(
+      await reasonOf(
+        ask(
+          { measures: ["venta_comparable"], filters: [september] },
+          { model: the, setup: { queries: { venta_lineas: many } } },
+        ),
+      ),
+    ).toBe("set_too_large");
   });
 });
 
@@ -5169,5 +6241,42 @@ describe("tablas grandes", () => {
       expect(count(whole.rows)).toBe(count(usual.rows) + 5);
       expect(whole.rows).toHaveLength(usual.rows.length + (by.length === 0 ? 0 : 1));
     }
+  });
+});
+
+describe("how many times the source is read (ADR 0437)", () => {
+  const byRegion = { by: [{ dimension: "region" }] };
+
+  it("reads once the amounts and the counts of the same rows", async () => {
+    const together = await ask({ measures: ["venta", "unidades", "boletas"], ...byRegion });
+    expect(statements).toHaveLength(1);
+    for (const [at, name] of ["venta", "unidades", "boletas"].entries()) {
+      const alone = await ask({ measures: [name], ...byRegion });
+      expect(together.rows.map((row) => [row[0], row[at + 1]])).toEqual(alone.rows);
+      // Its currency is still that of each one, and a count has none.
+      expect(together.columns[at + 1]).toEqual(alone.columns[1]);
+    }
+  });
+
+  it("converted, an amount is still read apart from what is not converted", async () => {
+    const asked = { measures: ["venta", "unidades"], ...byRegion, currency: "XCC" };
+    const together = await ask(asked);
+    for (const [at, measures] of [["venta"], ["unidades"]].entries()) {
+      const alone = await ask({ ...asked, measures });
+      expect(together.rows.map((row) => [row[0], row[at + 1]])).toEqual(alone.rows);
+    }
+  });
+
+  it("asks at once for what does not depend on each other", async () => {
+    const question = {
+      measures: ["venta", "presupuesto"],
+      by: [{ dimension: "marca" }],
+      filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
+      compare: { kind: "previous_period" },
+    };
+    // Two tables, each in two periods. One after the other, the first would wait for ever.
+    const answer = await ask(question, { asked: untilTogether(4) });
+    expect(statements).toHaveLength(4);
+    expect(answer.rows).toEqual((await ask(question)).rows);
   });
 });

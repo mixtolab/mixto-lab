@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
-import { createConnectorRegistry } from "@mixto/connectors";
+import { type AnyConnector, createConnectorRegistry } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
 import {
   type Actor,
   type AppConfig,
   AppError,
+  type CachePolicy,
   createLogger,
   createSecretBox,
   type DatasetColumn,
@@ -41,9 +42,10 @@ import { loadIntoPostgres, TABLES, type TableName } from "@mixto/reference-data"
 import { SHORT_CONFIG } from "@mixto/reference-data/testing";
 import type { WidgetResult } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
-import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { and, eq, gte } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
+import { setConnectionCachePolicy, setDatasetCachePolicy } from "./cache-settings";
 import { createComparisonRule } from "./comparison-rules";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
@@ -57,15 +59,17 @@ import {
 } from "./data-models";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import { askDataModel } from "./model-query";
-import { modelResult, pageDataProvider } from "./page-data";
+import { modelColumn, modelResult, pageDataProvider } from "./page-data";
 import { pagesByModel, pagesOfModel } from "./page-models";
 import { servePageData } from "./page-viewer";
 import { createPage, deletePage, publishPageVersion, restorePage } from "./pages";
+import { invalidateQueryCache } from "./query-cache";
 import { fingerprintKey, pagePublishesModel, type QueryRunDeps } from "./query-run";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
+import { untilTogether } from "./testing/together";
 
 // The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
@@ -150,9 +154,17 @@ let dario: Actor;
 let elena: Actor;
 let region: string;
 
-function makeDeps(): QueryRunDeps {
+/** `opening`: what is done each time the source is about to be asked. */
+function makeDeps(opening: () => Promise<void> = async () => undefined): QueryRunDeps {
   const registry = createConnectorRegistry();
-  registry.register(createPostgresConnector());
+  const connector: AnyConnector = createPostgresConnector();
+  registry.register({
+    ...connector,
+    open: async (config, context) => {
+      await opening();
+      return connector.open(config, context);
+    },
+  });
   const cache = createPostgresCache(db);
   return {
     db,
@@ -503,6 +515,110 @@ describe("preguntarle a un modelo publicado", () => {
     expect(hidden.cause).toBeUndefined();
     const shown = await failure(ask(ana, { measures: ["tiendas"] }, governedModelId));
     expect(shown.details.sourceError).toBeDefined();
+  });
+});
+
+describe("keeping what a model answers (ADR 0476)", () => {
+  const settings = () => ({ db, installation: { kind: "none" } as const });
+  const HOUR = { kind: "duration", seconds: 3600 } as const;
+  const policyOf = (datasetId: string, policy: CachePolicy | null) =>
+    setDatasetCachePolicy(settings(), ana, { workspaceId, datasetId }, policy);
+  /** What asking reads: how many of its statements went to the source, and how many were kept. */
+  const reading = async (actor: Actor, question: Record<string, unknown>, id = modelId) => {
+    const since = new Date();
+    const answer = await ask(actor, question, id);
+    const runs = await db
+      .select({ kept: queryRun.fromCache })
+      .from(queryRun)
+      .where(and(eq(queryRun.userId, actor.userId), gte(queryRun.createdAt, since)));
+    const kept = runs.filter((run) => run.kept).length;
+    return { answer, kept, asked: runs.length - kept };
+  };
+  const BY_REGION = { by: [{ dimension: "region" }], measures: ["venta"] };
+
+  afterEach(async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, null);
+    await policyOf(stores, null);
+  });
+
+  it("asks the source each time if nobody chose to keep it", async () => {
+    await reading(ana, BY_REGION);
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+  });
+
+  it("asks once with what its connection says, and the figures are the same", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const first = await reading(ana, BY_REGION);
+    expect(first).toMatchObject({ kept: 0 });
+    const again = await reading(ana, BY_REGION);
+    expect(again).toMatchObject({ asked: 0, kept: first.asked });
+    expect(again.answer.rows).toEqual(first.answer.rows);
+    // Another question is another statement.
+    expect((await reading(ana, { measures: ["venta"] })).asked).toBeGreaterThan(0);
+  });
+
+  it("tells apart two questions that only differ in a value", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const [row] = await oracle(
+      `select count(*) filter (where linea >= 1)::int, count(*) filter (where linea >= 2)::int
+       from ref.venta_lineas`,
+    );
+    const counted = async (measure: string) =>
+      figures((await reading(ana, { measures: [measure] })).answer)[0]?.[0];
+    for (const _ of [1, 2]) {
+      expect([await counted("primeras"), await counted("segundas")]).toEqual(row);
+    }
+    const sold = async (name: unknown) => {
+      const filters = [{ field: "region", op: "eq", value: name }];
+      return (await ask(ana, { ...BY_REGION, filters })).rows;
+    };
+    const regions = (await oracle("select distinct region from ref.tiendas order by 1")).flat();
+    for (const _ of [1, 2]) {
+      for (const name of regions) expect((await sold(name)).map(([one]) => one)).toEqual([name]);
+    }
+  });
+
+  it("never gives one person what another one sees, and shares it among those who see the same", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const all = await reading(ana, BY_REGION);
+    const own = await reading(beto, BY_REGION);
+    expect(own.answer.rows.length).toBeLessThan(all.answer.rows.length);
+    expect(own.asked).toBeGreaterThan(0);
+    expect(own.answer.rows).toEqual((await ask(beto, BY_REGION)).rows);
+    expect(await reading(elena, BY_REGION)).toMatchObject({ asked: 0 });
+  });
+
+  it("reads it again as soon as one of its tables is asked to", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    await reading(ana, BY_REGION);
+    expect(await reading(ana, BY_REGION)).toMatchObject({ asked: 0 });
+    const { cache } = makeDeps().queryCache ?? {};
+    if (cache === undefined) throw new Error("There is no cache");
+    await invalidateQueryCache({ cache, maxAgeMs: 3_600_000 }, workspaceId, {
+      kind: "dataset",
+      datasetId: stores,
+    });
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+    await invalidateQueryCache({ cache, maxAgeMs: 3_600_000 }, workspaceId, {
+      kind: "connection",
+      connectionId,
+    });
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+  });
+
+  it("holds for as long as the table that holds the least", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    await policyOf(stores, { kind: "none" });
+    await reading(ana, BY_REGION);
+    // The stores are always asked live: what joins them is too, and what does not go through them is not.
+    expect((await reading(ana, BY_REGION)).asked).toBeGreaterThan(0);
+    await reading(ana, { measures: ["venta"] });
+    expect(await reading(ana, { measures: ["venta"] })).toMatchObject({ asked: 0 });
+
+    await policyOf(stores, { kind: "duration", seconds: 1 });
+    await reading(ana, BY_REGION);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect((await reading(ana, BY_REGION)).asked).toBeGreaterThan(0);
   });
 });
 
@@ -925,8 +1041,11 @@ describe("un widget de una página que pregunta al modelo", () => {
     });
 
   /** Publishes a page with these widgets and returns whoever asks for its data. */
-  async function published(widgets: Record<string, unknown>[]) {
-    const made = await newPage(documentOf(widgets));
+  async function published(
+    widgets: Record<string, unknown>[],
+    { deps = makeDeps(), parallel = 4, model = modelId } = {},
+  ) {
+    const made = await newPage(documentOf(widgets, model));
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
     return async (actor: Actor, variables: Record<string, unknown> = {}) => {
@@ -940,8 +1059,8 @@ describe("un widget de una página que pregunta al modelo", () => {
           variables,
           strict: true,
         },
-        pageDataProvider(makeDeps(), actor, workspaceId, {
-          parallel: 4,
+        pageDataProvider(deps, actor, workspaceId, {
+          parallel,
           registerDenied: () => undefined,
           runner,
         }),
@@ -994,6 +1113,36 @@ describe("un widget de una página que pregunta al modelo", () => {
     expect((await failure(ask(dario, { measures: ["venta"] }))).code).toBe("forbidden");
     expect((await data(dario)).get("w1")).toEqual([]);
     expect((await data(beto)).get("w1")).toEqual(await expected(`s.region = '${region}'`));
+  });
+
+  it("a page never asks for more at once than it may, whatever its questions ask for (ADR 0437)", async () => {
+    // The source gives two turns and nobody waits: with one more, a widget would be left without its data.
+    const deps = { ...makeDeps(), concurrency: { maxConcurrent: 2, maxWaiting: 0, maxWaitMs: 50 } };
+    // The same rows under three names: the measure of each one is a statement of its own.
+    const own = (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel();
+    const { lineas } = own.tables;
+    const { linea_tienda } = own.relations;
+    const { venta } = own.measures;
+    const names = ["una", "dos", "tres"];
+    const each = (give: (name: string) => object) =>
+      Object.fromEntries(names.map((name) => [name, give(name)]));
+    const three = await publishedModelOf("Three times", {
+      ...serializeDataModel(own),
+      tables: { ...own.tables, ...each(() => ({ ...lineas })) },
+      relations: { ...own.relations, ...each((name) => ({ ...linea_tienda, from: name })) },
+      measures: { ...own.measures, ...each((name) => ({ ...venta, table: name })) },
+    });
+    const widgets = names.map((name, at) => {
+      const measures = [name, ...names.filter((other) => other !== name).slice(at % 2)];
+      return table(`w${at}`, at * 4, {
+        ...byRegion,
+        measures,
+        slots: { rows: ["region"], values: measures },
+      });
+    });
+    const data = await (await published(widgets, { deps, parallel: 2, model: three }))(ana);
+    expect([...data.keys()].sort()).toEqual(["w0", "w1", "w2"]);
+    for (const [widget, rows] of data) expect(Array.isArray(rows), `${widget}: ${rows}`).toBe(true);
   });
 
   it("says which pages ask for each measure, and does not name one that cannot be seen", async () => {
@@ -1376,12 +1525,14 @@ describe("un widget de una página que pregunta al modelo", () => {
     const result = modelResult(
       model,
       {
+        // The engine knows it: a measure may name others, and a column may be calculated.
         columns: names.map((name) => ({
           name,
           role: "measure",
           type: "decimal",
           format: "plain",
           decimals: 1,
+          ...(name === "ticket" ? { divided: true as const } : {}),
         })),
         rows: [],
         restRow: null,
@@ -1397,6 +1548,846 @@ describe("un widget de una página que pregunta al modelo", () => {
       ["plain", 1],
       ["plain", 1],
     ]);
+  });
+
+  it("says whether all that the other period had is in some row (ADR 0471)", () => {
+    const model: DataModel = {
+      ...emptyDataModel(),
+      measures: {
+        venta: {
+          table: "lineas",
+          value: { kind: "aggregate", agg: "sum", column: "importe_neto" },
+        },
+      },
+    };
+    const complete = (
+      level: string | null,
+      left: readonly string[],
+      more: Partial<Parameters<typeof modelResult>[1]> = {},
+    ) => {
+      const sale = { name: "venta", role: "measure", type: "decimal" } as const;
+      const result = modelResult(
+        model,
+        {
+          columns: [
+            level === null
+              ? { name: "marca", role: "dimension", type: "text" }
+              : { name: "fecha", role: "dimension", type: "date", level },
+            sale,
+            { ...sale, part: "comparison" },
+          ],
+          rows: [["2026-02-01", "1", "2"]],
+          restRow: null,
+          rowsBeforeLimit: 1,
+          comparison: {
+            against: "shift",
+            shift: { amount: 1, unit: "month" },
+            current: { from: "2026-02-01", to: "2026-02-28" },
+            compared: { from: "2026-01-01", to: "2026-01-31" },
+            inProgress: false,
+            unpaired: { current: [], compared: left },
+          },
+          notices: [],
+          ...more,
+        },
+        { value: ["venta"] },
+      );
+      const { comparison } = result;
+      return comparison && !("failed" in comparison) ? comparison.complete : "failed";
+    };
+    const left = ["2026-01-29", "2026-01-30", "2026-01-31"];
+    // Three days of January are in no day of February, and they are in the month and in each brand.
+    expect(complete("day", left)).toBe(false);
+    expect(complete("week", left)).toBe(false);
+    expect(complete("month", left)).toBe(true);
+    expect(complete(null, left)).toBe(true);
+    expect(complete("day", [])).toBe(true);
+    // With rows left out nobody knows what they had; with the one that gathers them, it is there.
+    expect(complete(null, [], { rowsBeforeLimit: 9 })).toBeUndefined();
+    expect(complete(null, [], { rowsBeforeLimit: 9, restRow: 0 })).toBe(true);
+  });
+
+  describe("compared with another period, and only with a set (ADR 0430 and 0431)", () => {
+    const SEPTEMBER = ["2026-09-01", "2026-09-30"] as const;
+    const AUGUST = ["2026-08-01", "2026-08-31"] as const;
+    const oneMonth = { kind: "shift", amount: 1, unit: "month" };
+    let dated: string;
+    /** A store that opened in September: it has nothing in August. */
+    let newStore: string;
+
+    beforeAll(async () => {
+      newStore = String((await oracle("select min(tienda_id) from ref.venta_lineas"))[0]?.[0]);
+      const lines = await publishedDataset(
+        "Lines with a new store",
+        `select * from ref.venta_lineas
+         where not (tienda_id = '${newStore}' and fecha_negocio < '2026-09-01')`,
+        {
+          parameters: [],
+          columns: columnsOf("venta_lineas"),
+          references: [],
+          summaryOf: null,
+        },
+      );
+      const sum = (column: string, more: Record<string, unknown> = {}) => ({
+        table: "lineas",
+        value: { kind: "aggregate", agg: "sum", column },
+        ...more,
+      });
+      dated = await publishedModelOf("Compared on a page", {
+        schemaVersion: 3,
+        tables: {
+          lineas: {
+            kind: "rows",
+            datasetId: lines,
+            key: ["venta_id", "linea"],
+            date: { column: "fecha_negocio", kind: "local", grain: "day" },
+          },
+          tiendas: { kind: "rows", datasetId: stores, key: ["tienda_id"] },
+        },
+        relations: {
+          linea_tienda: {
+            from: "lineas",
+            to: "tiendas",
+            on: [{ from: "tienda_id", to: "tienda_id" }],
+            cardinality: "many_to_one",
+            default: true,
+          },
+        },
+        dimensions: {
+          region: { table: "tiendas", column: "region" },
+          tienda: { table: "lineas", column: "tienda_id" },
+        },
+        hierarchies: {},
+        time: { dimension: "fecha", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+        sets: { comparables: { dimension: "tienda", has: "lineas" } },
+        measures: {
+          venta: sum("importe_neto"),
+          unidades: sum("unidades"),
+          lineas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
+          ventas: {
+            table: "lineas",
+            value: { kind: "aggregate", agg: "count_distinct", column: "venta_id" },
+          },
+          sube: {
+            value: {
+              kind: "formula",
+              formula: { kind: "call", fn: "change", args: [{ kind: "measure", name: "venta" }] },
+            },
+          },
+        },
+        openTables: [],
+      });
+    });
+
+    const asked = (more: Record<string, unknown>) => ({
+      measures: ["venta"],
+      by: [{ dimension: "region" }],
+      filters: [{ field: "fecha", op: "between", value: { kind: "value", value: [...SEPTEMBER] } }],
+      slots: { rows: ["region"], values: ["venta"] },
+      ...more,
+    });
+    const publish = async (modelData: Record<string, unknown>) => {
+      const made = await createPage(pages(), ana, {
+        workspaceId,
+        name: `Compared ${uuidv7()}`,
+        slug: `compared-${uuidv7().slice(-12)}`,
+        folder: null,
+        document: {
+          ...documentOf([table("w1", 0, modelData)], dated),
+          schemaVersion: 9,
+          measures: {},
+          variables: {
+            contra: { type: "comparison", default: null },
+            universo: { type: "choice", default: null },
+            dias: { type: "date_range", default: null },
+            cifra: {
+              type: "field",
+              default: "venta",
+              choices: [
+                { field: "venta" },
+                { field: "unidades", label: "Pieces" },
+                { field: "sube" },
+              ],
+            },
+            tres: {
+              type: "field",
+              default: "venta",
+              choices: [{ field: "venta" }, { field: "unidades" }, { field: "ventas" }],
+            },
+          },
+        },
+      });
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+      return { target, versionId: made.version.id };
+    };
+    const open = async (
+      { target, versionId }: Awaited<ReturnType<typeof publish>>,
+      variables: Record<string, unknown> = {},
+      actor: Actor = ana,
+      widgets = pages().widgets,
+    ) => {
+      const parts = await servePageData(
+        { ...pages(), widgets },
+        actor,
+        target,
+        { versionId, widgets: ["w1"], variables, strict: true },
+        pageDataProvider(makeDeps(), actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+        }),
+      );
+      for await (const part of parts) {
+        if (part.status === "ok") return part.data;
+        throw new Error(JSON.stringify(part));
+      }
+      throw new Error("The widget has no data");
+    };
+    const sums = async ([from, to]: readonly [string, string], where = "true") =>
+      new Map(
+        (
+          await oracle(
+            `select s.region, sum(l.importe_neto) from ref.venta_lineas l
+             left join ref.tiendas s on s.tienda_id = l.tienda_id
+             where not (l.tienda_id = '${newStore}' and l.fecha_negocio < '2026-09-01')
+               and l.fecha_negocio between '${from}' and '${to}' and ${where} group by 1`,
+          )
+        ).map(([name, total]) => [name, Number(total)] as const),
+      );
+    const read = (data: Awaited<ReturnType<typeof open>>) => {
+      const { comparison } = data.main;
+      if (comparison === undefined || "failed" in comparison)
+        throw new Error("It was not compared");
+      const now = new Map(data.main.rows.map(([name, value]) => [name, Number(value)]));
+      const before = new Map(
+        data.main.rows.map(([name], at) => [name, Number(comparison.values[at]?.[0])]),
+      );
+      return { comparison, now, before };
+    };
+
+    it("brings the figure of the other period beside each row, and no column of its own", async () => {
+      const data = await open(await publish(asked({ compare: { against: oneMonth } })));
+      const { comparison, now, before } = read(data);
+      expect(data.main.columns.map((one) => one.name)).toEqual(["region", "venta"]);
+      expect(data.main.rows.every((row) => row.length === 2)).toBe(true);
+      expect(now).toEqual(await sums(SEPTEMBER));
+      // The sales without a store are all of September: in August they add up to zero.
+      expect(before).toEqual(new Map([[null, 0], ...(await sums(AUGUST))]));
+      expect(comparison).toMatchObject({
+        against: { kind: "shift" },
+        measures: ["venta"],
+        periods: {
+          current: { from: SEPTEMBER[0], to: SEPTEMBER[1] },
+          comparison: { from: AUGUST[0], to: AUGUST[1] },
+          inProgress: false,
+        },
+      });
+    });
+
+    it("gives each person the two periods of the rows they see", async () => {
+      const page = await publish(asked({ compare: { against: oneMonth } }));
+      for (const actor of [beto, elena]) {
+        const { now, before } = read(await open(page, {}, actor));
+        expect(now).toEqual(await sums(SEPTEMBER, `s.region = '${region}'`));
+        expect(before).toEqual(await sums(AUGUST, `s.region = '${region}'`));
+      }
+      expect((await open(page, {}, dario)).main.rows).toEqual([]);
+    });
+
+    it("a control says against what and with which set, and with nothing chosen neither goes", async () => {
+      const page = await publish(
+        asked({
+          compare: { against: { kind: "variable", name: "contra" } },
+          sets: [{ kind: "variable", name: "universo" }],
+        }),
+      );
+      const plain = await open(page);
+      expect(plain.main).not.toHaveProperty("comparison");
+      expect(new Map(plain.main.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+        await sums(SEPTEMBER),
+      );
+      const { now, before } = read(await open(page, { contra: oneMonth, universo: "comparables" }));
+      const old = `l.tienda_id <> '${newStore}'`;
+      const both = `${old} and l.tienda_id in (
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${SEPTEMBER[0]}' and '${SEPTEMBER[1]}'
+        intersect
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${AUGUST[0]}' and '${AUGUST[1]}')`;
+      expect(now).toEqual(await sums(SEPTEMBER, both));
+      expect(before).toEqual(await sums(AUGUST, both));
+      expect(now).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("the whole that is asked for is compared with the same as its parts (ADR 0463)", async () => {
+      // How many different tickets there were: whoever gets the rows cannot add them up.
+      const tickets = async ([from, to]: readonly [string, string]) =>
+        Number(
+          (
+            await oracle(
+              `select count(distinct venta_id) from ref.venta_lineas
+               where not (tienda_id = '${newStore}' and fecha_negocio < '2026-09-01')
+                 and fecha_negocio between '${from}' and '${to}'`,
+            )
+          )[0]?.[0],
+        );
+      const counted = { measures: ["ventas"], slots: { rows: ["region"], values: ["ventas"] } };
+      const withParts = mockRegistry({ table: { all: {} } });
+      const page = await publish(asked({ ...counted, compare: { against: oneMonth } }));
+      const { wholes, main } = await open(page, {}, ana, withParts);
+      expect(Number(wholes?.all?.rows[0]?.[0])).toBe(await tickets(SEPTEMBER));
+      expect(wholes?.all?.comparison).toMatchObject({
+        against: { kind: "shift" },
+        measures: ["ventas"],
+        periods: { comparison: { from: AUGUST[0], to: AUGUST[1] } },
+      });
+      const before = wholes?.all?.comparison;
+      if (before === undefined || "failed" in before) throw new Error("It was not compared");
+      expect(Number(before.values[0]?.[0])).toBe(await tickets(AUGUST));
+      expect(main).toHaveProperty("comparison");
+
+      // Against another of its measures too, and with nothing to compare with, it is only the figure.
+      const other = await open(
+        await publish(
+          asked({
+            measures: ["ventas", "unidades"],
+            slots: { rows: ["region"], values: ["ventas", "unidades"] },
+            compare: { against: { kind: "measure", field: "unidades" } },
+          }),
+        ),
+        {},
+        ana,
+        withParts,
+      );
+      expect(other.wholes?.all?.comparison).toMatchObject({
+        against: { kind: "measure", field: "unidades" },
+        measures: ["ventas"],
+        values: [[other.wholes?.all?.rows[0]?.[1]]],
+      });
+      const plain = await open(await publish(asked(counted)), {}, ana, withParts);
+      expect(plain.wholes?.all).not.toHaveProperty("comparison");
+    });
+
+    it("one that is not compared shows the same stores as the one next to it (ADR 0467)", async () => {
+      const sets = [{ kind: "value", value: "comparables" }];
+      const contra = { kind: "variable", name: "contra" };
+      const chosen = { contra: oneMonth };
+      const beside = await publish(asked({ compare: { against: contra }, sets }));
+      const { now } = read(await open(beside, chosen));
+      const alone = await open(
+        await publish(asked({ sets, setsPeriod: { against: contra } })),
+        chosen,
+      );
+      expect(alone.main).not.toHaveProperty("comparison");
+      const figures = new Map(alone.main.rows.map(([name, value]) => [name, Number(value)]));
+      expect(figures).toEqual(now);
+      expect(figures).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("one that shows all its history is of the stores of the days chosen above (ADR 0467)", async () => {
+      const sets = [{ kind: "value", value: "comparables" }];
+      const setsPeriod = {
+        during: { kind: "variable", name: "dias" },
+        against: { kind: "variable", name: "contra" },
+      };
+      const { filters: _days, ...history } = asked({ sets, setsPeriod }) as Record<string, unknown>;
+      const page = await publish(history as never);
+      const figures = async (variables: Record<string, unknown>) =>
+        new Map((await open(page, variables)).main.rows.map(([name, n]) => [name, Number(n)]));
+      const dias = { kind: "fixed", from: SEPTEMBER[0], to: SEPTEMBER[1] };
+      const always = ["2000-01-01", "2100-01-01"] as const;
+      const chosen = await figures({ contra: oneMonth, dias });
+      const both = `l.tienda_id <> '${newStore}' and l.tienda_id in (
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${SEPTEMBER[0]}' and '${SEPTEMBER[1]}'
+        intersect
+        select tienda_id from ref.venta_lineas where fecha_negocio between '${AUGUST[0]}' and '${AUGUST[1]}')`;
+      expect(chosen).toEqual(await sums(always, both));
+      // With nothing chosen in either, whoever ever sold is in.
+      expect(await figures({})).toEqual(await sums(always, "l.tienda_id is not null"));
+      expect(await figures({})).not.toEqual(chosen);
+    });
+
+    it("a saved rule of its sets has to exist, and one that is compared too", async () => {
+      const against = { kind: "rule", name: "nobody_saved_it" };
+      for (const key of ["compare", "setsPeriod"]) {
+        const details = (await failure(publish(asked({ [key]: { against } })))).details;
+        expect(details.problems).toEqual([
+          expect.objectContaining({
+            path: `/widgets/0/modelData/${key}/against/name`,
+            reason: "unknown_comparison_rule",
+          }),
+        ]);
+      }
+    });
+
+    it("against another of its measures, without another period", async () => {
+      const data = await open(
+        await publish(
+          asked({
+            measures: ["venta", "unidades"],
+            slots: { rows: ["region"], values: ["venta", "unidades"] },
+            compare: { against: { kind: "measure", field: "unidades" } },
+          }),
+        ),
+      );
+      expect(data.main.comparison).toEqual({
+        against: { kind: "measure", field: "unidades" },
+        periods: null,
+        measures: ["venta"],
+        values: data.main.rows.map((row) => [row[2]]),
+      });
+    });
+
+    it("if the other period cannot be read, the figures arrive and only the comparison fails", async () => {
+      const calendar = await publishedDataset(
+        "Calendar of a page",
+        `select d::date as day, (d - interval '28 days')::date as before
+         from generate_series(date '2026-09-01', date '2026-09-30', interval '1 day') as g(d)`,
+        {
+          parameters: [],
+          columns: [plainColumn("day", "date"), plainColumn("before", "date")],
+          references: [],
+          summaryOf: null,
+        },
+      );
+      await createComparisonRule({ db }, ana, {
+        workspaceId,
+        name: "four_weeks",
+        alignment: {
+          kind: "calendar",
+          datasetId: calendar,
+          dateColumn: "day",
+          compareColumn: "before",
+        },
+      });
+      const page = await publish(
+        asked({ compare: { against: { kind: "rule", name: "four_weeks" } } }),
+      );
+      const { comparison, before } = read(await open(page));
+      expect(comparison.against).toEqual({ kind: "calendar" });
+      expect(before).toEqual(await sums(["2026-08-04", "2026-09-02"]));
+      const counted = await publish(
+        asked({
+          measures: ["ventas"],
+          slots: { rows: ["region"], values: ["ventas"] },
+          compare: { against: { kind: "rule", name: "four_weeks" } },
+        }),
+      );
+
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: calendar,
+        rows: [],
+        columns: [{ column: "before", class: "hidden" }],
+      });
+      const data = await open(page, {}, beto);
+      expect(data.main.comparison).toEqual({ failed: true, cause: "no_access" });
+      expect(new Map(data.main.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+        await sums(SEPTEMBER, `s.region = '${region}'`),
+      );
+      // Its whole was asked for along with it, supposing it was going to be compared (ADR 0481).
+      const withParts = mockRegistry({ table: { all: {} } });
+      const { main, wholes } = await open(counted, {}, beto, withParts);
+      expect(main.comparison).toEqual({ failed: true, cause: "no_access" });
+      expect(wholes?.all?.rows[0]?.[0]).toBe(main.rows[0]?.[1]);
+      expect(wholes?.all).not.toHaveProperty("comparison");
+    });
+
+    it("orders by what changed and keeps the ones that grew the most", async () => {
+      const sort = [{ field: "venta", direction: "desc", part: "change" }];
+      const limited = await open(
+        await publish(
+          asked({ compare: { against: oneMonth }, sort, limit: { count: 2, rest: false } }),
+        ),
+      );
+      const [now, before] = [await sums(SEPTEMBER), await sums(AUGUST)];
+      const grown = [...now]
+        .filter(([name]) => before.has(name))
+        .map(([name, value]) => [name, value / (before.get(name) ?? 0) - 1] as const)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name]) => name);
+      expect(limited.main.rows.map(([name]) => name)).toEqual(grown.slice(0, 2));
+    });
+
+    it("asks only for the measure a variable chose, and calls it what its choice says (ADR 0438)", async () => {
+      const cifra = { kind: "variable", name: "cifra" };
+      const page = await publish(
+        asked({
+          measures: ["venta", "unidades", "sube"],
+          slots: { rows: ["region"], values: [cifra] },
+          compare: { against: oneMonth },
+          sort: [{ field: cifra, direction: "desc" }],
+        }),
+      );
+      const shown = async (variables: Record<string, unknown>) => {
+        const { main } = await open(page, variables);
+        const { comparison } = main;
+        if (comparison === undefined || "failed" in comparison) throw new Error("Not compared");
+        expect(main.slots).toEqual({ rows: ["region"], values: [main.columns[1]?.name] });
+        // No other measure is asked for: neither now nor in the other period.
+        expect(main.columns).toHaveLength(2);
+        expect(comparison.measures).toEqual([main.columns[1]?.name]);
+        const values = main.rows.map((row) => Number(row[1]));
+        expect(values).toEqual(values.toSorted((a, b) => b - a));
+        return { column: main.columns[1], values };
+      };
+      const start = await shown({});
+      expect(start.column).toMatchObject({ name: "venta", label: "venta" });
+      expect(new Set(start.values)).toEqual(new Set((await sums(SEPTEMBER)).values()));
+      const other = await shown({ cifra: "unidades" });
+      expect(other.column).toMatchObject({ name: "unidades", label: "Pieces" });
+      expect(other.values).not.toEqual(start.values);
+    });
+
+    it("goes on asking for what something else of the widget names", async () => {
+      const page = await publish(
+        asked({
+          measures: ["venta", "unidades", "ventas", "lineas"],
+          slots: { rows: ["region"], values: [{ kind: "variable", name: "tres" }] },
+          compare: { against: { kind: "measure", field: "unidades" } },
+          sort: [{ field: "lineas", direction: "asc" }],
+        }),
+      );
+      const names = async (tres: string) =>
+        (await open(page, { tres })).main.columns.map((one) => one.name);
+      // «unidades» is what it is compared with and «lineas» is its order; of the rest, the chosen one.
+      expect(await names("venta")).toEqual(["region", "venta", "unidades", "lineas"]);
+      expect(await names("ventas")).toEqual(["region", "unidades", "ventas", "lineas"]);
+    });
+
+    it("a measure that looks at the other period can be published once its widget compares", async () => {
+      const growth = {
+        measures: ["sube"],
+        slots: { rows: ["region"], values: ["sube"] },
+      };
+      const data = await open(await publish(asked({ ...growth, compare: { against: oneMonth } })));
+      const [now, before] = [await sums(SEPTEMBER), await sums(AUGUST)];
+      for (const [name, value] of data.main.rows) {
+        const was = before.get(name);
+        // From nothing there is no percentage.
+        if (was === undefined) expect(value).toBeNull();
+        else expect(Number(value)).toBeCloseTo((now.get(name) ?? 0) / was - 1, 9);
+      }
+      expect((await failure(publish(asked(growth)))).details.problems).toEqual([
+        expect.objectContaining({
+          params: { problem: "comparison_required", name: "sube" },
+        }),
+      ]);
+    });
+
+    it("does not publish a set its model does not have", async () => {
+      const sets = [{ kind: "value", value: "cerradas" }];
+      expect((await failure(publish(asked({ sets })))).details.problems).toEqual([
+        expect.objectContaining({
+          path: "/widgets/0/modelData",
+          reason: "model_question",
+          params: { problem: "unknown_name", name: "cerradas" },
+        }),
+      ]);
+    });
+  });
+
+  describe("with what its rows are parts of (ADR 0403)", () => {
+    const own = (agg: string) => ({
+      columns: {
+        _figure: { kind: "measure", table: "lineas", column: "importe_neto", agg },
+        _people: { kind: "measure", table: "lineas", column: "tienda_id", agg: "count_distinct" },
+      },
+      by: [{ dimension: "region" }],
+    });
+    /** What a table over the model is given, and how many questions it took. */
+    const read = async (modelData: Record<string, unknown>, actor: Actor = ana, model = modelId) =>
+      (await answered(modelData, actor, model)).data;
+    const answered = async (
+      modelData: Record<string, unknown>,
+      actor: Actor = ana,
+      model = modelId,
+    ) => {
+      const [first] = await answeredAll([modelData], actor, model);
+      if (first === undefined) throw new Error("The widget has no data");
+      return first;
+    };
+    const answeredAll = async (
+      asked: readonly Record<string, unknown>[],
+      actor: Actor = ana,
+      model = modelId,
+      source = makeDeps(),
+    ) => {
+      const widgets = asked.map((modelData, at) => table(`w${at + 1}`, at * 4, modelData));
+      const deps = {
+        db,
+        widgets: mockRegistry({ table: { all: {}, each: { rows: 1 } } }),
+        reviewer: runner,
+      };
+      const made = await createPage(deps, ana, {
+        workspaceId,
+        name: `Parts ${uuidv7()}`,
+        slug: `parts-${uuidv7().slice(-12)}`,
+        folder: null,
+        document: {
+          ...documentOf(widgets, model),
+          schemaVersion: 9,
+          measures: {},
+        },
+      });
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(deps, ana, { ...target, versionId: made.version.id });
+      const parts = await servePageData(
+        deps,
+        actor,
+        target,
+        {
+          versionId: made.version.id,
+          widgets: widgets.map(({ id }) => id),
+          variables: {},
+          strict: true,
+        },
+        pageDataProvider(source, actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+        }),
+      );
+      const all: Extract<WidgetDataPart, { status: "ok" }>[] = [];
+      for await (const part of parts) {
+        if (part.status !== "ok") throw new Error(JSON.stringify(part));
+        all.push(part);
+      }
+      return all.sort((a, b) => a.widget.localeCompare(b.widget));
+    };
+    const oneOf = async (expression: string, where = "true") =>
+      Number(
+        (
+          await oracle(`select ${expression} from ref.venta_lineas l
+            left join ref.tiendas s on s.tienda_id = l.tienda_id where ${where}`)
+        )[0]?.[0],
+      );
+    const slots = (measure: string) => ({
+      measures: [measure],
+      slots: { rows: ["region"], values: [measure] },
+    });
+
+    it("an average is that of every line, and not what the averages add up to", async () => {
+      const data = await read({ ...own("avg"), ...slots("_figure") });
+      const all = data.wholes?.all;
+      expect(Number(all?.rows[0]?.[0])).toBeCloseTo(await oneOf("avg(l.importe_neto)"), 6);
+      expect(all?.columns).toMatchObject([{ name: "_figure", agg: "avg" }]);
+      const added = data.main.rows.reduce((sum, [, value]) => sum + Number(value), 0);
+      expect(added).toBeGreaterThan(Number(all?.rows[0]?.[0]) * 1.5);
+      expect(data.wholes).not.toHaveProperty("each");
+    });
+
+    it("the whole is asked for at the same time as its parts, and once for all who need it (ADR 0481)", async () => {
+      let times = 0;
+      // One after the other, the first would wait for ever.
+      const together = untilTogether(3);
+      const source = makeDeps(() => {
+        times += 1;
+        return together();
+      });
+      const byRegion = { ...own("avg"), ...slots("_figure") };
+      const byStore = {
+        ...byRegion,
+        columns: {
+          ...byRegion.columns,
+          _store: { kind: "dimension", table: "lineas", column: "tienda_id" },
+        },
+        by: [{ dimension: "_store" }],
+        slots: { rows: ["_store"], values: ["_figure"] },
+      };
+      const both = await answeredAll([byRegion, byStore], ana, modelId, source);
+      // The rows of each one and the whole, which is the same for both: neither waits for another.
+      expect(times).toBe(3);
+      const average = await oneOf("avg(l.importe_neto)");
+      for (const { data } of both) {
+        expect(Number(data.wholes?.all?.rows[0]?.[0])).toBeCloseTo(average, 6);
+      }
+    });
+
+    it("the whole is compared like its parts, with what it was for all of them (ADR 0463)", async () => {
+      const between = (from: string, to: string) => ({
+        filters: [{ field: "fecha", op: "between", value: { kind: "value", value: [from, to] } }],
+      });
+      const compare = { against: { kind: "shift", amount: 1, unit: "month" } };
+      const asked = { ...own("avg"), ...slots("_figure"), ...between("2026-09-01", "2026-09-30") };
+      const of = (from: string, to: string) =>
+        oneOf("avg(l.importe_neto)", `l.fecha_negocio between '${from}' and '${to}'`);
+
+      const model = (await publishedDataModel(db, { workspaceId, modelId }))?.model;
+      const { lineas, ...tables } = model?.tables ?? {};
+      const dated = await publishedModelOf("Parts by day", {
+        ...serializeDataModel(model ?? emptyDataModel()),
+        tables: {
+          ...tables,
+          lineas: { ...lineas, date: { column: "fecha_negocio", kind: "local", grain: "day" } },
+        },
+        time: { dimension: "fecha", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+      });
+
+      const all = (await read({ ...asked, compare }, ana, dated)).wholes?.all;
+      expect(Number(all?.rows[0]?.[0])).toBeCloseTo(await of("2026-09-01", "2026-09-30"), 6);
+      const { comparison } = all ?? {};
+      if (comparison === undefined || "failed" in comparison) throw new Error("Not compared");
+      expect(comparison.measures).toEqual(["_figure"]);
+      expect(Number(comparison.values[0]?.[0])).toBeCloseTo(
+        await of("2026-08-01", "2026-08-31"),
+        6,
+      );
+      expect((await read(asked, ana, dated)).wholes?.all).not.toHaveProperty("comparison");
+    });
+
+    it("each person is given the whole of the rows they see", async () => {
+      const data = await read({ ...own("avg"), ...slots("_figure") }, beto);
+      expect(Number(data.wholes?.all?.rows[0]?.[0])).toBeCloseTo(
+        await oneOf("avg(l.importe_neto)", `s.region = '${region}'`),
+        6,
+      );
+    });
+
+    it("a distinct count is asked for too, and a sum the model declares is not", async () => {
+      const people = await read({ ...own("avg"), ...slots("_people") });
+      expect(Number(people.wholes?.all?.rows[0]?.[0])).toBe(
+        await oneOf("count(distinct l.tienda_id)"),
+      );
+      expect(await read(byRegion)).not.toHaveProperty("wholes");
+    });
+
+    it("what a cap of rows gathers is asked of each part (ADR 0404)", async () => {
+      const own = (await publishedDataModel(db, { workspaceId, modelId }))?.model;
+      const model = own ?? emptyDataModel();
+      const stores = await publishedModelOf("Stores", {
+        ...serializeDataModel(model),
+        dimensions: { ...model.dimensions, store: { table: "tiendas", column: "tienda_id" } },
+      });
+      const nested = {
+        ...byRegion,
+        by: [{ dimension: "region" }, { dimension: "store" }],
+        sort: [{ field: "venta", direction: "desc" }],
+        slots: { rows: ["region", "store"], values: ["venta"] },
+      };
+      const figures = (rows: readonly (readonly unknown[])[] = []) =>
+        new Map(rows.map(([name, value]) => [name, Number(value)]));
+      const capped = await read({ ...nested, limit: { count: 2, rest: true } }, ana, stores);
+      const alone = await read(byRegion, ana, stores);
+      expect(alone.main.rows.length).toBeGreaterThan(1);
+      expect(figures(capped.wholes?.each?.rows)).toEqual(figures(alone.main.rows));
+      expect(capped.wholes).not.toHaveProperty("all");
+      expect(await read(nested, ana, stores)).not.toHaveProperty("wholes");
+    });
+
+    it("says how a measure of the model is put together, in its rows and in the whole", async () => {
+      const highest = await publishedModelOf("Highest", {
+        ...serializeDataModel(
+          (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel(),
+        ),
+        measures: {
+          top: {
+            table: "lineas",
+            value: { kind: "aggregate", agg: "max", column: "importe_neto" },
+          },
+        },
+      });
+      const data = await read({ by: [{ dimension: "region" }], ...slots("top") }, ana, highest);
+      expect(data.main.columns.at(-1)).toMatchObject({ name: "top", agg: "max" });
+      expect(data.wholes?.all?.columns).toMatchObject([{ name: "top", agg: "max" }]);
+    });
+
+    it("says which figures were left empty because a value was missing", async () => {
+      const rows = "select * from (values ('a', 1, 2), ('b', 1, null)) as t (place, done, planned)";
+      const goals = await publishedDataset("Goals", rows, {
+        parameters: [],
+        columns: [
+          plainColumn("place", "text"),
+          plainColumn("done", "integer"),
+          plainColumn("planned", "integer"),
+        ],
+        references: [],
+        summaryOf: null,
+      });
+      const reached = parseFormula("SUM([goals].[done]) / SUM([goals].[planned])", {
+        kind: "model",
+      });
+      if (!reached.ok) throw new Error(JSON.stringify(reached.problem));
+      const model = await publishedModelOf("Goals", {
+        ...emptyDataModel(),
+        schemaVersion: 3,
+        tables: { goals: { kind: "rows", datasetId: goals } },
+        dimensions: { place: { table: "goals", column: "place" } },
+        measures: {
+          done: { table: "goals", value: { kind: "aggregate", agg: "sum", column: "done" } },
+          reached: {
+            label: "Reached",
+            value: { kind: "formula", formula: reached.formula },
+          },
+        },
+      });
+      const shown = (...values: string[]) =>
+        answered(
+          { measures: values, by: [{ dimension: "place" }], slots: { rows: ["place"], values } },
+          ana,
+          model,
+        );
+      expect(await shown("done", "reached")).toMatchObject({
+        notices: ["empty_operands"],
+        emptyFigures: ["reached"],
+      });
+      expect(await shown("done")).not.toHaveProperty("emptyFigures");
+    });
+
+    it("says of which day the photo is, unless each date shows its own (ADR 0464)", async () => {
+      const photos = await publishedDataset("Photos", "select * from ref.inventario", {
+        parameters: [],
+        columns: columnsOf("inventario"),
+        references: [],
+        summaryOf: null,
+      });
+      const model = await publishedModelOf("Photos", {
+        ...emptyDataModel(),
+        schemaVersion: 3,
+        tables: {
+          stock: {
+            kind: "snapshot",
+            datasetId: photos,
+            key: ["tienda_id", "variante_id"],
+            date: { column: "fecha", kind: "local", grain: "day" },
+            gaps: "none",
+          },
+        },
+        time: { dimension: "day", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+        dimensions: { store: { table: "stock", column: "tienda_id" } },
+        measures: {
+          pieces: {
+            table: "stock",
+            value: { kind: "aggregate", agg: "sum", column: "existencias" },
+            overTime: "last",
+          },
+        },
+      });
+      const [[last] = []] = await oracle("select max(fecha)::text from ref.inventario");
+      const by = (dimension: object, name: string) => ({
+        measures: ["pieces"],
+        by: [dimension],
+        slots: { rows: [name], values: ["pieces"] },
+      });
+      const stores = await answered(by({ dimension: "store" }, "store"), ana, model);
+      expect(stores).toMatchObject({ notices: ["photo_date"], photos: [last] });
+      const months = await answered(by({ dimension: "day", level: "month" }, "day"), ana, model);
+      expect(months).toMatchObject({ notices: ["photo_date"] });
+      expect(months).not.toHaveProperty("photos");
+    });
+
+    it("says it of a photo of each date apart: its rows are not added up over the dates", () => {
+      const stock = (agg: "sum" | "max") => ({
+        table: "stock",
+        value: { kind: "aggregate", agg, column: "pieces" },
+        overTime: "last",
+      });
+      const model = { measures: { all: stock("sum"), most: stock("max") }, dimensions: {} };
+      const said = (name: string) =>
+        modelColumn(model as never, { name, role: "measure", type: "integer" } as never);
+      expect(said("all")).toMatchObject({ perDate: "sum" });
+      expect(said("most")).toMatchObject({ perDate: "max" });
+      expect(said("all")).not.toHaveProperty("agg");
+    });
   });
 
   describe("with a measure of the page (ADR 0390)", () => {
@@ -1637,7 +2628,7 @@ describe("un widget de una página que pregunta al modelo", () => {
     );
   });
 
-  it("no publica una métrica que pide comparar, que un widget todavía no hace", async () => {
+  it("no publica una métrica que pide comparar en un widget que no compara", async () => {
     const own = await publishedModelOf(`Comparado ${uuidv7()}`, {
       schemaVersion: 2,
       tables: { tiendas: { kind: "rows", datasetId: stores, key: ["tienda_id"] } },

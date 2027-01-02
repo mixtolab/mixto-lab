@@ -112,6 +112,36 @@ const problemField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/** In a line of the page: as high as the controls beside it, and it grows if the formula takes more lines. */
+const lineTheme = [
+  EditorView.theme({
+    "&.cm-editor": { borderColor: "var(--mx-input-border)", backgroundColor: "var(--mx-surface)" },
+    "&.cm-editor:not(.cm-suggesting):has(.cm-formula-problem)": { borderColor: "var(--mx-danger)" },
+    ".cm-scroller": { lineHeight: "1.125rem" },
+    ".cm-content": { padding: "var(--line-gap) 0" },
+    ".cm-line": { padding: "0 0.625rem 0 1.625rem" },
+    "&:not(.cm-suggesting) .cm-formula-problem": {
+      textDecoration: "underline wavy var(--mx-danger)",
+      textUnderlineOffset: "3px",
+    },
+  }),
+  codeTheme("0", "7rem"),
+];
+/** A formula in a line has no others: what is pasted with them is joined. */
+const oneLine = EditorState.transactionFilter.of((transaction) => {
+  if (!transaction.docChanged || transaction.newDoc.lines === 1) return transaction;
+  const text = transaction.newDoc.toString();
+  const { anchor } = transaction.newSelection.main;
+  return {
+    changes: {
+      from: 0,
+      to: transaction.startState.doc.length,
+      insert: text.replace(/\n/g, " "),
+    },
+    selection: { anchor: Math.min(anchor, text.length) },
+  };
+});
+
 const NONE: readonly string[] = [];
 
 export interface FormulaEditorProps {
@@ -135,6 +165,13 @@ export interface FormulaEditorProps {
    * while it is empty, and one line under it.
    */
   placeholder?: string | undefined;
+  /**
+   * It is a line of the page, and what is said of it, its problem too, goes in the element with this id:
+   * it carries nothing else with it.
+   */
+  saidIn?: string | undefined;
+  /** Names are being offered for what is written, or not any more: until then it is half a word, and not a wrong one. */
+  onSuggesting?: ((isOpen: boolean) => void) | undefined;
   handle?: Ref<FormulaHandle> | undefined;
 }
 
@@ -144,6 +181,8 @@ export interface FormulaHandle {
   readonly put: (name: FormulaName) => void;
   /** Starts with that text. Each stretch is an example: what is touched next takes its place. */
   readonly start: (text: string, stretches: readonly Stretch[]) => void;
+  /** Whoever goes on with the keyboard gets to it. */
+  readonly focus: () => void;
 }
 
 /** With a finger, taking the focus would bring up the keyboard over what is being touched. */
@@ -165,6 +204,8 @@ export function FormulaEditor({
   problemText,
   hiddenFunctions = NONE,
   placeholder,
+  saidIn,
+  onSuggesting,
   handle,
 }: FormulaEditorProps) {
   const t = useTranslations("formulaEditor");
@@ -184,8 +225,8 @@ export function FormulaEditor({
     [hiddenFunctions],
   );
   const ruleSlot = useRef(new Compartment());
-  const latest = useRef({ onChange, names, offered, t });
-  latest.current = { onChange, names, offered, t };
+  const latest = useRef({ onChange, onSuggesting, names, offered, t });
+  latest.current = { onChange, onSuggesting, names, offered, t };
 
   const rule = useMemo<ProblemRule>(
     () => (text) => problemOf(text, naming, check),
@@ -246,13 +287,13 @@ export function FormulaEditor({
         problemField,
         ...(placeholder === undefined ? [] : [emptyText(placeholder)]),
         autocompletion({ icons: false, override: [complete] }),
-        theme,
+        saidIn === undefined ? theme : [lineTheme, oneLine],
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           role: "textbox",
           "aria-labelledby": labelId,
-          "aria-describedby": noteId,
-          "aria-multiline": "true",
+          "aria-describedby": saidIn === undefined ? noteId : `${saidIn} ${noteId}`,
+          "aria-multiline": String(saidIn === undefined),
           spellcheck: "false",
         }),
         keymap.of([
@@ -261,7 +302,14 @@ export function FormulaEditor({
           ...historyKeymap,
           ...defaultKeymap,
         ]),
+        EditorView.editorAttributes.of((current) =>
+          completionStatus(current.state) === null ? null : { class: "cm-suggesting" },
+        ),
         EditorView.updateListener.of((update) => {
+          const isOpen = completionStatus(update.state) !== null;
+          if (isOpen !== (completionStatus(update.startState) !== null)) {
+            latest.current.onSuggesting?.(isOpen);
+          }
           if (update.docChanged) latest.current.onChange(update.state.doc.toString());
           if (update.docChanged || update.selectionSet) {
             setCursor(update.state.selection.main.head);
@@ -322,6 +370,7 @@ export function FormulaEditor({
     if (!window.matchMedia(TOUCHES).matches) current.focus();
   };
   useImperativeHandle(handle, () => ({
+    focus: () => view.current?.focus(),
     put: (name) => {
       const current = view.current;
       if (!current) return;
@@ -380,6 +429,26 @@ export function FormulaEditor({
         : t("problemAll", { problem: problemText(problem) });
   const now =
     helped && call ? parts(helped)[Math.min(call.argument, parts(helped).length - 1)] : undefined;
+
+  if (saidIn !== undefined) {
+    return (
+      <div className="relative min-w-55 flex-1 [--line-gap:0.625rem] md:[--line-gap:0.375rem]">
+        <span id={labelId} className="sr-only">
+          {label}
+        </span>
+        <span
+          aria-hidden
+          className="absolute top-(--line-gap) left-2.5 z-1 mt-px font-mono text-body leading-4.5 text-muted-foreground"
+        >
+          =
+        </span>
+        <div ref={host} />
+        <span id={noteId} className="sr-only">
+          {t("keyboard")}
+        </span>
+      </div>
+    );
+  }
 
   const compact = placeholder !== undefined;
   /** What is missing goes at the end: it is not wrong, it is still being written. */

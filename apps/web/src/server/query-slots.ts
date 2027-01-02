@@ -117,6 +117,12 @@ export interface SlotOptions {
    */
   background?: boolean | undefined;
   /**
+   * Its person launched several at once and is waiting for all of them (a page with its charts): with
+   * their part of the queue full, it waits for room in it instead of being turned down, up to the same
+   * deadline (ADR 0460). Whoever says it bounds how many it launches.
+   */
+  patient?: boolean | undefined;
+  /**
    * Since when whoever does not wait in the queue (`wait: false`, the long query queue) has been
    * asking: their turn is that of their arrival and not that of each time they ask again. That way
    * a long query that has been longer than any of those waiting is not left behind those that
@@ -200,8 +206,9 @@ export function slotById(
       const [gone] = await db
         .delete(querySlot)
         .where(eq(querySlot.id, id))
-        .returning({ connectionId: querySlot.connectionId });
+        .returning({ connectionId: querySlot.connectionId, userId: querySlot.userId });
       if (gone === undefined) return;
+      waiters.freed(gone.connectionId, gone.userId);
       try {
         afterRelease?.(gone.connectionId);
       } catch {
@@ -228,6 +235,106 @@ export async function slotExists(db: Database, id: string): Promise<boolean> {
   return row !== undefined;
 }
 
+/** Who waits their turn in this process, between one look at the queue and the next. */
+class Waiter {
+  /** Their row in the queue, or `null` while they wait for room in it. */
+  id: string | null = null;
+  private bell = new AbortController();
+  private freed = false;
+
+  constructor(
+    readonly connectionId: string,
+    readonly userId: string,
+  ) {}
+
+  /** `freed`: a slot was released, and nobody has looked yet at whose it is. */
+  call(freed: boolean): void {
+    this.freed ||= freed;
+    this.bell.abort();
+  }
+
+  /** They are going to look: what they were called for until now is answered with that look. */
+  look(): boolean {
+    const { freed } = this;
+    this.freed = false;
+    this.bell = new AbortController();
+    return freed;
+  }
+
+  /** Sleeps until they are called, or `ms`. If they were called while they looked, they do not sleep. */
+  async rest(
+    ms: number,
+    signal: AbortSignal | undefined,
+    sleep: NonNullable<SlotOptions["sleep"]>,
+  ): Promise<void> {
+    const { bell } = this;
+    if (bell.signal.aborted || signal?.aborted) return;
+    const ring = () => bell.abort();
+    signal?.addEventListener("abort", ring, { once: true });
+    await sleep(ms, bell.signal).finally(() => signal?.removeEventListener("abort", ring));
+  }
+}
+
+/**
+ * Those who wait in this process, in the order they arrived (ADR 0480). Whoever releases a slot calls one of
+ * them, so that it does not stay empty until somebody looks. Who takes it is still said by the sharing: the one
+ * that is called looks, and calls those the sharing gives a slot to. Nothing depends on a call arriving: with
+ * several instances each one calls its own, and whoever is not called keeps looking every so often.
+ */
+class Waiters {
+  private readonly all = new Set<Waiter>();
+
+  add(waiter: Waiter): void {
+    this.all.add(waiter);
+  }
+
+  delete(waiter: Waiter): void {
+    this.all.delete(waiter);
+  }
+
+  /** A slot of that person on that connection was released, or one of them left the queue. */
+  freed(connectionId: string, userId: string): void {
+    // The slot is of its connection. The person also has one less, and that counts on all of them.
+    const called = new Set<string>();
+    for (const one of this.all) {
+      if (one.connectionId !== connectionId && one.userId !== userId) continue;
+      if (called.has(one.connectionId)) continue;
+      called.add(one.connectionId);
+      one.call(true);
+    }
+  }
+
+  /** Slots were released, and it is not said whose: one of each connection looks. */
+  freedSomewhere(): void {
+    const called = new Set<string>();
+    for (const one of this.all) {
+      if (called.has(one.connectionId)) continue;
+      called.add(one.connectionId);
+      one.call(true);
+    }
+  }
+
+  /** Those the sharing gives a slot to. */
+  seated(ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    for (const one of this.all) if (one.id !== null && ids.includes(one.id)) one.call(false);
+  }
+
+  /** One of that person left the queue of that connection: there is room in it for another of theirs. */
+  room(connectionId: string, userId: string): void {
+    for (const one of this.all) {
+      if (one.id !== null || one.connectionId !== connectionId || one.userId !== userId) continue;
+      one.call(false);
+      return;
+    }
+  }
+}
+
+const waiters = new Waiters();
+
+/** For whoever releases slots by deleting their rows together with something else, once that is committed. */
+export const callWaiting = (): void => waiters.freedSomewhere();
+
 /** What the sharing saw of the caps of the other instances, to warn of it. */
 interface Mismatch {
   own: { maxConcurrent: number; maxPerPerson: number };
@@ -235,8 +342,15 @@ interface Mismatch {
 }
 
 type Step =
-  | { kind: "taken"; id: string; mismatch?: Mismatch }
-  | { kind: "waiting"; id: string; block: SlotBlock; mismatch?: Mismatch }
+  /** `next`: the others of the queue that have a slot waiting for them. */
+  | { kind: "taken"; id: string; next: readonly string[]; mismatch?: Mismatch }
+  | {
+      kind: "waiting";
+      id: string;
+      block: SlotBlock;
+      next: readonly string[];
+      mismatch?: Mismatch;
+    }
   | { kind: "full"; block: SlotBlock; reason: "queue_full" | "person_full"; mismatch?: Mismatch }
   | { kind: "missing" }
   /**
@@ -1141,6 +1255,7 @@ async function attempt(
       ],
     });
     const myBlock = plan.blockOf(me);
+    const next = plan.seated.flatMap((seat) => (seat.kind === "direct" ? [seat.id] : []));
 
     const mismatch: Mismatch | undefined = (() => {
       const seen = state.rows.filter(
@@ -1184,7 +1299,7 @@ async function attempt(
           .insert(querySlot)
           .values({ ...values, id: turn.id, createdAt: turn.arrivedAt })
           .onConflictDoUpdate({ target: querySlot.id, set: values });
-        return withMismatch({ kind: "taken", id: turn.id });
+        return withMismatch({ kind: "taken", id: turn.id, next });
       }
       let id: string;
       if (mine) {
@@ -1196,20 +1311,20 @@ async function attempt(
         id = taken.id;
       }
       if (options.onTaken) await options.onTaken(tx, id);
-      return withMismatch({ kind: "taken", id });
+      return withMismatch({ kind: "taken", id, next });
     }
     const block: SlotBlock = myBlock ?? plan.waitOf(me);
     if (turn !== undefined) {
       // The long query does not wait inside the call or leave anything written: what puts it ahead of
       // the direct queue, if it is its turn, is the signal (ADR 0118, second round).
-      return withMismatch({ kind: "waiting", id: turn.id, block });
+      return withMismatch({ kind: "waiting", id: turn.id, block, next });
     }
     if (mine) {
       await tx
         .update(querySlot)
         .set({ expiresAt: sql`now() + ${interval(WAITING_TTL_MS)}` })
         .where(eq(querySlot.id, mine.id));
-      return withMismatch({ kind: "waiting", id: mine.id, block });
+      return withMismatch({ kind: "waiting", id: mine.id, block, next });
     }
     if (!options.wait) return withMismatch({ kind: "full", block, reason: "queue_full" });
     // The direct queue has its slots: long queries do not spend them.
@@ -1238,7 +1353,7 @@ async function attempt(
       })
       .returning({ id: querySlot.id });
     if (!queued) throw new AppError("internal", "The slot was not saved");
-    return withMismatch({ kind: "waiting", id: queued.id, block });
+    return withMismatch({ kind: "waiting", id: queued.id, block, next });
   }, SLOT_ISOLATION);
 }
 
@@ -1307,20 +1422,30 @@ export async function acquireSlot(
   const started = performance.now();
   /** What is left of the queue wait. */
   const remainingMs = () => policy.maxWaitMs - (performance.now() - started);
-  let waitingId: string | null = null;
+  const waiter = new Waiter(connectionId, options.userId);
   /**
    * Why it did not get in the last time it was looked at: it says how it is rejected if the
    * deadline runs out.
    */
   let lastBlock: SlotBlock = "connection";
   let delay = 25;
+  /** It was called because a slot was released, and it did not get to look at whose it is. */
+  let freed = false;
+  const rest = async () => {
+    waiters.add(waiter);
+    await waiter.rest(delay, signal, sleep);
+    delay = Math.min(delay * 2, 250);
+  };
   const leave = async () => {
-    if (waitingId !== null) {
+    waiters.delete(waiter);
+    if (waiter.id !== null) {
       await db
         .delete(querySlot)
-        .where(eq(querySlot.id, waitingId))
+        .where(eq(querySlot.id, waiter.id))
         .catch(() => {});
     }
+    // Its place, or the slot it was called for, goes to another.
+    if (waiter.id !== null || waiter.look() || freed) waiters.freed(connectionId, options.userId);
   };
   try {
     for (;;) {
@@ -1328,7 +1453,8 @@ export async function acquireSlot(
       // up to what is left of `maxWaitMs`, in stretches so as to look at their signal between one
       // and another.
       const lockWaitMs = Math.min(LOCK_WAIT_MS, options.wait ? remainingMs() : LOCK_WAIT_MS);
-      const result = await step(db, connectionId, policy, options, waitingId, lockWaitMs);
+      freed = waiter.look() || freed;
+      const result = await step(db, connectionId, policy, options, waiter.id, lockWaitMs);
       if (result.kind === "missing") throw new AppError("not_found", "Connection not found");
       if (result.kind === "contended") {
         // No slot to give now: the same as "does not fit" for whoever does not wait.
@@ -1338,12 +1464,24 @@ export async function acquireSlot(
         continue;
       }
       reportMismatch(options, connectionId, result.mismatch);
-      if (result.kind === "taken") return slotById(db, result.id, options.afterRelease);
+      if (result.kind === "taken") {
+        waiters.delete(waiter);
+        waiters.seated(result.next);
+        if (waiter.id !== null) waiters.room(connectionId, options.userId);
+        return slotById(db, result.id, options.afterRelease);
+      }
       if (result.kind === "full") {
-        waitingId = null;
+        waiter.id = null;
         options.explain?.(result.block);
         if (!options.wait) return null;
-        throw busy(result.reason, result.block, policy);
+        if (options.patient !== true || result.reason !== "person_full") {
+          throw busy(result.reason, result.block, policy);
+        }
+        lastBlock = result.block;
+        if (remainingMs() <= 0) throw busy("queue_timeout", lastBlock, policy);
+        await rest();
+        if (signal?.aborted) throw cancelledError();
+        continue;
       }
       lastBlock = result.block;
       if (options.turn !== undefined || !options.wait) {
@@ -1351,12 +1489,15 @@ export async function acquireSlot(
         options.explain?.(result.block);
         return null;
       }
-      waitingId = result.id;
+      waiter.id = result.id;
+      // Only whoever was called for a slot that was released says whose it is: two that are not given one do not
+      // call each other.
+      if (freed) waiters.seated(result.next);
+      freed = false;
       if (performance.now() - started >= policy.maxWaitMs) {
         throw busy("queue_timeout", lastBlock, policy);
       }
-      await sleep(delay, signal);
-      delay = Math.min(delay * 2, 250);
+      await rest();
       if (signal?.aborted) throw cancelledError();
     }
   } catch (error) {

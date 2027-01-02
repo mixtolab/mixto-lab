@@ -13,7 +13,7 @@ import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { canGather, canTotal, gather } from "@mixto/widgets-kit/columns";
 import { evenDates, isDay } from "@mixto/widgets-kit/date-steps";
 import { slotIndex, toNumber } from "@mixto/widgets-kit/numbers";
-import { cell, partKey, slotColumn } from "@mixto/widgets-kit/parts";
+import { cell, partKey, slotColumn, valuesAsTheyGo } from "@mixto/widgets-kit/parts";
 import type { HeatmapOptions } from "./options";
 
 export interface Cell {
@@ -137,13 +137,11 @@ export function readMap(
 ): Reading {
   const [x, y, value] = [slotColumn(main, "x"), slotColumn(main, "y"), slotColumn(main, "value")];
   const { column } = value;
-  const [across, down] = [new Map<string, unknown>(), new Map<string, unknown>()];
+  const [across, down] = [valuesAsTheyGo(main, x, y), valuesAsTheyGo(main, y, x)];
   const came = new Map<string, Came>();
   let repeated = 0;
   for (const [index, row] of main.rows.entries()) {
     const [atX, atY] = [partKey(cell(row, x)), partKey(cell(row, y))];
-    if (!across.has(atX)) across.set(atX, cell(row, x));
-    if (!down.has(atY)) down.set(atY, cell(row, y));
     const number = toNumber(cell(row, value));
     const crossing = `${atX}\u0000${atY}`;
     const before = came.get(crossing);

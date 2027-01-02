@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 9,
+  "title": "Contra otro período y solo los que están en los dos",
+  "datasets": {},
+  "variables": {
+    "contra": {
+      "type": "comparison",
+      "default": {
+        "kind": "shift",
+        "amount": 52,
+        "unit": "week"
+      }
+    },
+    "universo": {
+      "type": "choice",
+      "label": "Tiendas",
+      "choices": [
+        {
+          "value": "comparables",
+          "label": "Comparables"
+        },
+        {
+          "value": "con_meta"
+        }
+      ],
+      "default": "comparables"
+    }
+  },
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "ventas",
+        "measures": [
+          "venta",
+          "unidades"
+        ],
+        "by": [
+          {
+            "dimension": "region"
+          }
+        ],
+        "filters": [
+          {
+            "field": "fecha",
+            "op": "between",
+            "value": {
+              "kind": "value",
+              "value": [
+                "2026-12-01",
+                "2026-12-31"
+              ]
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": "venta",
+            "direction": "desc",
+            "part": "change"
+          },
+          {
+            "field": "venta",
+            "direction": "desc"
+          }
+        ],
+        "limit": {
+          "count": 10,
+          "rest": true
+        },
+        "slots": {
+          "columns": [
+            "region",
+            "venta",
+            "unidades"
+          ]
+        },
+        "compare": {
+          "against": {
+            "kind": "variable",
+            "name": "contra"
+          },
+          "until": "same_point"
+        },
+        "sets": [
+          {
+            "kind": "variable",
+            "name": "universo"
+          },
+          {
+            "kind": "value",
+            "value": "con_meta"
+          }
+        ]
+      }
+    }
+  ],
+  "models": {
+    "ventas": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  },
+  "measures": {}
+}

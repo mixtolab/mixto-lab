@@ -7,7 +7,8 @@ import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
  * comes from its panel, and each control from its schema. Each change is a change of the document,
  * like any other of the editor.
  */
-import { conditionHolds, type PanelValueControl } from "@mixto/widgets/panel";
+import type { WidgetFormat } from "@mixto/widgets";
+import { conditionHolds, isFilled, type PanelValueControl } from "@mixto/widgets/panel";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
 import { ArrowDown, ArrowUp, ChevronDown, Plus } from "lucide-react";
@@ -17,12 +18,35 @@ import { buttonSecondary } from "@/components/forms/classes";
 import { SidePanel } from "@/components/workbench/side-panel";
 import { engineLocale } from "@/lib/engine-locale";
 import {
+  type Against,
+  againstOf,
+  comparedPeriod,
+  LOOK_BACK_UNITS,
+  type LookBack,
+  lookBackOf,
+  MAX_SHIFT,
+  missingInModel,
+  STARTING_SHIFT,
+  setComparison,
+  setLookBack,
+  setSamePoint,
+  setSetsAgainst,
+  setSetsDuring,
+  setSetsSamePoint,
+  setsAgainstOf,
+  setsDuringOf,
+  setsStopAtSamePoint,
+  settleSets,
+  setWithin,
+  stopsAtSamePoint,
+  turnComparisonOn,
+  type Within as WithinSet,
+  withinOf,
+} from "@/lib/page-editor/compare-widget";
+import {
   type BoundField,
-  type Comparison,
   canBring,
   canMoveSeries,
-  comparedPeriod,
-  comparisonOf,
   fieldsOf,
   firstPlace,
   heightOf,
@@ -33,7 +57,6 @@ import {
   optionOf,
   placeItem,
   placeValue,
-  setComparison,
   setHeight,
   setOption,
   setPlaceItem,
@@ -42,7 +65,8 @@ import {
   widgetIn,
   worthOf,
 } from "@/lib/page-editor/edit-widget";
-import { GALLERY_COMPARISONS, periodParameters } from "@/lib/page-editor/insert-widget";
+import { type FilterControl, filterControls } from "@/lib/page-editor/filters";
+import { periodParameters } from "@/lib/page-editor/insert-widget";
 import type {
   DocumentObject,
   EditorCondition,
@@ -57,14 +81,36 @@ import type {
 } from "@/lib/page-editor/model";
 import type { ModelChoice } from "@/lib/page-editor/model-widget";
 import { sourceOf } from "@/lib/page-editor/place-field";
+import { daysFollowed, looksAtSets, periodAgainst } from "@/lib/page-editor/sets-period";
+import {
+  type Area,
+  areaOf,
+  areasFor,
+  identified,
+  moveTo,
+  setAreas,
+} from "@/lib/page-editor/structure";
+import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
+import {
+  filterByTouched,
+  movedFilters,
+  moveFilter,
+  touchedFields,
+  touchedTargets,
+  touchName,
+} from "@/lib/page-editor/touched-row";
 import { useAppFormat } from "@/lib/use-format";
+import type { ViewVariable } from "@/lib/viewer/model";
 import { shortName } from "./data-desk";
 import { sourcesIn, useFieldNames } from "./field-names";
+import { ControlFilters, ControlStart, Target, useControlName } from "./filters-panel";
 import {
   areTogether,
   choiceOptions,
   isPalette,
   type Local,
+  PanelNumber,
+  PanelPicks,
   PanelSelect,
   PanelSwitch,
   PanelText,
@@ -90,6 +136,7 @@ interface Editing {
   readonly id: string;
   readonly widget: Dict;
   readonly type: EditorWidgetType;
+  readonly types: readonly EditorWidgetType[];
   readonly dataset: EditorDataset | null;
   readonly model: EditorModel | null;
   readonly choice: ModelChoice | null;
@@ -102,9 +149,12 @@ export function WidgetPanel({
   document,
   id,
   type,
+  types,
   datasets,
   models,
   formatLocale,
+  format,
+  variables,
   sized,
   onChange,
   onClose,
@@ -115,9 +165,14 @@ export function WidgetPanel({
   id: string;
   /** `null`: its type is not installed. */
   type: EditorWidgetType | null;
+  /** Those of the other widgets of the page. */
+  types: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   formatLocale: { data: string; space: string };
+  format: WidgetFormat;
+  /** What is chosen on the page that is being seen. */
+  variables: readonly ViewVariable[];
   /** It takes the rows of the grid it is given: a filter or a sentence measures what it says. */
   sized: boolean;
   onChange: Change;
@@ -126,10 +181,11 @@ export function WidgetPanel({
   onCode: () => void;
 }) {
   const t = useTranslations("pages.panel");
+  const filters = useTranslations("pages.filters");
   const locale = useLocale();
   const local = (text: LocalizedName) => (locale.startsWith("es") ? text.es : text.en);
   const [names, setNames] = useState<ReadonlySet<string>>(
-    new Set([SERIES_SECTION, COMPARE_SECTION]),
+    new Set([SERIES_SECTION, COMPARE_SECTION, FILTERS_SECTION, START_SECTION]),
   );
   const opened: Opened = {
     names,
@@ -149,15 +205,17 @@ export function WidgetPanel({
   const height = heightOf(widget);
   const Icon = type === null ? null : typeIcon(type);
   const name = type === null ? String(widget.type) : local(type.name);
+  const control = filterControls(document).find((one) => one.id === id);
   const { dataset, model } = sourcesIn(sourceOf(document, widget, { datasets, models }));
   const editing: Editing | null = type && {
     document,
     id,
     widget,
     type,
+    types,
     dataset,
     model,
-    choice: modelChoiceOf(widget, model),
+    choice: modelChoiceOf(document, widget, model),
     numbers,
     local,
     change: onChange,
@@ -188,8 +246,50 @@ export function WidgetPanel({
               onChange={(rows) => onChange(setHeight(document, id, Number(rows)))}
             />
           ) : null}
+          {editing === null ? null : <PlaceField editing={editing} />}
         </Section>
+        {control === undefined ? null : (
+          <>
+            <Folding name={START_SECTION} title={filters("start.title")} opened={opened}>
+              <ControlStart
+                document={document}
+                control={control}
+                chosen={variables.find((one) => one.name === control.variable)}
+                format={format}
+                onApply={onChange}
+              />
+            </Folding>
+            <Folding name={FILTERS_SECTION} title={filters("title")} opened={opened}>
+              <ControlFilters
+                document={document}
+                control={control}
+                widgets={types}
+                datasets={datasets}
+                models={models}
+                onApply={onChange}
+              />
+            </Folding>
+          </>
+        )}
         {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {editing === null ? null : (
+          <TouchSection
+            editing={editing}
+            types={types}
+            datasets={datasets}
+            models={models}
+            opened={opened}
+          />
+        )}
+        {editing === null ? null : (
+          <TouchedRowSection
+            editing={editing}
+            types={types}
+            datasets={datasets}
+            models={models}
+            opened={opened}
+          />
+        )}
         {type?.panel?.code.length === 0 ? null : (
           <Section>
             <p className="text-muted-foreground">
@@ -207,6 +307,44 @@ export function WidgetPanel({
   );
 }
 
+/** On the page or in which area of a container: a tab. Only when there is where to choose from. */
+function PlaceField({
+  editing: { document, id, widget, types, local, change },
+}: {
+  editing: Editing;
+}) {
+  const t = useTranslations("pages.panel");
+  const areas = areasFor(document, id, types);
+  const now = areaOf(widget);
+  if (areas.length === 0) return null;
+  const key = ({ widget: container, area }: Area) => `${container} ${area}`;
+  const several = new Set(areas.map((one) => one.widget)).size > 1;
+  return (
+    <PanelSelect
+      label={t("place")}
+      value={now === null ? "" : key(now)}
+      options={[
+        { value: "", label: t("placePage") },
+        ...areas.map((one) => {
+          const container = one.title ?? local(one.type);
+          const label =
+            one.label === null
+              ? container
+              : t("placeArea", {
+                  container: several ? container : local(one.type),
+                  area: one.label,
+                });
+          return { value: key(one), label };
+        }),
+      ]}
+      onChange={(value) => {
+        const next = areas.find((one) => key(one) === value) ?? null;
+        change(moveTo(document, id, next, types));
+      }}
+    />
+  );
+}
+
 /** The tallest that is offered: about two screens. */
 const MAX_ROWS = 16;
 
@@ -218,7 +356,7 @@ function heightsOf({ minSizes }: EditorWidgetType, now: number): number[] {
 }
 
 const Section = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-col gap-3 p-4">{children}</div>
+  <div className="flex flex-col gap-3 p-4 md:gap-2 md:py-3">{children}</div>
 );
 
 /** Its name is always seen, so that at a glance it is known what can be changed. */
@@ -244,7 +382,7 @@ function Folding({
           id={id}
           aria-expanded={open}
           aria-controls={open ? `${id}-body` : undefined}
-          className="flex min-h-control w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+          className="flex min-h-control w-full items-center justify-between gap-2 px-4 py-2 text-left md:py-1 hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
           onClick={() => opened.toggle(name)}
         >
           {title}
@@ -255,11 +393,163 @@ function Folding({
         </button>
       </h3>
       {open ? (
-        <div id={`${id}-body`} className="flex flex-col gap-3 px-4 pt-1 pb-4">
+        <div id={`${id}-body`} className="flex flex-col gap-3 px-4 pt-1 pb-4 md:gap-2 md:pb-3">
           {children}
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Which widgets draw the figure that is touched in a row of them (ADR 0423). */
+function TouchSection({
+  editing: { document, id, change },
+  types,
+  datasets,
+  models,
+  opened,
+}: {
+  editing: Editing;
+  types: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  opened: Opened;
+}) {
+  const t = useTranslations("pages.panel.touch");
+  const name = useControlName(types);
+  const hints = useId();
+  const catalog = { types, datasets, models };
+  const targets = touchTargets(document, id, catalog);
+  if (targets === null) return null;
+  return (
+    <Folding name="touch" title={t("title")} opened={opened}>
+      {targets.length === 0 ? (
+        <p className="text-muted-foreground">{t("none")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-muted-foreground">{t("which")}</legend>
+          {targets.map((target) => (
+            <div key={target.id} className="flex flex-col gap-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0"
+                  checked={target.on}
+                  disabled={target.why !== null}
+                  aria-describedby={target.why === null ? undefined : `${hints}-${target.id}`}
+                  onChange={(event) =>
+                    change(
+                      drawTouched(
+                        document,
+                        id,
+                        target.id,
+                        event.target.checked,
+                        t("variable"),
+                        catalog,
+                      ),
+                    )
+                  }
+                />
+                <span className="min-w-0 break-words">{name(target)}</span>
+              </label>
+              {target.why === null ? null : (
+                <span
+                  id={`${hints}-${target.id}`}
+                  className="pl-7 text-caption text-muted-foreground"
+                >
+                  {t(target.why, { figure: target.figure ?? "" })}
+                </span>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
+    </Folding>
+  );
+}
+
+/** Which widgets are filtered by what is touched in this one (ADR 0451). */
+function TouchedRowSection({
+  editing: { document, id, change },
+  types,
+  datasets,
+  models,
+  opened,
+}: {
+  editing: Editing;
+  types: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  opened: Opened;
+}) {
+  const t = useTranslations("pages.panel.touchRow");
+  const filters = useTranslations("pages.filters");
+  const name = useControlName(types);
+  const locale = useLocale();
+  const catalog = { types, datasets, models };
+  const fields = touchedFields(document, id, catalog);
+  const title = touchName(document, id, catalog);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [rejected, setRejected] = useState(false);
+  const field =
+    fields.find((one) => one.field === asked) ??
+    fields.find((one) => one.variable !== null) ??
+    fields[0];
+  if (title === null || field === undefined) return null;
+  const moved = movedFilters(document, id, field.field, catalog);
+  const moving = moved.find((one) => one.on);
+  const targets = touchedTargets(document, id, field.field, catalog);
+  const apply = (next: DocumentObject | null) => {
+    setRejected(next === null);
+    if (next !== null) change(next);
+  };
+  return (
+    <Folding name="touch" title={locale.startsWith("es") ? title.es : title.en} opened={opened}>
+      {rejected ? (
+        <p role="alert" className="text-caption text-danger">
+          {filters("rejected")}
+        </p>
+      ) : null}
+      {fields.length < 2 ? null : (
+        <PanelSelect
+          label={t("by")}
+          value={field.field}
+          options={fields.map((one) => ({ value: one.field, label: one.label }))}
+          onChange={setAsked}
+        />
+      )}
+      {moved.map((one) => (
+        <PanelSwitch
+          key={one.id}
+          label={t("moves", { filter: name(one) })}
+          checked={one.on}
+          onChange={(on) => apply(moveFilter(document, id, field.field, one.id, on, catalog))}
+        />
+      ))}
+      {moving ? (
+        <p className="text-muted-foreground">{t("moving", { filter: name(moving) })}</p>
+      ) : targets.length === 0 ? (
+        <p className="text-muted-foreground">{t("none")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-muted-foreground">
+            {t("which", { field: field.label })}
+          </legend>
+          {targets.map((target) => (
+            <Target
+              key={target.id}
+              target={target}
+              name={name(target)}
+              comparison={false}
+              onChange={(checked, column) => {
+                const { id: to } = target;
+                apply(filterByTouched(document, id, field.field, to, checked, catalog, column));
+              }}
+            />
+          ))}
+        </fieldset>
+      )}
+    </Folding>
   );
 }
 
@@ -271,14 +561,16 @@ type Worth = (path: string) => unknown;
  * column it is of holds numbers or not; absent, it is of none.
  */
 const doesSomething = (
-  { when, ofNumbers }: EditorPanelField | EditorPanelOption,
+  { when, filled, ofNumbers }: EditorPanelField | EditorPanelOption,
   { widget }: Editing,
   worth: Worth,
   isNumber?: boolean,
 ): boolean => {
   const of = isNumber === undefined ? undefined : isNumber ? "numbers" : "names";
-  const about = { compared: isCompared(widget), of } as const;
+  const fieldsIn = (slot: string) => fieldsOf(widget, slot).length;
+  const about = { compared: isCompared(widget), of, fieldsIn } as const;
   return (
+    (!filled || isFilled(filled, fieldsIn)) &&
     (ofNumbers !== true || isNumber !== false) &&
     when.every((condition) => conditionHolds(condition, worth, about))
   );
@@ -291,7 +583,7 @@ const isDrawn = (
   { widget, type }: Editing,
 ): boolean => {
   const needed = Object.hasOwn(needs, value) ? needs[value] : undefined;
-  return needed === undefined || canBring(widget, type.panel, needed);
+  return needed === undefined || canBring(widget, type, needed);
 };
 
 /** What each loose option is worth: one that cannot be turned on here is off, whatever it says. */
@@ -311,7 +603,7 @@ const isShown = (editing: Editing, option: EditorPanelOption) =>
   doesSomething(option, editing, worthOfAll(editing));
 
 function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
-  const { type, widget, dataset, local } = editing;
+  const { type, widget, dataset, model, local } = editing;
   const t = useTranslations("pages.panel");
   const locale = useLocale();
   const format = useAppFormat();
@@ -341,7 +633,9 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
           ))}
         </Folding>
       )}
-      {type.data?.compare !== true || dataset === null ? null : (
+      {!(type.data?.compare === true && (dataset !== null || model !== null)) &&
+      !(type.data?.before !== undefined && model !== null) &&
+      (model?.sets ?? []).length === 0 ? null : (
         <Folding name={COMPARE_SECTION} title={t("comparison")} opened={opened}>
           <ComparisonFields editing={editing} />
         </Folding>
@@ -366,6 +660,8 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
 
 const SERIES_SECTION = "series";
 const COMPARE_SECTION = "compare";
+const FILTERS_SECTION = "filters";
+const START_SECTION = "start";
 
 /** What is chosen of each one of what the chart draws: its name, its color, its order. */
 function SeriesList({
@@ -407,8 +703,13 @@ function SeriesList({
           return beside ? beside.value : worthOfAll(editing)(path);
         };
         const holds = (condition: EditorCondition) =>
-          conditionHolds(condition, worth, { compared: isCompared(widget) });
-        const applies = ({ when }: EditorPanelOption) => when.every(holds);
+          conditionHolds(condition, worth, {
+            compared: isCompared(widget),
+            fieldsIn: (slot) => fieldsOf(widget, slot).length,
+          });
+        const applies = ({ when, filled }: EditorPanelOption) =>
+          when.every(holds) &&
+          (!filled || isFilled(filled, (slot) => fieldsOf(widget, slot).length));
         const isGray = ({ gray }: EditorPanelOption) =>
           gray === "always" || (gray !== null && holds(gray));
         // The name a person gave is a text; what they left empty is that of its column.
@@ -441,7 +742,7 @@ function SeriesList({
               onClick={() => setOpen(isOpen ? null : index)}
             />
             {isOpen ? (
-              <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
+              <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3 md:gap-2">
                 {values.map(({ option, value }) => {
                   const { control } = option;
                   if (control.kind !== "values" || !applies(option)) return null;
@@ -526,14 +827,16 @@ function FoldButton({
       type="button"
       aria-expanded={isOpen}
       aria-controls={isOpen ? controls : undefined}
-      className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+      className="flex min-h-touch w-full items-center gap-2 px-3 py-1.5 text-left md:min-h-control hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
       onClick={onClick}
     >
       {mark}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-emphasis">{title}</span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate font-emphasis">{title}</span>
         {detail === null ? null : (
-          <span className="truncate text-caption text-muted-foreground">{detail}</span>
+          <span className="max-w-1/2 shrink-0 truncate text-caption text-muted-foreground">
+            {detail}
+          </span>
         )}
       </span>
       <ChevronDown
@@ -620,56 +923,348 @@ function SeriesMark({
   return <span aria-hidden className={`h-0.75 w-4 shrink-0 rounded-pill ${fill}`} />;
 }
 
+/** What a comparison is called in a list: one of the usual ones, or the control that says it. */
+const FIXED = ["previous_period", "previous_year"] as const;
+const SHIFT_UNIT_NAMES = ["day", "week", "month", "year"] as const;
+const SHIFT_AMOUNT = {
+  kind: "number",
+  required: true,
+  integer: true,
+  nullable: false,
+  minimum: 1,
+  maximum: MAX_SHIFT,
+  fallback: null,
+} as const;
+
+/** The controls of the page that say something of that kind, with the name whoever reads sees. */
+function sayingControls(document: DocumentObject, kind: "comparison" | "set" | "days") {
+  const variables = isDict(document.variables) ? document.variables : {};
+  const says = ({ kind: own, variable }: FilterControl) => {
+    const declared = variables[variable];
+    return kind === "days" ? isDict(declared) && declared.type === "date_range" : own === kind;
+  };
+  return filterControls(document)
+    .filter(says)
+    .map(({ variable, title }) => {
+      const declared = variables[variable];
+      const label = isDict(declared) && typeof declared.label === "string" ? declared.label : null;
+      return { name: variable, label: title ?? label ?? variable };
+    });
+}
+
+/** Of one source or the other: what it is compared with, and which set of its model it looks at. */
 function ComparisonFields({ editing }: { editing: Editing }) {
-  const { document, id, type, widget, dataset, change } = editing;
+  const { type, widget, dataset, model } = editing;
+  const t = useTranslations("pages.panel");
+  const period = comparedPeriod(type, widget, dataset);
+  const missing = model === null ? null : missingInModel(widget, model);
+  const compares = type.data?.compare === true;
+  return (
+    <>
+      {!compares ? null : dataset !== null && period === null ? (
+        <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>
+      ) : missing === "date" ? (
+        <p className="text-caption text-muted-foreground">{t("noDate")}</p>
+      ) : (
+        <Comparing editing={editing} period={period} waits={missing === "filter"} />
+      )}
+      {type.data?.before === undefined || model === null || missing === "date" ? null : (
+        <LookingBack editing={editing} starting={type.data.before} />
+      )}
+      {(model?.sets ?? []).length === 0 ? null : (
+        <>
+          <Within editing={editing} />
+          <WhoIsIn editing={editing} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** How far back it also looks, before the period chosen (ADR 0457). */
+function LookingBack({ editing, starting }: { editing: Editing; starting: number }) {
+  const { document, id, widget, numbers, change } = editing;
+  const t = useTranslations("pages.panel");
+  const before = lookBackOf(widget);
+  const set = (next: LookBack | null) => change(setLookBack(document, id, next));
+  return (
+    <>
+      <PanelSwitch
+        label={t("lookBack")}
+        checked={before !== null}
+        onChange={(on) => set(on ? { amount: starting } : null)}
+      />
+      {before === null ? null : (
+        <div className="grid grid-cols-2 gap-2">
+          <PanelNumber
+            label={t("howFarBack")}
+            value={before.amount}
+            control={SHIFT_AMOUNT}
+            numbers={numbers}
+            onChange={(amount) => {
+              if (amount !== null) set({ ...before, amount });
+            }}
+          />
+          <PanelSelect
+            label={t("shiftUnit")}
+            value={before.unit ?? ""}
+            options={[
+              { value: "", label: t("asItIsCut") },
+              ...LOOK_BACK_UNITS.map((unit) => ({
+                value: unit,
+                label: t(`shiftUnits.${unit}`, { amount: before.amount }),
+              })),
+            ]}
+            onChange={(value) => {
+              const unit = LOOK_BACK_UNITS.find((one) => one === value);
+              set({ amount: before.amount, ...(unit === undefined ? {} : { unit }) });
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The other period something is looked at in, as it is chosen: a usual one, a shift, or what a control says. */
+function AgainstFields({
+  editing,
+  label,
+  against,
+  none,
+  onChange,
+  children,
+}: {
+  editing: Editing;
+  label: string;
+  against: Against | "other" | null;
+  /** What choosing none means; without it, one is always chosen. */
+  none?: string;
+  onChange: (against: Against | null) => void;
+  /** What goes after the period and only with it. */
+  children?: ReactNode;
+}) {
+  const { document, numbers } = editing;
   const t = useTranslations("pages.panel");
   const gallery = useTranslations("pages.gallery");
-  const comparison = comparisonOf(widget);
-  const period = comparedPeriod(type, widget, dataset);
-  if (dataset === null) return null;
-  if (period === null) {
-    return <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>;
-  }
-  const set = (against: Comparison | null, range = period) =>
-    change(setComparison(document, id, dataset, against, range));
-  const periods = periodParameters(dataset);
+  const controls = sayingControls(document, "comparison");
+  const shift =
+    against !== null && against !== "other" && against.kind === "shift" ? against : null;
+  const chosen =
+    against === null
+      ? ""
+      : against === "other"
+        ? "other"
+        : against.kind === "variable"
+          ? `variable:${against.name}`
+          : against.kind;
+  const choose = (value: string) => {
+    const fixed = FIXED.find((one) => one === value);
+    const control = controls.find(({ name }) => `variable:${name}` === value);
+    if (value === "") onChange(null);
+    else if (fixed !== undefined) onChange({ kind: fixed });
+    else if (value === "shift") onChange(STARTING_SHIFT);
+    else if (control !== undefined) onChange({ kind: "variable", name: control.name });
+  };
+  const options = [
+    ...(none === undefined ? [] : [{ value: "", label: none }]),
+    ...FIXED.map((kind) => ({ value: kind, label: gallery(`comparison.${kind}`) })),
+    { value: "shift", label: t("shift") },
+    ...controls.map(({ name, label: control }) => ({
+      value: `variable:${name}`,
+      label: t("whatControlSays", { name: control }),
+    })),
+  ];
+  return (
+    <>
+      <PanelSelect
+        label={label}
+        value={chosen}
+        options={[
+          ...(options.some((one) => one.value === chosen)
+            ? []
+            : [{ value: chosen, label: t("otherComparison") }]),
+          ...options,
+        ]}
+        onChange={choose}
+      />
+      {shift === null ? null : (
+        <div className="grid grid-cols-2 gap-2">
+          <PanelNumber
+            label={t("howLong")}
+            value={shift.amount}
+            control={SHIFT_AMOUNT}
+            numbers={numbers}
+            onChange={(amount) => {
+              if (amount !== null) onChange({ ...shift, amount });
+            }}
+          />
+          <PanelSelect
+            label={t("shiftUnit")}
+            value={shift.unit}
+            options={SHIFT_UNIT_NAMES.map((unit) => ({
+              value: unit,
+              label: t(`shiftUnits.${unit}`, { amount: shift.amount }),
+            }))}
+            onChange={(unit) => onChange({ ...shift, unit: unit as typeof shift.unit })}
+          />
+        </div>
+      )}
+      {against === null ? null : children}
+    </>
+  );
+}
+
+function Comparing({
+  editing,
+  period,
+  waits,
+}: {
+  editing: Editing;
+  /** Which parameter of its dataset moves; `null`, of a model: its date. */
+  period: string | null;
+  /** Nothing of the page says which period is looked at yet. */
+  waits: boolean;
+}) {
+  const { document, id, type, widget, dataset, model, change } = editing;
+  const t = useTranslations("pages.panel");
+  const gallery = useTranslations("pages.gallery");
+  const against = againstOf(widget);
+  // Who is in its sets stays as the rest of the page shows it, also when it is no longer compared.
+  const compare = (next: typeof document) => change(settleSets(next, id, model));
+  const set = (next: Against | null, range = period ?? undefined) =>
+    compare(setComparison(document, id, dataset, next, range));
+  const periods = dataset === null ? [] : periodParameters(dataset);
   return (
     <>
       <PanelSwitch
         label={t("compare")}
-        checked={comparison !== null}
-        onChange={(on) => set(on ? "previous_period" : null)}
+        checked={against !== null}
+        onChange={(on) =>
+          on ? compare(turnComparisonOn(document, id, dataset, period ?? undefined)) : set(null)
+        }
       />
-      {comparison === null ? null : (
+      {against === null ? null : (
         <>
-          <PanelSelect
+          {waits ? <p className="text-caption text-muted-foreground">{t("noFilter")}</p> : null}
+          <AgainstFields
+            editing={editing}
             label={t("against")}
-            value={comparison}
-            options={[
-              ...(comparison === "other" ? [{ value: "other", label: t("otherComparison") }] : []),
-              ...GALLERY_COMPARISONS.map((kind) => ({
-                value: kind,
-                label: gallery(`comparison.${kind}`),
-              })),
-            ]}
-            onChange={(kind) => {
-              if (kind !== "other") set(kind as Comparison);
-            }}
+            against={against}
+            onChange={(next) => set(next)}
           />
-          {periods.length > 1 && comparison !== "other" ? (
+          {periods.length > 1 && against !== "other" && period !== null ? (
             <PanelSelect
               label={gallery("comparePeriod")}
               value={period}
               options={periods.map((one) => ({ value: one.name, label: one.label ?? one.name }))}
-              onChange={(range) => set(comparison, range)}
+              onChange={(range) => set(against, range)}
             />
           ) : null}
+          <PanelSwitch
+            label={t("samePoint")}
+            checked={stopsAtSamePoint(widget)}
+            onChange={(on) => compare(setSamePoint(document, id, on))}
+          />
           {type.panel?.compare.map((option) => (
             <OptionField key={option.option} editing={editing} option={option} />
           ))}
         </>
       )}
     </>
+  );
+}
+
+/**
+ * In which periods its sets are looked at (ADR 0467): in its days and in the ones it is compared with or,
+ * to speak of the same ones as the rest of the page, in others.
+ */
+function WhoIsIn({ editing }: { editing: Editing }) {
+  const { document, id, widget, model, change } = editing;
+  const t = useTranslations("pages.panel");
+  if (model === null || !looksAtSets(widget?.modelData, model)) return null;
+  if (missingInModel(widget, model) === "date") return null;
+  const followed = daysFollowed(widget?.modelData, model);
+  const during = setsDuringOf(widget);
+  // Its own days are already those of that control: there is nothing to choose between them.
+  const days = sayingControls(document, "days").filter(({ name }) => name !== followed);
+  return (
+    <>
+      {days.length === 0 && during === null ? null : (
+        <PanelSelect
+          label={t("setsDuring")}
+          value={during ?? ""}
+          options={[
+            ...(during === null || days.some(({ name }) => name === during)
+              ? []
+              : [{ value: during, label: t("otherComparison") }]),
+            {
+              value: "",
+              label: t(
+                missingInModel(widget, model) === "filter" ? "setsDuringAll" : "setsDuringOwn",
+              ),
+            },
+            ...days.map(({ name, label }) => ({
+              value: name,
+              label: t("whatControlSays", { name: label }),
+            })),
+          ]}
+          onChange={(name) => change(setSetsDuring(document, id, name === "" ? null : name))}
+        />
+      )}
+      <AgainstFields
+        editing={editing}
+        label={t("setsPeriod")}
+        against={setsAgainstOf(widget)}
+        none={t(
+          periodAgainst(isDict(widget?.modelData) ? widget.modelData.compare : undefined) === null
+            ? "setsPeriodNone"
+            : "setsPeriodSame",
+        )}
+        onChange={(next) => change(setSetsAgainst(document, id, next))}
+      >
+        <PanelSwitch
+          label={t("setsSamePoint")}
+          checked={setsStopAtSamePoint(widget)}
+          onChange={(on) => change(setSetsSamePoint(document, id, on))}
+        />
+      </AgainstFields>
+    </>
+  );
+}
+
+/** Which set of its model the widget looks at, or the control that says it (ADR 0430). */
+function Within({ editing }: { editing: Editing }) {
+  const { document, id, widget, model, change } = editing;
+  const t = useTranslations("pages.panel");
+  const within = withinOf(widget);
+  const offered = [
+    ...(model?.sets ?? []).map(({ name, label }) => ({ kind: "value" as const, name, label })),
+    ...sayingControls(document, "set").map(({ name, label }) => ({
+      kind: "variable" as const,
+      name,
+      label: t("whatControlSays", { name: label }),
+    })),
+  ];
+  const key = (one: WithinSet) => `${one.kind}:${one.name}`;
+  const chosen = within === null ? "" : within === "other" ? "other" : key(within);
+  return (
+    <PanelSelect
+      label={t("within")}
+      value={chosen}
+      options={[
+        ...(chosen === "" || offered.some((one) => key(one) === chosen)
+          ? []
+          : [{ value: chosen, label: t("otherComparison") }]),
+        { value: "", label: t("withinAll") },
+        ...offered.map((one) => ({ value: key(one), label: one.label })),
+      ]}
+      onChange={(value) => {
+        const next = offered.find((one) => key(one) === value);
+        if (value !== "" && next === undefined) return;
+        change(setWithin(document, id, next ? { kind: next.kind, name: next.name } : null, model));
+      }}
+    />
   );
 }
 
@@ -683,6 +1278,29 @@ function OptionField({ editing, option }: { editing: Editing; option: EditorPane
   if (control.kind === "values") return null;
   if (control.kind === "items") return <ItemsField editing={editing} option={option} />;
   if (!isShown(editing, option)) return null;
+  if (control.kind === "set") {
+    const given = optionOf(widget, option.option);
+    return (
+      <PanelPicks
+        label={local(option.label)}
+        values={control.values}
+        chosen={
+          Array.isArray(given)
+            ? control.values.filter((value) => given.includes(value))
+            : control.fallback
+        }
+        minimum={control.minimum}
+        maximum={control.maximum}
+        names={(value) => {
+          const name = option.valueLabels[value];
+          return name ? local(name) : value;
+        }}
+        onChange={(chosen) =>
+          change(setOption(document, id, option.option, chosen, control.fallback))
+        }
+      />
+    );
+  }
   if (option.names) {
     return (
       <PlaceSelect
@@ -861,7 +1479,7 @@ function PlacedFields({
 function ItemsField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
   const { document, id, widget, change } = editing;
   if (option.control.kind !== "items") return null;
-  const { fallback } = option.control;
+  const { fallback, identity } = option.control;
   const given = optionOf(widget, option.option) ?? fallback;
   return (
     <ItemsList
@@ -870,9 +1488,15 @@ function ItemsField({ editing, option }: { editing: Editing; option: EditorPanel
       path={option.option}
       around={worthOfAll(editing)}
       items={Array.isArray(given) ? given.filter(isDict) : []}
-      onStore={(next, about) =>
-        change(setOption(document, id, option.option, next, fallback), about)
-      }
+      onStore={(next, about) => {
+        const items = identity === undefined ? next : identified(next, identity, option.option);
+        change(
+          option.areas
+            ? setAreas(document, id, items, editing.types)
+            : setOption(document, id, option.option, items, fallback),
+          about,
+        );
+      }}
     />
   );
 }
@@ -975,7 +1599,8 @@ function ItemsList({
         onChange={(next, key) => write(index, next, key)}
         canMove={(step) => settled(index) && settled(index + step)}
         onMove={option.ordered ? (step) => move(index, index + step) : null}
-        onRemove={() => remove(index)}
+        // A container always has an area.
+        onRemove={option.areas && items.length < 2 && index === 0 ? null : () => remove(index)}
       />
     );
   };
@@ -1034,7 +1659,8 @@ function ItemFields({
   canMove: (step: Step) => boolean;
   /** `null`: the order of the list is not seen. */
   onMove: ((step: Step) => void) | null;
-  onRemove: () => void;
+  /** `null`: it cannot be without it. */
+  onRemove: (() => void) | null;
 }) {
   const { local } = editing;
   const t = useTranslations("pages.panel");
@@ -1057,13 +1683,15 @@ function ItemFields({
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 text-caption">
         {onMove === null ? null : <MoveButtons canMove={canMove} onMove={onMove} />}
-        <button
-          type="button"
-          className="min-h-control font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
-          onClick={onRemove}
-        >
-          {t("remove")}
-        </button>
+        {onRemove === null ? null : (
+          <button
+            type="button"
+            className="min-h-control font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
+            onClick={onRemove}
+          >
+            {t("remove")}
+          </button>
+        )}
       </div>
     </fieldset>
   );
@@ -1160,7 +1788,7 @@ function FieldsGrid({
     return alone;
   });
   return (
-    <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+    <div className="grid grid-cols-2 gap-x-2 gap-y-3 md:gap-y-2">
       {shown.map((field, at) => {
         const set = (value: unknown) => onChange(field.key, value, field.control);
         const label = local(field.label);

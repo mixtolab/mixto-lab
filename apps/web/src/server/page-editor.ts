@@ -14,6 +14,7 @@ import {
   type PanelCondition,
   type PanelControl,
   panelControl,
+  placedControl,
   seriesLists,
   type WidgetRegistry,
   type WidgetVersion,
@@ -28,13 +29,14 @@ import type {
   EditorDataset,
   EditorModel,
   EditorNamed,
+  EditorNamedAreas,
   EditorPanel,
   EditorPanelOption,
   EditorTotals,
   EditorTrend,
   EditorWidgetType,
 } from "@/lib/page-editor/model";
-import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
+import { modelFields, modelJoins, modelSets, modelTables } from "@/lib/page-editor/model-fields";
 import { keptColumns } from "./data-access";
 import { type DataModelDeps, datasetsOf, listDataModels, publishedDataModels } from "./data-models";
 import { type DatasetDeps, listDatasets, MAX_LIST_LIMIT } from "./datasets";
@@ -132,6 +134,16 @@ function alongsideOf(
   };
 }
 
+/** The option whoever builds the page names the areas of a container in, or `null` if there is none. */
+function namedAreas(version: WidgetVersion, schema: unknown): EditorNamedAreas | null {
+  const { areas } = version;
+  if (areas?.kind !== "option") return null;
+  const control = panelControl(schema, areas.option);
+  const fields = control?.kind === "items" ? Object.entries(control.fields) : [];
+  const named = fields.find(([, field]) => field.kind === "text");
+  return { option: areas.option, key: areas.key, label: named?.[0] ?? areas.key };
+}
+
 /** The panel a type declares, with the control and the names of each option (ADR 0329). */
 function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   const { panel } = version;
@@ -142,6 +154,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     not: declared.not,
     orCompared: declared.orCompared,
     orOf: declared.orOf,
+    orFilled: declared.orFilled,
     or: declared.or && condition(declared.or),
   });
   const grayOf = (path: string) => {
@@ -154,10 +167,12 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     label: panel.labels?.[path] ?? version.optionLabels[path] ?? { es: path, en: path },
     valueLabels: version.valueLabels[valuePath] ?? {},
     when: conditionsOf(panel.when?.[path]).map(condition),
+    filled: panel.filled?.[path] ?? null,
     gray: grayOf(path),
     empty: panel.empty?.[path] ?? null,
   });
   const lists = seriesLists(panel);
+  const areas = namedAreas(version, schema);
   const places = lists.flatMap((one) => one.places ?? []);
   const about = (path: string) => ({
     ofNumbers: panel.ofNumbers?.[path] ?? null,
@@ -184,11 +199,12 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     return {
       option: key,
       control,
-      ...names(path, control.kind === "values" ? `${path}.*` : path),
+      ...names(path, control.kind === "values" || control.kind === "set" ? `${path}.*` : path),
       ...about(path),
       add: panel.add?.[path] ?? null,
       multiline: panel.multiline?.includes(path) ?? false,
       ordered: panel.ordered?.includes(path) ?? false,
+      ...(areas?.option === path ? { areas: true as const } : {}),
       names: slotNamed(path),
       fields: fields.map(([name, field]) => {
         const at = `${path}.*.${name}`;
@@ -207,7 +223,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   };
   const read = (options: readonly string[]): EditorPanelOption[] =>
     options.flatMap((option) => {
-      const control = panelControl(schema, option);
+      const control = placedControl(panel, schema, option);
       return control === null ? [] : [optionOf(option, option, control)];
     });
   return {
@@ -261,6 +277,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         category: manifest.category,
         icon: manifest.icon,
         areas: version.areas?.kind === "fixed" ? Object.keys(version.areas.names) : null,
+        areasFrom: namedAreas(version, optionSchema),
         data:
           data === null
             ? null
@@ -268,15 +285,22 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
                 required: data.required,
                 slots: Object.entries(data.slots).map(([name, { alongside: _, ...slot }]) => {
                   const alongside = alongsideOf(version, optionSchema, name);
-                  return { name, ...slot, ...(alongside === null ? {} : { alongside }) };
+                  return {
+                    name,
+                    ...slot,
+                    ...(data.compare ? { compares: true as const } : {}),
+                    ...(alongside === null ? {} : { alongside }),
+                  };
                 }),
                 // What belongs to a model is a single result and always carries some metric.
                 model:
                   Object.values(data.extra).every((extra) => !extra.required) &&
                   Object.values(data.slots).some((slot) => slot.roles.includes("measure")),
                 compare: data.compare,
+                ...(data.before === undefined ? {} : { before: data.before }),
                 trend: trendOf(data),
                 totals: totalsOf(data, version.panel),
+                ...(data.wholes === undefined ? {} : { wholes: Object.keys(data.wholes) }),
                 asked: askedBy(version, optionSchema),
               },
         sizes: {
@@ -292,10 +316,14 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         writes: version.events.change?.value ?? [],
         panel: panelOf(version, optionSchema),
         events: Object.fromEntries(
-          Object.entries(version.events).map(([name, { point }]) => [name, { point }]),
+          Object.entries(version.events).map(([name, { label, point, value }]) => [
+            name,
+            { label, point, fields: value.includes("field") },
+          ]),
         ),
         clears: version.events.clear !== undefined,
         ...(version.starts === undefined ? {} : { starts: version.starts }),
+        ...(version.startsCompared === true ? { startsCompared: true as const } : {}),
         optionSchema,
       },
     ];
@@ -338,12 +366,13 @@ export async function editorDatasets(
     const raw = definitions.get(d.version);
     if (raw === undefined) return [];
     const definition = datasetDefinitionDocument.parse(raw).value;
+    const closed = kept(d.id, definition.columns);
     return [
       {
         id: d.id,
         name: d.name,
         columns: definition.columns.map(
-          ({ name, type, label, role, format, decimals, currency, unit, dateUnit }) => ({
+          ({ name, type, label, role, format, decimals, currency, unit, dateUnit, formula }) => ({
             name,
             type,
             label,
@@ -353,7 +382,8 @@ export async function editorDatasets(
             unit,
             ...(currency ? { currency } : {}),
             ...(dateUnit ? { dateUnit } : {}),
-            ...(kept(d.id, name) ? { hidden: true } : {}),
+            ...(formula ? { calculated: true } : {}),
+            ...(closed.has(name) ? { hidden: true } : {}),
           }),
         ),
         source:
@@ -424,18 +454,20 @@ export async function editorModels(
   const columns = new Map(
     [...datasets].map(([id, one]) => [id, one.published?.definition.columns ?? []]),
   );
+  const closed = new Map([...columns].map(([id, all]) => [id, kept(id, all)]));
   return readable.map(({ id, name, model }) => ({
     id,
     name,
     fields: modelFields(model, columns, order).map((field) =>
       (field.columns ?? []).some(({ table, column }) =>
-        kept(model.tables[table]?.datasetId ?? "", column),
+        closed.get(model.tables[table]?.datasetId ?? "")?.has(column),
       )
         ? { ...field, hidden: true }
         : field,
     ),
     tables: modelTables(model),
     joins: modelJoins(model),
+    sets: modelSets(model),
     currencies:
       model.rates === undefined
         ? []

@@ -3,8 +3,6 @@ import type { PanelValueControl } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import {
   canMoveSeries,
-  comparedPeriod,
-  comparisonOf,
   convert,
   fieldsOf,
   firstPlace,
@@ -15,7 +13,6 @@ import {
   placeItem,
   placeValue,
   removeField,
-  setComparison,
   setField,
   setHeight,
   setModelField,
@@ -199,6 +196,21 @@ describe("how tall a widget is", () => {
     });
   });
 
+  it("leaves no gap under it because another at its side is taller", () => {
+    const before = placed({
+      a: [0, 0, 6, 4],
+      tall: [6, 0, 6, 6],
+      c: [0, 4, 6, 4],
+      d: [6, 6, 6, 3],
+    });
+    expect(boxesOf(setHeight(before, "a", 2))).toEqual({
+      a: [0, 0, 6, 2],
+      tall: [6, 0, 6, 6],
+      c: [0, 2, 6, 4],
+      d: [6, 6, 6, 3],
+    });
+  });
+
   it("only moves those of its own grid, and leaves alone one without a layout", () => {
     const inside = placed({ tabs: [0, 0, 12, 6], a: [0, 0, 12, 4], c: [0, 4, 12, 3] }, ["a", "c"]);
     expect(boxesOf(setHeight(inside, "a", 5))).toEqual({
@@ -275,7 +287,7 @@ describe("the fields of a dataset", () => {
       { kind: "column", column: "temperature", agg: "min" },
       { kind: "fixed", name: "rows" },
       { kind: "fixed", name: "range" },
-      { kind: "fixed", name: "metric" },
+      { kind: "fixed", name: "metric", chosen: true },
     ]);
   });
 
@@ -619,7 +631,7 @@ describe("a model", () => {
 
   it("changes the metric and how often, and keeps its filters and its order", () => {
     const document = asking();
-    const choice = modelChoiceOf(chart(document), MODEL);
+    const choice = modelChoiceOf(document, chart(document), MODEL);
     if (choice === null) throw new Error("no choice");
     const rain = setModelField(document, "chart", TYPE, choice, "values", 0, "rain");
     expect(chart(rain).modelData).toEqual({
@@ -652,46 +664,8 @@ describe("a model", () => {
 
   it("is not written again if it asks for something that is not offered", () => {
     const hidden = asking({ measures: ["secret"], slots: { axis: ["date"], values: ["secret"] } });
-    expect(modelChoiceOf(chart(hidden), MODEL)).toBeNull();
-    expect(modelChoiceOf(chart(asking()), null)).toBeNull();
-  });
-});
-
-describe("comparing", () => {
-  it("takes a period of the page, and stopping leaves the figures as they were", () => {
-    const before = page();
-    expect(comparedPeriod(TYPE, chart(before), DATASET)).toBe("period");
-    expect(comparisonOf(chart(before))).toBeNull();
-    const next = setComparison(before, "chart", DATASET, "previous_year", "period");
-    expect(comparisonOf(chart(next))).toBe("previous_year");
-    expect(dataOf(next).compare).toEqual({ against: { kind: "previous_year" } });
-    expect(dataOf(next).params).toEqual({ period: { kind: "variable", name: "period" } });
-    expect(next.variables).toMatchObject({ period: { type: "date_range" } });
-    const off = setComparison(next, "chart", DATASET, null, "period");
-    expect(dataOf(off)).not.toHaveProperty("compare");
-  });
-
-  it("with two periods says which, and does not touch a value that is already given", () => {
-    const dataset = { ...DATASET, parameters: [period, { ...period, name: "other" }] };
-    const given = { other: { kind: "value", value: null } };
-    const document = page({ data: { ...dataOf(page()), params: given } });
-    const next = setComparison(document, "chart", dataset, "previous_period", "other");
-    expect(dataOf(next).compare).toEqual({
-      against: { kind: "previous_period" },
-      rangeParam: "other",
-    });
-    expect(dataOf(next).params).toEqual(given);
-    expect(comparedPeriod(TYPE, chart(next), dataset)).toBe("other");
-  });
-
-  it("is not offered without a period, without figures or if the type does not show it", () => {
-    const none = { ...DATASET, parameters: [] };
-    expect(comparedPeriod(TYPE, chart(page()), none)).toBeNull();
-    expect(comparedPeriod(TYPE, chart(page({ data: { shape: {} } })), DATASET)).toBeNull();
-    const plain = { ...TYPE, data: { ...TYPE.data, compare: false } } as EditorWidgetType;
-    expect(comparedPeriod(plain, chart(page()), DATASET)).toBeNull();
-    const code = page({ data: { ...dataOf(page()), compare: { against: { kind: "variable" } } } });
-    expect(comparisonOf(chart(code))).toBe("other");
+    expect(modelChoiceOf(hidden, chart(hidden), MODEL)).toBeNull();
+    expect(modelChoiceOf(asking(), chart(asking()), null)).toBeNull();
   });
 });
 

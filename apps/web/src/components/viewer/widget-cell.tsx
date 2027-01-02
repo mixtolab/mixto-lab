@@ -6,9 +6,11 @@
  * late) comes from the common catalog (D5). No type is named here.
  */
 import type { ChartSurface } from "@mixto/core";
-import type { DataModelNoticeCode } from "@mixto/core/data-model";
+import type { DataModelErrorCode, DataModelNoticeCode } from "@mixto/core/data-model";
+import { tolerantFormatter } from "@mixto/core/format";
 import { Skeleton } from "@mixto/ui";
 import type {
+  WidgetData,
   WidgetEventDetail,
   WidgetFormat,
   WidgetImages,
@@ -20,6 +22,7 @@ import type {
 import { CellHeadProvider } from "@mixto/widgets-kit/cell-head";
 import { ChartSurfaceContext, ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
 import { EntranceStage, useEntranceMemory } from "@mixto/widgets-kit/entrance-stage";
+import { columnLabel } from "@mixto/widgets-kit/name";
 import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentType,
@@ -39,7 +42,7 @@ import type { ComponentLoader } from "@/lib/component-loader";
 import { dataView, type WidgetDataState } from "@/lib/viewer/data-state";
 import { widgetInteractionView } from "@/lib/viewer/interactions";
 import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
-import { DATA_SHAPE_CAUSES, type WidgetFormula } from "@/lib/viewer/protocol";
+import { DATA_SHAPE_CAUSES, SET_NOTICES, type WidgetFormula } from "@/lib/viewer/protocol";
 import { useNearViewport } from "./use-near-viewport";
 import { WidgetBoundary } from "./widget-boundary";
 
@@ -57,7 +60,34 @@ const DATA_NOTICES = [
   "empty_operands",
   // A formula with `COMPARED` or `CHANGE` in a widget that is compared with nothing (ADR 0283).
   "comparison_required",
-] as const satisfies readonly (DataModelNoticeCode | "comparison_required")[];
+  // Why a measure goes empty, when there is something to say of it (ADR 0430).
+  ...SET_NOTICES,
+] as const satisfies readonly (DataModelNoticeCode | DataModelErrorCode)[];
+
+/** The days of some photos, as the workspace writes its dates. */
+function writtenDates(dates: readonly string[], format: WidgetFormat): string {
+  const write = tolerantFormatter(format.environment).of({ kind: "date", dateStyle: "medium" });
+  return dates
+    .map((date) => {
+      const written = write(date);
+      return written.ok ? written.text : date;
+    })
+    .join(", ");
+}
+
+/** What those columns are called, of the ones the widget has and somebody gave a name to. */
+function calledIn(data: WidgetData | null, names: readonly string[]): string {
+  const columns = data?.main?.columns ?? [];
+  return names
+    .flatMap(
+      (name) =>
+        columnLabel(
+          columns.find((one) => one.name === name),
+          null,
+        ) ?? [],
+    )
+    .join(", ");
+}
 
 export type ViewComponent = ComponentType<WidgetViewProps<ReactNode>>;
 
@@ -66,32 +96,39 @@ type Loaded =
   | { readonly kind: "ready"; readonly component: ViewComponent }
   | { readonly kind: "failed" };
 
-/** The component of the type, from when the cell gets near. `retry` asks for it again. */
+const LOADING: Loaded = { kind: "loading" };
+
+/**
+ * The component of the type, from when the cell wants it. `retry` asks for it again. A widget that
+ * becomes of another type while it is edited starts over: what it has is of the previous one.
+ */
 function useWidgetComponent(
   loader: ComponentLoader<ViewComponent>,
   type: string,
   wanted: boolean,
 ): { loaded: Loaded; retry: () => void } {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
+  const [found, setFound] = useState<{ type: string; loaded: Loaded }>({ type, loaded: LOADING });
+  const loaded = found.type === type ? found.loaded : LOADING;
   // It is asked for while it is «cargando»: retrying is going back to that state.
   const pending = wanted && loaded.kind === "loading";
   useEffect(() => {
     if (!pending) return;
     let current = true;
+    const keep = (next: Loaded) => {
+      if (current) setFound({ type, loaded: next });
+    };
     loader.load(type).then(
-      (component) => {
-        if (current) setLoaded({ kind: "ready", component });
-      },
+      (component) => keep({ kind: "ready", component }),
       (error: unknown) => {
         console.error(error);
-        if (current) setLoaded({ kind: "failed" });
+        keep({ kind: "failed" });
       },
     );
     return () => {
       current = false;
     };
   }, [loader, type, pending]);
-  return { loaded, retry: () => setLoaded({ kind: "loading" }) };
+  return { loaded, retry: () => setFound({ type, loaded: LOADING }) };
 }
 
 /** What the page editor puts on a cell, drawn by the editor's own code (ADR 0329). */
@@ -128,6 +165,11 @@ export interface WidgetCellProps {
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
+  /**
+   * The cell is on the page, and whether what it holds is too, if it is a container; `null` when it goes
+   * away. Its data are asked for from then on (ADR 0459).
+   */
+  readonly onSight?: ((id: string, drawn: boolean | null) => void) | undefined;
   /** Only in the page editor. */
   readonly editing?: CellEditing | undefined;
   /** It goes inside a panel that already is its card (the home, ADR 0306). */
@@ -180,19 +222,35 @@ const FRAMES = {
  * is what is read first, and the title goes to the end of the line as what it is about.
  */
 export const TITLE_CLASS =
-  "min-w-0 text-body font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
+  "min-w-0 text-body-large font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
 export function WidgetCell(props: WidgetCellProps) {
-  const { widget, editing } = props;
+  const { widget, editing, onSight, loader } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
+  const container = widget.areas !== null;
+  // Nothing in its place is also said with `null`, as with everything that is drawn.
+  const instead = editing?.instead ?? null;
+  const draws = widget.status === "ready" && instead === null;
+  // A container does not wait to be near: it weighs little, and until it is drawn nobody knows what it
+  // holds is seen. Each one of those waits on its own.
+  const component = useWidgetComponent(loader, widget.type, draws && (near || container));
+  const drawn = !container || !draws || component.loaded.kind !== "loading";
+  useEffect(() => {
+    onSight?.(widget.id, drawn);
+    return () => onSight?.(widget.id, null);
+  }, [onSight, widget.id, drawn]);
   const behind = useContext(ChartSurfaceContext);
-  // The two ends of the title line, which the widget may fill (ADR 0311).
+  // The places of the title line that the widget may fill (ADR 0311 and 0424).
   const [lead, setLead] = useState<HTMLElement | null>(null);
+  const [beside, setBeside] = useState<HTMLElement | null>(null);
   const [aside, setAside] = useState<HTMLElement | null>(null);
-  const titled = widget.title !== null && widget.frame !== "bare";
-  const head = useMemo(() => (titled ? { lead, aside } : null), [titled, lead, aside]);
+  const title = widget.frame === "bare" ? null : widget.title;
+  const head = useMemo(
+    () => (title === null ? null : { title, lead, beside, aside }),
+    [title, lead, beside, aside],
+  );
   const bare = widget.frame === "bare";
   // Anything that does not say otherwise is a card.
   const panel = props.inPanel && widget.frame !== "plain" && widget.frame !== "text" && !bare;
@@ -213,17 +271,24 @@ export function WidgetCell(props: WidgetCellProps) {
           {widget.title}
         </h2>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div ref={setLead} className="peer flex min-w-0 items-center gap-2 empty:hidden" />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div
+            ref={setLead}
+            className="peer flex min-w-0 items-center gap-2 self-center empty:hidden"
+          />
           <h2 id={heading} className={TITLE_CLASS}>
             {widget.title}
           </h2>
-          <div ref={setAside} className="ml-auto flex min-w-0 items-center gap-2 empty:hidden" />
+          <div ref={setBeside} className="flex min-w-0 items-baseline empty:hidden" />
+          <div
+            ref={setAside}
+            className="ml-auto flex min-w-0 items-center gap-2 self-center empty:hidden"
+          />
         </div>
       )}
       <CellHeadProvider value={head}>
         <ChartSurfaceProvider surface={frame.surface ?? behind}>
-          {editing?.instead ?? <WidgetBody {...props} near={near} cell={ref} />}
+          {instead ?? <WidgetBody {...props} {...component} cell={ref} />}
         </ChartSurfaceProvider>
       </CellHeadProvider>
     </section>
@@ -233,7 +298,8 @@ export function WidgetCell(props: WidgetCellProps) {
 function WidgetBody({
   widget,
   data,
-  loader,
+  loaded,
+  retry,
   format,
   onRetryData,
   variables,
@@ -242,9 +308,9 @@ function WidgetBody({
   orphans,
   imageSource,
   period,
-  near,
   cell,
-}: WidgetCellProps & { near: boolean; cell: RefObject<HTMLElement | null> }) {
+}: WidgetCellProps &
+  ReturnType<typeof useWidgetComponent> & { cell: RefObject<HTMLElement | null> }) {
   const t = useTranslations("viewer");
   const states = useTranslations("dataStates");
   const locale = useLocale();
@@ -252,7 +318,6 @@ function WidgetBody({
   const available = widget.status === "ready";
   const view = widget.hasData ? dataView(data) : null;
   const drawable = available && (view === null || view.instead === null);
-  const { loaded, retry } = useWidgetComponent(loader, widget.type, available && near);
   const result = view?.data?.main ?? null;
   const interactions = useMemo<WidgetInteractions>(
     () => ({
@@ -326,26 +391,43 @@ function WidgetBody({
     />
   );
 
-  // What a figure has in particular (ADR 0246 and 0274) is said next to it.
-  const notices = DATA_NOTICES.filter((code) => view?.notices?.includes(code));
+  // What a figure has in particular (ADR 0246 and 0274) is said next to it. Of those left empty, which ones,
+  // as the widget calls them: one that it does not draw is not a name for whoever looks.
+  const empty = calledIn(data?.kind === "ready" ? data.data : null, view?.emptyFigures ?? []);
+  const saidOf = (code: (typeof DATA_NOTICES)[number]): string => {
+    if (code === "photo_date" && view?.photos?.length) {
+      return t("photoOf", { dates: writtenDates(view.photos, format) });
+    }
+    return code === "empty_operands" && empty !== ""
+      ? t("emptyFigures", { names: empty })
+      : t(`notices.${code}`);
+  };
+  const said = DATA_NOTICES.filter((code) => view?.notices?.includes(code)).map(
+    (code): [string, string] => [code, saidOf(code)],
+  );
+  if (view?.emptyVariables?.length) {
+    const names = view.emptyVariables
+      .map((name) => variables.find((one) => one.name === name)?.label ?? name)
+      .join(", ");
+    said.push(["empty_variable", t("emptyVariables", { names })]);
+  }
   const beside = [
     ...(view?.beside.map((kind) => <AppDataState key={kind} kind={kind} />) ?? []),
-    ...notices.map((code) => (
-      <p key={code} role="note" className="text-caption text-muted-foreground">
-        {t(`notices.${code}`)}
-      </p>
-    )),
-    ...(view?.emptyVariables?.length
-      ? [
-          <p key="empty_variable" role="note" className="text-caption text-muted-foreground">
-            {t("emptyVariables", {
-              names: view.emptyVariables
-                .map((name) => variables.find((one) => one.name === name)?.label ?? name)
-                .join(", "),
-            })}
-          </p>,
-        ]
-      : []),
+    // One after the other: a line for each would take the room of what it speaks of.
+    ...(said.length === 0
+      ? []
+      : [
+          <div
+            key="said"
+            className="flex flex-wrap gap-x-4 gap-y-0.5 text-caption text-muted-foreground"
+          >
+            {said.map(([code, text]) => (
+              <p key={code} role="note" className="m-0">
+                {text}
+              </p>
+            ))}
+          </div>,
+        ]),
   ];
 
   // A container that cannot be drawn does not take its children with it.
@@ -366,6 +448,9 @@ function WidgetBody({
     const tooMuch =
       data.reason === "too_much_data" ||
       data.reason === "missing_field" ||
+      data.reason === "period_split" ||
+      data.reason === "detail_not_available" ||
+      data.reason === "model_cannot_answer" ||
       // What changed while it was being read may well come out right next time.
       (data.reason !== "source_changed" &&
         DATA_SHAPE_CAUSES.some((cause) => cause === data.reason));
@@ -376,9 +461,11 @@ function WidgetBody({
         body={
           data.sourceClass
             ? t(`sourceErrors.${data.sourceClass}`)
-            : data.field === undefined
-              ? t(`dataErrors.${data.reason}`)
-              : t("missingField", { name: data.field })
+            : data.field !== undefined
+              ? t("missingField", { name: data.field })
+              : data.period !== undefined
+                ? t("periodSplit", { period: data.period })
+                : t(`dataErrors.${data.reason}`)
         }
         action={
           tooMuch ? undefined : (

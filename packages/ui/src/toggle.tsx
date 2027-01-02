@@ -80,7 +80,7 @@ export function Switch({
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       <label className="flex min-h-control max-md:min-h-touch cursor-pointer items-center gap-2 text-body has-disabled:cursor-not-allowed has-disabled:opacity-50">
-        <span className="relative inline-flex h-6 w-10 shrink-0">
+        <span className="relative inline-flex h-6 w-10 shrink-0 md:h-4.5 md:w-8">
           <input
             {...props}
             type="checkbox"
@@ -97,7 +97,7 @@ export function Switch({
             }}
             className="peer size-full cursor-[inherit] appearance-none rounded-pill border border-input-border bg-muted checked:border-primary checked:bg-primary aria-[invalid=true]:border-danger"
           />
-          <span className="pointer-events-none absolute top-1 left-1 size-4 rounded-pill bg-muted-foreground motion-switch peer-checked:translate-x-4 peer-checked:bg-primary-foreground" />
+          <span className="pointer-events-none absolute top-1 left-1 size-4 rounded-pill bg-muted-foreground motion-switch peer-checked:translate-x-4 md:top-0.75 md:left-0.75 md:size-3 md:peer-checked:translate-x-3.5 peer-checked:bg-primary-foreground" />
         </span>
         {label}
         {loading ? <Spinner /> : null}

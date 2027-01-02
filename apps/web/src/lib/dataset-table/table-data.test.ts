@@ -1,7 +1,14 @@
 import { plainColumn } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import type { EditorDataset, EditorModel } from "@/lib/page-editor/model";
-import { changedColumns, modelOf, shownColumns, withOpenTable } from "./table-data";
+import {
+  changedColumns,
+  modelOf,
+  shownColumns,
+  withAddedColumn,
+  withColumnsBack,
+  withOpenTable,
+} from "./table-data";
 
 const source = { name: "stations", connector: "postgres", family: "sql" };
 const open = {
@@ -64,5 +71,46 @@ describe("the columns of the rows that are seen", () => {
       plainColumn("day", "date"),
       next,
     ]);
+  });
+});
+
+describe("the calculated columns of a table", () => {
+  const [day, rain] = open.columns;
+  const made = {
+    ...plainColumn("twice", "decimal"),
+    formula: { kind: "column" as const, name: "rain" },
+  };
+  if (day === undefined || rain === undefined) throw new Error("the table has two columns");
+
+  it("one that did not come with the rows is not among those that are seen", () => {
+    const names = (calculated: boolean) =>
+      shownColumns(
+        [
+          { name: "rain", type: "decimal" },
+          ...(calculated
+            ? [{ name: "twice", type: "decimal" as const, calculated: true as const }]
+            : []),
+        ],
+        [rain, made],
+      ).map(({ name }) => name);
+    expect(names(true)).toEqual(["rain", "twice"]);
+    expect(names(false)).toEqual(["rain"]);
+  });
+
+  it("a new one goes last, also when the draft does not know yet what its query brings", () => {
+    expect(withAddedColumn([day, rain], [day, rain], made)).toEqual([day, rain, made]);
+    expect(withAddedColumn([day], [day, rain], made)).toEqual([day, rain, made]);
+  });
+
+  it("those that were taken out go back to their places, and only once", () => {
+    const other = { ...made, name: "other" };
+    const removed = [[1, made] as const, [3, other] as const];
+    expect(withColumnsBack([day, rain], removed)).toEqual([day, made, rain, other]);
+    expect(withColumnsBack([day, made, rain], removed)).toEqual([day, made, rain, other]);
+  });
+
+  it("are marked as such in the list of the data", () => {
+    const [own] = withOpenTable([], { ...open, columns: [rain, made] });
+    expect(own?.columns.map((one) => one.calculated === true)).toEqual([false, true]);
   });
 });

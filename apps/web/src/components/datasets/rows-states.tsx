@@ -32,7 +32,7 @@ export function NoRows({
   action?: { name: string; act: () => void };
 }) {
   return (
-    <div className="flex h-full min-h-60 flex-col items-center justify-center gap-3 p-6 text-center text-body text-muted-foreground">
+    <div className="absolute inset-0 flex min-h-60 flex-col items-center justify-center gap-3 p-6 text-center text-body text-muted-foreground">
       <p className="max-w-md">{text}</p>
       {action === undefined ? null : (
         <button type="button" className={buttonSecondary} onClick={action.act}>

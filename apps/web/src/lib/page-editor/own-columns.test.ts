@@ -10,7 +10,8 @@ import { fieldsOf, removeField, widgetIn } from "./edit-widget";
 import { connect, filterControls, filterTargets } from "./filters";
 import { addWidget } from "./insert-widget";
 import type { DocumentObject } from "./model";
-import { initialModelChoice } from "./model-widget";
+import { startsWith } from "./model-slots";
+import { initialModelChoice, nextModelField } from "./model-widget";
 import {
   changeType,
   type Datum,
@@ -24,11 +25,13 @@ import {
 } from "./place-field";
 import {
   catalogOf,
+  dataset,
   LIBRARY,
   problems,
   STOCK,
   SUBJECTS,
   type Subject,
+  subject,
   TYPES,
   typeOf,
   WEATHER,
@@ -129,11 +132,30 @@ describe("any column of a model, with any type of chart", () => {
       const asked = Object.values(picks).flat();
       expect(asked.every((name) => names.has(name))).toBe(true);
       for (const slot of type.data?.slots ?? []) {
-        if (slot.min === 0 || slot.goalOf !== undefined) continue;
+        if (startsWith(slot) === 0 || slot.goalOf !== undefined) continue;
         expect(picks[slot.name]?.length ?? 0, `${type.type} ${slot.name}`).toBeGreaterThan(0);
       }
     }
   });
+
+  it.each(SUBJECTS)(
+    "%s: nothing is taken on its own for what another is set against",
+    (_, given) => {
+      for (const type of TYPES.filter((one) => one.data?.model)) {
+        const choice = initialModelChoice(type, given.seen);
+        for (const slot of type.data?.slots ?? []) {
+          if (slot.goalOf === undefined) continue;
+          for (const min of [slot.min, 0, 1]) {
+            expect(choice.picks[slot.name] ?? [], `${type.type} ${slot.name}`).toEqual([]);
+            expect(
+              nextModelField({ ...slot, min }, choice),
+              `${type.type} ${slot.name}`,
+            ).toBeNull();
+          }
+        }
+      }
+    },
+  );
 });
 
 describe("how a column the model does not declare is used", () => {
@@ -260,6 +282,73 @@ describe("what goes together", () => {
     const { document, id } = start(WEATHER, "bar-chart", loose(WEATHER, "visits", "day"));
     const { columns } = dataOf(document, id) as { columns: Record<string, { table: string }> };
     expect(new Set(Object.values(columns).map((one) => one.table))).toEqual(new Set(["visits"]));
+  });
+
+  it("what is told apart by its name starts with what describes the rows, not with their number", () => {
+    const tables = (described: boolean) => ({
+      tables: {
+        visits: { kind: "rows", datasetId: "0190f0c4-0000-7000-8000-000000000001" },
+        ...(described && {
+          wards: { kind: "rows", datasetId: "0190f0c4-0000-7000-8000-000000000002", key: ["code"] },
+        }),
+      },
+      ...(described && {
+        relations: {
+          ward: {
+            from: "visits",
+            to: "wards",
+            on: [{ from: "ward", to: "code" }],
+            cardinality: "many_to_one",
+            default: true,
+          },
+        },
+      }),
+    });
+    const visits = dataset(1, "Visits", [
+      ["day", "date"],
+      ["record", "text"],
+      ["ward", "integer"],
+      ["minutes", "integer"],
+    ]);
+    const wards = dataset(2, "Wards", [
+      ["code", "integer"],
+      ["opened", "date"],
+      ["floor", "text"],
+    ]);
+    const described = subject("Hospital", [visits, wards], tables(true));
+    const alone = subject("Hospital", [visits], tables(false));
+    const cutBy = (given: Subject, type: string) => {
+      const { document, id } = start(given, type, loose(given, "visits", "minutes"));
+      expect(problems(given, document), type).toEqual([]);
+      const { query } = dataOf(document, id) as { query?: unknown };
+      return JSON.stringify(query ?? dataOf(document, id));
+    };
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(described, type), type).toContain("floor");
+      // With nothing that describes them, their own name is better than their date.
+      expect(cutBy(alone, type), type).toContain("record");
+    }
+    // The same with everything declared, which a model keeps in alphabetical order.
+    const declared = subject("Hospital", [visits, wards], {
+      ...tables(true),
+      dimensions: {
+        day: { label: "Day", table: "visits", column: "day" },
+        record: { label: "A record", table: "visits", column: "record" },
+        floor: { label: "Floor", table: "wards", column: "floor" },
+      },
+    });
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(declared, type), type).toContain("floor");
+    }
+    // What goes over time still starts with the date of what is measured.
+    expect(cutBy(described, "line-chart")).toContain("day");
+    // And a chart with both starts with that date and what describes the rows, not with their number.
+    for (const given of [described, declared]) {
+      const both = cutBy(given, "heatmap");
+      expect(both).toContain("day");
+      expect(both).toContain("floor");
+      expect(both).not.toContain("record");
+    }
   });
 
   it("a row says where the chart shows it, however it is calculated", () => {

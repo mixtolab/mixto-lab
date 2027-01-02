@@ -58,6 +58,14 @@ export const widget: WidgetDefinition = {
           year: t("Año", "Year"),
         },
       },
+      panel: {
+        sections: [
+          { label: t("Qué ofrece", "What it offers"), options: ["grains"] },
+          { label: t("Etiqueta", "Label"), options: ["showLabel"] },
+        ],
+        picks: ["grains"],
+        labels: { grains: t("Agrupar por", "Group by") },
+      },
     },
   },
   upgrades: {},

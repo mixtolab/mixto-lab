@@ -108,6 +108,24 @@ describe("lo común de los controles", () => {
     expect(controlChoices(variable(), result([["N"]], { slots: {} }), asText).options).toEqual([]);
   });
 
+  it("a choice the page says what it offers needs no data, and its data do not add any", () => {
+    const offered = variable({
+      choices: [
+        { field: "comparables", label: "Comparables" },
+        { field: "nuevas", label: "Nuevas" },
+      ],
+    });
+    const expected = {
+      options: [
+        { value: "comparables", label: "Comparables" },
+        { value: "nuevas", label: "Nuevas" },
+      ],
+      truncated: false,
+    };
+    expect(controlChoices(offered, null, asText)).toEqual(expected);
+    expect(controlChoices(offered, result([["N"]]), asText)).toEqual(expected);
+  });
+
   it("en una lista, elegir lo ya elegido lo quita, y sin nada queda sin filtro", () => {
     const list = (value: (string | number)[] | null) =>
       variable({ type: "list", itemType: "text", value });

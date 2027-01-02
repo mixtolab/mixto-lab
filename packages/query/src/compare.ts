@@ -277,6 +277,8 @@ export interface ComparedResult {
   readonly rows: readonly ComparedRow[];
   /** Empty if the shape cut rows with `limit`: there it is not known what is missing. */
   readonly comparisonOnly: readonly ComparisonOnlyRow[];
+  /** Whether all of the other period is in some row of this one. Without it, it is not known. */
+  readonly complete?: boolean;
 }
 
 export interface CompareInput {
@@ -1149,6 +1151,10 @@ function align(
       dateDimension: date?.name ?? null,
       rows,
       comparisonOnly,
+      // With a level, the dates without a pair were left out before putting the others together.
+      ...(cut || other === null || leveled !== null
+        ? {}
+        : { complete: comparisonOnly.length === 0 }),
     },
     paired: [...keptKeys].flatMap((key) => comparisonRows.get(key) ?? []),
   };

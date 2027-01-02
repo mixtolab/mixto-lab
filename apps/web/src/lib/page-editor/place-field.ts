@@ -6,12 +6,22 @@
  */
 import type { StartingQuestion } from "@mixto/widgets";
 import { columnRole, isDate } from "./column-use";
+import {
+  lookBackOf,
+  setComparison,
+  setLookBack,
+  settleSets,
+  startCompared,
+} from "./compare-widget";
 import { isRecord } from "./document";
 import {
+  type BoundField,
   fieldsOf,
   heightOf,
   isGrouped,
   modelChoiceOf,
+  moveSeries,
+  pickIn,
   setField,
   setHeight,
   setModelField,
@@ -38,12 +48,13 @@ import type {
   EditorSlot,
   EditorWidgetType,
 } from "./model";
-import { fitsModelSlot } from "./model-slots";
+import { fitsModelSlot, startsWith } from "./model-slots";
 import {
   hasMeasure,
   type ModelChoice,
   modelDataFor,
   nextModelField,
+  startingLookBack,
   withField,
   withNext,
 } from "./model-widget";
@@ -214,6 +225,46 @@ export function roomIn(type: EditorWidgetType, widget: Dict | null, slot: Editor
   return Math.max(0, most - count(slot.name));
 }
 
+/** What is configured one by one of a slot, if its fields go one beside another and can be moved. */
+const seriesOf = (type: EditorWidgetType, slot: string) =>
+  type.panel?.series.find((one) => one.slot === slot);
+
+/** What a field of a slot for both things is in it: what separates, or what is measured. */
+function isMeasured(field: BoundField, widget: Dict | null, datum: Datum): boolean {
+  if (field.kind === "fixed") return true;
+  if (field.kind === "model") {
+    if (datum.kind === "column") return false;
+    const { fields } = modelOf(datum.model, widget);
+    return fields.find((one) => one.name === field.name)?.role === "measure";
+  }
+  if (isGrouped(widget)) return field.agg !== null;
+  const columns = datum.kind === "column" ? datum.dataset.columns : [];
+  const column = columns.find((one) => one.name === field.column);
+  return column !== undefined && columnRole(column) === "measure";
+}
+
+/**
+ * The place where one more goes. What separates the rows is read before what is measured of them: in a
+ * slot for both things it enters before the first figure, and its place can be changed afterwards.
+ * One that takes the place of another, or that goes among others of its kind, goes where it was said.
+ */
+export function placeIn<Place extends Pick<FieldPlace, "slot" | "index">>(
+  type: EditorWidgetType,
+  widget: Dict | null,
+  datum: Datum,
+  place: Place,
+  use?: LooseUse,
+): Place {
+  const slot = slotNamed(type, place.slot);
+  const fields = fieldsOf(widget, place.slot);
+  const series = seriesOf(type, place.slot);
+  if (slot === undefined || !both(slot) || place.index < fields.length) return place;
+  const entered = datum.kind === "column" ? roleOf(datum) : entering(slot, datum, use)?.field.role;
+  if (entered !== "dimension" || series === undefined || series.paired.length > 0) return place;
+  const first = fields.findIndex((field) => isMeasured(field, widget, datum));
+  return first < 0 ? place : { ...place, index: first };
+}
+
 /** The places where the widget already shows that piece of data. */
 export function placesOf(
   type: EditorWidgetType,
@@ -260,28 +311,40 @@ export function placeFor(
   );
   const count = (slot: EditorSlot) => fieldsOf(widget, slot.name).length;
   const free = natural.find((slot) => count(slot) < slot.max);
-  if (free) return { slot: free.name, index: count(free), taken: false };
+  if (free) {
+    const last = { slot: free.name, index: count(free), taken: false };
+    return placeIn(type, widget, datum, last);
+  }
   const [first] = natural;
   return first ? { slot: first.name, index: first.max - 1, taken: true } : null;
 }
 
-/** The document with that piece of data in that place; `null` if it cannot be written here. */
+/**
+ * The document with that piece of data in that place; `null` if it cannot be written here. In a place
+ * that is not taken and has others after it, it goes between them.
+ */
 export function putField(
   document: DocumentObject,
   id: string,
   type: EditorWidgetType,
   datum: Datum,
-  place: Pick<FieldPlace, "slot" | "index">,
+  place: Pick<FieldPlace, "slot" | "index"> & { readonly taken?: boolean },
   /** How a column of a model is used there; without it, as proposed. */
   use?: LooseUse,
 ): DocumentObject | null {
   const widget = widgetIn(document, id);
   const slot = slotNamed(type, place.slot);
   if (slot === undefined || !fitsIn(slot, datum)) return null;
+  const last = fieldsOf(widget, place.slot).length;
+  const series = seriesOf(type, place.slot);
+  if (place.taken === false && place.index < last && series !== undefined) {
+    const added = putField(document, id, type, datum, { slot: place.slot, index: last }, use);
+    return added && moveSeries(added, id, series, last, place.index);
+  }
   if (datum.kind !== "column") {
     const seen = { ...datum, model: modelOf(datum.model, widget) };
     const brought = entering(slot, seen, use);
-    const choice = brought === null ? null : modelChoiceOf(widget, brought.model);
+    const choice = brought === null ? null : modelChoiceOf(document, widget, brought.model);
     if (brought === null || choice === null) return null;
     const { name } = brought.field;
     const level = choice.levels[name] ?? startLevel(slot, brought.field) ?? undefined;
@@ -315,7 +378,9 @@ export function removalBlock(
     const others = slotsOf(type).flatMap(({ name }) =>
       fieldsOf(widget, name).filter((_, i) => name !== place.slot || i !== place.index),
     );
-    if (!others.some((field) => field.kind === "model" && measures.has(field.name))) {
+    const measured = (field: BoundField) =>
+      field.kind === "model" ? measures.has(field.name) : field.kind === "fixed";
+    if (!others.some(measured)) {
       return "last_measure";
     }
   }
@@ -346,10 +411,10 @@ function choiceWith(type: EditorWidgetType, datum: Datum, typeName: string): Wid
         if (beside === null) continue;
         const names = inOrder(own, beside.field.name, other);
         choice = { ...choice, model: beside.model, picks: { ...choice.picks, [slot.name]: names } };
-      } else if (own.length < slot.min) {
+      } else if (own.length < startsWith(slot)) {
         const next = withNext(slot, choice);
-        if (next === null) return null;
-        choice = next;
+        if (next === null && slot.min > 0) return null;
+        choice = next ?? choice;
       }
     }
     return hasMeasure(choice) ? { ...base, dataset: null, model: choice } : null;
@@ -365,10 +430,10 @@ function choiceWith(type: EditorWidgetType, datum: Datum, typeName: string): Wid
       const other = roleOf(datum) === "measure" ? "dimension" : "measure";
       const beside = nextPick({ ...slot, roles: [other] }, dataset, used);
       if (beside) fields[slot.name] = inOrder(own, beside, other);
-    } else if (own.length < slot.min) {
+    } else if (own.length < startsWith(slot)) {
       const next = nextPick(slot, dataset, used);
-      if (next === null) return null;
-      fields[slot.name] = [...own, next];
+      if (next !== null) fields[slot.name] = [...own, next];
+      else if (slot.min > 0) return null;
     }
   }
   return { ...base, dataset, fields };
@@ -431,15 +496,22 @@ export function startWith(
   catalog: Parameters<typeof addWidget>[4],
   /** What the dataset cannot be read without (`pendingParameters`). */
   values: Readonly<Record<string, unknown>> = {},
+  inside: WidgetChoice["inside"] = null,
 ): { readonly document: DocumentObject; readonly id: string } | null {
   const choice = choiceWith(type, datum, typeName);
   if (choice === null) return null;
   const before = new Set(list(document.widgets).map((one) => record(one).id));
-  const next = addWidget(document, type, { ...choice, values }, types, catalog);
+  const next = addWidget(document, type, { ...choice, values, inside }, types, catalog);
   const id = list(next.widgets)
     .map((one) => record(one).id)
     .find((one) => !before.has(one));
-  return typeof id === "string" ? { document: next, id } : null;
+  if (typeof id !== "string") return null;
+  const source = datum.kind === "column" ? { dataset: datum.dataset } : { model: datum.model };
+  const compared = startCompared(next, id, type, source);
+  return {
+    document: datum.kind === "column" ? compared : settleSets(compared, id, datum.model),
+    id,
+  };
 }
 
 // ── One that becomes another ───────────────────────────────────────────────────────────
@@ -456,11 +528,13 @@ interface Moving {
 
 /** What the widget shows, in the order it shows it. `null` if it asks for something not offered. */
 function movingOf(
+  document: DocumentObject,
   type: EditorWidgetType,
   widget: Dict,
   source: DataSource,
 ): readonly Moving[] | null {
-  if (source.kind === "model" && modelChoiceOf(widget, source.model) === null) return null;
+  if (source.kind === "model" && modelChoiceOf(document, widget, source.model) === null)
+    return null;
   const bound = source.kind === "model" ? record(widget.modelData) : record(widget.data);
   const raw = source.kind === "dataset" && !isGrouped(widget);
   return slotsOf(type).flatMap((slot) => {
@@ -547,7 +621,7 @@ export function changeType(
   if (widget === null || to.data === null || (source.kind === "model" && !to.data.model)) {
     return null;
   }
-  const moving = movingOf(from, widget, source);
+  const moving = movingOf(next, from, widget, source);
   if (moving === null) return null;
   const slots = sharedOut(to, moving);
   widget.type = to.type;
@@ -601,30 +675,42 @@ function askingModel(
   slots: Readonly<Record<string, readonly unknown[]>>,
 ): DocumentObject | null {
   const widget = widgetIn(document, id);
-  const choice = modelChoiceOf(widget, model);
+  const choice = modelChoiceOf(document, widget, model);
   if (widget === null || choice === null) return null;
   const picks = Object.fromEntries(
-    Object.entries(slots).map(([slot, names]) => [slot, names.map(String)]),
+    Object.entries(slots).map(([slot, fields]) => [slot, fields.map(pickIn)]),
   );
   let chosen: ModelChoice = { ...choice, picks };
   for (const slot of slotsOf(type)) {
-    while ((chosen.picks[slot.name]?.length ?? 0) < slot.min) {
-      const next = slot.goalOf === undefined ? withNext(slot, chosen) : null;
-      if (next === null) return null;
+    for (;;) {
+      const count = chosen.picks[slot.name]?.length ?? 0;
+      if (count >= startsWith(slot)) break;
+      const next = withNext(slot, chosen);
+      if (next === null && count < slot.min) return null;
+      if (next === null) break;
       chosen = next;
     }
   }
   if (!hasMeasure(chosen)) return null;
   const { model: alias, sort } = record(widget.modelData);
   const asked = modelDataFor(type, chosen, String(alias));
-  const names = new Set([...asked.measures, ...(asked.by ?? []).map((one) => one.dimension)]);
+  const names = new Set([
+    ...asked.measures,
+    ...(asked.by ?? []).map((one) => one.dimension),
+    ...Object.values(asked.slots).flat().map(pickIn),
+  ]);
   writeQuestion(
     document,
     widget,
     asked,
-    list(sort).filter((one) => names.has(String(record(one).field))),
+    list(sort).filter((one) => names.has(pickIn(record(one).field))),
   );
-  return document;
+  // A type that does not draw the other period does not ask for it, nor for those before.
+  const drawn = type.data?.compare === true ? document : setComparison(document, id, null, null);
+  const before = startingLookBack(type, model);
+  const looks = lookBackOf(widget) !== null;
+  const next = looks === (before !== null) ? drawn : setLookBack(drawn, id, before);
+  return settleSets(next, id, model);
 }
 
 function askingDataset(
@@ -658,14 +744,15 @@ function askingDataset(
   for (const slot of slotsOf(type)) {
     for (;;) {
       const fields = fieldsOf(widgetIn(next, id), slot.name);
-      if (fields.length >= slot.min) break;
+      if (fields.length >= startsWith(slot)) break;
       const used = slotsOf(type).flatMap(({ name }) =>
         fieldsOf(widgetIn(next, id), name).flatMap((field) =>
           field.kind === "column" ? [{ column: field.column, agg: field.agg }] : [],
         ),
       );
-      const pick = slot.goalOf === undefined ? nextPick(slot, dataset, used) : null;
-      if (pick === null) return null;
+      const pick = nextPick(slot, dataset, used);
+      if (pick === null && fields.length < slot.min) return null;
+      if (pick === null) break;
       next = setField(next, id, type, slot.name, fields.length, pick);
     }
   }

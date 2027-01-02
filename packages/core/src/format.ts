@@ -18,6 +18,8 @@ import type { DatasetColumn, DatasetColumnType } from "./datasets";
 
 /** The cap on a column's decimals: the dataset schema and the format use it. */
 export const DATASET_COLUMN_MAX_DECIMALS = 10;
+/** The cap on what is written beside its figures: the same two use it. */
+export const DATASET_COLUMN_UNIT_MAX_LENGTH = 16;
 
 // ── The environment ────────────────────────────────────────────────────────────────────
 
@@ -421,13 +423,93 @@ function numberFormatter(
     return found;
   };
 
+  const inMillions = compact && fixed !== null ? millionsWriter(fixed, decimals) : null;
+  const signFirst = kind === "currency" ? signBeforeCurrency(make) : null;
+
   return (value) => {
     const input = readNumber(value);
     if (typeof input === "string") return no(input);
     const short = twoDecimals && threeDigits && (under(input) ? threeDigits : twoDecimals);
-    const text = (fixed ?? short ?? asItComes(input)).format(input.value);
+    const text =
+      inMillions?.(input.value) ?? (fixed ?? short ?? asItComes(input)).format(input.value);
     // Non-breaking space: the unit is not left alone on another line.
-    return done(unit === undefined ? text : `${text}\u00a0${unit}`);
+    return done(unit === undefined ? (signFirst?.(text) ?? text) : `${text}\u00a0${unit}`);
+  };
+}
+
+/**
+ * Some languages write the sign of a whole amount after its currency («$-175») and that of its short form before
+ * («-$5,8 M»): the same amount in two ways on one page. The sign goes first in both. It is asked of the
+ * language, not of a list. `null`: there it already goes first. What comes before the figure does not change from
+ * one amount to another, so it is looked up once and not in each one.
+ */
+function signBeforeCurrency(
+  make: (options: Intl.NumberFormatOptions) => Intl.NumberFormat,
+): ((text: string) => string) | null {
+  const headOf = (parts: readonly Intl.NumberFormatPart[]) =>
+    parts.slice(
+      0,
+      parts.findIndex(({ type }) => type === "integer"),
+    );
+  const join = (parts: readonly Intl.NumberFormatPart[]) =>
+    parts.map(({ value }) => value).join("");
+  // Without a sign: that is where the language says how its currency is separated from the figure.
+  const plain = join(headOf(make({ signDisplay: "never" }).formatToParts(1)));
+  const swaps = [-1, 1].flatMap((value) => {
+    const head = headOf(make({}).formatToParts(value));
+    const sign = head.find(({ type }) => type === "minusSign" || type === "plusSign");
+    const currency = head.findIndex(({ type }) => type === "currency");
+    if (sign === undefined || currency < 0 || head.indexOf(sign) < currency) return [];
+    return [{ from: join(head), to: `${sign.value}${plain}` }];
+  });
+  if (swaps.length === 0) return null;
+  return (text) => {
+    const swap = swaps.find(({ from }) => text.startsWith(from));
+    return swap === undefined ? text : `${swap.to}${text.slice(swap.from.length)}`;
+  };
+}
+
+const MILLION = 1e6;
+const THOUSAND_MILLION = 1e9;
+
+/**
+ * Some languages have no word of their own for a thousand million: they count it in millions, and from ten
+ * thousand on the short form puts two words together and keeps two digits («11 mil M» for 10 982 million).
+ * There the millions go on, with their thousands, which is how such a figure is read: «10.982 M». It is
+ * asked of the language, not of a list. `null`: the language has the word, or this value is not one of those.
+ */
+function millionsWriter(
+  formatter: Intl.NumberFormat,
+  decimals: number | null,
+): ((value: number | bigint | `${number}`) => string | null) | null {
+  const wordOf = (value: number) =>
+    formatter.formatToParts(value).find(({ type }) => type === "compact")?.value;
+  const word = wordOf(MILLION);
+  if (word === undefined || wordOf(THOUSAND_MILLION) !== word) return null;
+  const { locale, numberingSystem } = formatter.resolvedOptions();
+  const digits = decimals ?? 0;
+  const count = new Intl.NumberFormat(locale, {
+    numberingSystem,
+    useGrouping: "always",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  const step = 10 ** (decimals ?? 1);
+  return (value) => {
+    const number = Number(value);
+    const millions = Math.abs(number) / MILLION;
+    // What is rounded up to a thousand is one of them, and what is rounded up to a million has its own word.
+    if (Math.round(millions * step) / step < 1000 || Math.round(millions) >= MILLION) return null;
+    let written = false;
+    return formatter
+      .formatToParts(Math.sign(number) * THOUSAND_MILLION)
+      .flatMap(({ type, value: text }) => {
+        if (!["integer", "group", "decimal", "fraction"].includes(type)) return [text];
+        if (written) return [];
+        written = true;
+        return [count.format(millions)];
+      })
+      .join("");
   };
 }
 
@@ -889,6 +971,10 @@ export interface WrittenNumbers {
   readonly example: string;
   /** What decimals are separated with: a list of numbers cannot separate with the same thing. */
   readonly decimal: string;
+  /** What thousands are grouped with; empty where they are not. */
+  readonly group: string;
+  /** Its digits, from 0 to 9. */
+  readonly digits: readonly string[];
 }
 
 /**
@@ -924,7 +1010,7 @@ export function writtenNumbers(locale: string): WrittenNumbers {
     const value = Number(`${negative ? "-" : ""}${bare}${fraction ? `.${fraction}` : ""}`);
     return Number.isFinite(value) ? value : null;
   };
-  return { read, example: format.format(1234.5), decimal };
+  return { read, example: format.format(1234.5), decimal, group, digits };
 }
 
 // ── The regional format ────────────────────────────────────────────────────────────────
@@ -1185,4 +1271,30 @@ export function roundAsWritten(value: number, decimals: number): number {
   }
   const read = Number(writer.format(value));
   return read === 0 ? 0 : read;
+}
+
+/** The significant digits of a number that a computer keeps whole: what goes after them is noise. */
+const SURE_DIGITS = 15;
+
+/** A number without the noise of its arithmetic: 0.1 + 0.2 is 0.3. */
+export function withoutNoise(value: number): number {
+  return Number(value.toPrecision(SURE_DIGITS));
+}
+
+/**
+ * The zeros that end a number and say nothing. They are looked at from the end and not with `/0+$/`: that
+ * expression tries again from each zero and, with many of them before another digit, takes the square of
+ * the length. A source may give a figure with thousands of decimals, and each one would take half a second.
+ */
+export function withoutEndingZeros(digits: string): string {
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") end -= 1;
+  return digits.slice(0, end);
+}
+
+/** A decimal without the zeros that fill it: `1.50` is `1.5`, and `2.00` is `2`. Those of `100` are its own. */
+export function withoutPadding(decimal: string): string {
+  if (!decimal.includes(".")) return decimal;
+  const kept = withoutEndingZeros(decimal);
+  return kept.endsWith(".") ? kept.slice(0, -1) : kept;
 }

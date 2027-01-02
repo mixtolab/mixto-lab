@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { WidgetInteractions, WidgetViewProps } from "@mixto/widgets";
+import { BesideControlsProvider } from "@mixto/widgets-kit/beside-controls";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import TabsWidget from "./component";
+import { widget } from "./index";
 
 type Language = "es" | "en";
 
@@ -45,6 +47,7 @@ function render(
   interactions?: WidgetInteractions,
   language: Language = "es",
   problems: string[] = [],
+  beside: ReactNode = null,
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "p",
@@ -66,7 +69,9 @@ function render(
       timeZone="UTC"
       onError={(error) => problems.push(error.message)}
     >
-      <TabsWidget {...props} />
+      <BesideControlsProvider value={beside}>
+        <TabsWidget {...props} />
+      </BesideControlsProvider>
     </NextIntlClientProvider>,
   );
 }
@@ -122,11 +127,18 @@ describe("las pestañas", () => {
     expect(html).not.toContain("onerror=alert(1)");
   });
 
+  it("puts on its line the controls it is lent, and only if it is lent any (ADR 0421)", () => {
+    const html = render(TABS, undefined, "es", [], <i>Período</i>);
+    expect(html.indexOf("<i>Período</i>")).toBeGreaterThan(html.lastIndexOf('role="tab"'));
+    expect(html.indexOf("<i>Período</i>")).toBeLessThan(html.indexOf('role="tabpanel"'));
+    expect(widget.versions[1]?.controlsBeside).toBe(true);
+  });
+
   it("fijas al desplazarse solo si se pide", () => {
     expect(render(TABS)).not.toContain("sticky");
     expect(render({ ...TABS, sticky: true })).toMatch(
       // Below the app's fixed header, when there is one.
-      /role="tablist"[^>]*class="[^"]*sticky top-\[var\(--mx-sticky-top,0px\)\]/,
+      /class="[^"]*sticky top-\[var\(--mx-sticky-top,0px\)\]/,
     );
   });
 });

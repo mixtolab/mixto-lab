@@ -23,7 +23,14 @@ import {
   validatePage,
 } from "@mixto/core";
 import type { FormatEnvironment, FormatReason } from "@mixto/core/format";
-import { areasOf, type WidgetCategory, type WidgetVersion } from "./manifest";
+import {
+  areasOf,
+  type NeededWholes,
+  type WholesDeclaration,
+  type WidgetCategory,
+  type WidgetRuleInput,
+  type WidgetVersion,
+} from "./manifest";
 import {
   checkWidgets,
   culprits,
@@ -32,6 +39,7 @@ import {
   WIDGET_PAGE_PROBLEM_REASONS,
   type WidgetPageProblemReason,
 } from "./page";
+import { conditionHolds, conditionsOf } from "./panel";
 import type { WidgetRegistry } from "./registry";
 
 // ── What the component receives ──────────────────────────────────────────────────────
@@ -70,6 +78,17 @@ export interface WidgetColumn {
    * distincts, no. Without it (a group key, a calculated one), it is not gathered.
    */
   readonly agg?: "value" | (typeof AGGREGATIONS)[number] | undefined;
+  /**
+   * In place of `agg`, for what is a photo of each date (a stock, a balance): how each photo is put
+   * together. Several rows may be photos of several dates, so they are not gathered here.
+   */
+  readonly perDate?: (typeof AGGREGATIONS)[number] | undefined;
+  /**
+   * The values of this column in the order the model says they go (the days of the week, the sizes), each
+   * once (ADR 0462). Where a widget puts names «as they come» or by name, this is it. Without the key, no
+   * one said an order.
+   */
+  readonly ordered?: readonly unknown[] | undefined;
 }
 
 /**
@@ -93,6 +112,16 @@ export interface WidgetResult {
    * says so, with its cause. Without the key, it was not compared.
    */
   readonly comparison?: WidgetComparison | FailedComparison | undefined;
+  /**
+   * If the widget also looks before the period chosen (ADR 0457): which days were chosen, and since when
+   * it looks. Without the key, every row is of the days chosen.
+   */
+  readonly before?:
+    | {
+        readonly current: { readonly from: string; readonly to: string };
+        readonly from: string;
+      }
+    | undefined;
 }
 
 /**
@@ -111,6 +140,8 @@ export const COMPARISON_FAILURES = [
   /** The dataset cannot be asked for with other dates. */
   "no_range",
   "range_not_chosen",
+  /** The dates chosen on the page are not those the figures are followed by. */
+  "another_date",
   /** The dataset does not admit the dates of the other period. */
   "range_rejected",
   /** The comparison chosen no longer exists, or the page does not offer it. */
@@ -158,6 +189,12 @@ export interface WidgetComparison {
     readonly kind: "previous_period" | "previous_year" | "shift" | "calendar" | "measure";
     /** With `measure`, the dataset column compared with. */
     readonly field?: string | undefined;
+    /**
+     * With `shift`, how long before: «52 weeks before». Without it, it can only be told by its dates.
+     */
+    readonly shift?:
+      | { readonly amount: number; readonly unit: "day" | "week" | "month" | "year" }
+      | undefined;
   };
   /** The compared fields. */
   readonly measures: readonly string[];
@@ -166,6 +203,12 @@ export interface WidgetComparison {
    * travels. `null`: there is none.
    */
   readonly values: readonly (readonly unknown[])[];
+  /**
+   * Whether all that the other period had is in some row (ADR 0471): one without its figure of then had
+   * nothing then, and the rows add up to what there was. `false`: a part of it is in none, like a day
+   * without its pair in this period or a group that is only there. Without it, it is not known.
+   */
+  readonly complete?: boolean | undefined;
 }
 
 export interface WidgetData {
@@ -173,6 +216,12 @@ export interface WidgetData {
   readonly main: WidgetResult;
   /** The additional shapes (`data.extra`), by their name. */
   readonly extra: Readonly<Record<string, WidgetResult>>;
+  /**
+   * What the source says of the wholes the type declares (`DataDeclaration.wholes`, ADR 0403), by
+   * their name. Only those that adding up the rows may not give. `null`: it was asked and could not be
+   * known, and no figure goes in its place.
+   */
+  readonly wholes?: Readonly<Record<string, WidgetResult | null>> | undefined;
 }
 
 /** The workspace settings with which data is written. They are plain data. */
@@ -216,7 +265,7 @@ export interface WidgetVariable {
   readonly value: PageVariableValue;
   /** Whether that value is that of the page. */
   readonly isDefault: boolean;
-  /** The candidates of a `field` variable; empty in the others. */
+  /** The candidates of a `field` variable, and what a `choice` one offers if the page says it. */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 
@@ -333,6 +382,10 @@ export type PreparedWidget =
       readonly category: WidgetCategory;
       /** Its options ask for a cell without a card (`plainWhen`, ADR 0311). */
       readonly plain?: boolean | undefined;
+      /** The wholes its type may need from the source (ADR 0403). */
+      readonly wholes?: NeededWholes | undefined;
+      /** The controls of the page set right over it fit in its bar (`controlsBeside`, ADR 0421). */
+      readonly controlsBeside?: true | undefined;
     }
   | {
       readonly status: "unavailable";
@@ -453,9 +506,62 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       areas: areasOf(version, options),
       category: definition.manifest.category,
       ...(goesPlain(version, options) ? { plain: true } : {}),
+      ...wholesOf(version, widget, options),
+      ...(version.controlsBeside ? { controlsBeside: true } : {}),
     };
   });
   return { ok: true, page, widgets: prepared, errors };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** What an option is worth, by its path; with a `*`, what each one of a list is worth. */
+function worthIn(options: unknown, path: string): unknown {
+  const [name = "", each, key = ""] = path.split(".");
+  const worth = isRecord(options) ? options[name] : undefined;
+  if (each === undefined) return worth;
+  return (Array.isArray(worth) ? worth : []).map((one) => (isRecord(one) ? one[key] : undefined));
+}
+
+/** What the title says. If its type could not tell, all of them: a figure too many hides nothing. */
+function saidBy(
+  says: NonNullable<WidgetVersion["says"]>,
+  input: WidgetRuleInput,
+  wholes: WholesDeclaration,
+): readonly string[] {
+  try {
+    return says(input);
+  } catch {
+    return Object.keys(wholes);
+  }
+}
+
+/**
+ * The wholes a widget may need. One called like a shape its panel asks for is that same figure: it is
+ * needed while the same holds, and a total that is not shown is not asked for (ADR 0463). Nor is one
+ * of the title while the title does not say it (ADR 0426).
+ */
+function wholesOf(
+  { data, panel, says }: WidgetVersion,
+  widget: PageWidget,
+  options: unknown,
+): { wholes?: NeededWholes } {
+  const { compare, slots = {} } = widget.modelData ?? widget.data ?? {};
+  const said = says && saidBy(says, { options, slots }, data?.wholes ?? {});
+  const needed = Object.entries(data?.wholes ?? {}).filter(([name]) => {
+    if (said && !said.includes(name)) return false;
+    const asks = panel?.asks ?? {};
+    return conditionsOf(Object.hasOwn(asks, name) ? asks[name]?.when : undefined).every((one) =>
+      conditionHolds(one, (path) => worthIn(options, path), { compared: compare !== undefined }),
+    );
+  });
+  if (needed.length === 0) return {};
+  return {
+    wholes: Object.fromEntries(
+      needed.map(([name, cuts]) => [name, { cuts, ...(said ? { said: true as const } : {}) }]),
+    ),
+  };
 }
 
 /** Whether what was chosen in its options asks for a cell without a card (ADR 0311). */

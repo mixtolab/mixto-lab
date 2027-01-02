@@ -5,7 +5,7 @@
  * anything.
  */
 import { DATASET_COLUMN_LABEL_MAX_LENGTH, type DatasetColumnType } from "@mixto/core";
-import type { DataModel, DataModelRelation } from "@mixto/core/data-model";
+import { type DataModel, type DataModelRelation, dataModelOrderOf } from "@mixto/core/data-model";
 import { Menu, type MenuEntry } from "@mixto/ui";
 import {
   BadgeCheck,
@@ -17,6 +17,7 @@ import {
   Pencil,
   Sigma,
   SquareArrowOutUpRight,
+  SquaresIntersect,
   Table2,
 } from "lucide-react";
 import Link from "next/link";
@@ -33,6 +34,7 @@ import {
   measuresOfColumn,
   usesOfCuts,
   withCut,
+  withOrder,
   withoutCuts,
 } from "@/lib/model-map/changes";
 import type { MapJoin, MapTable, ModelMap } from "@/lib/model-map/graph";
@@ -97,6 +99,30 @@ export function ModelStrip({ name, hint }: { name: string; hint: string | null }
     <StripLine>{chosen}</StripLine>
   ) : (
     <StripSaid of={chosen}>{hint}</StripSaid>
+  );
+}
+
+/** A set: who is in it. */
+export function SetStrip({
+  title,
+  hint,
+  onEdit,
+}: {
+  title: string;
+  hint: string;
+  onEdit: (() => void) | null;
+}) {
+  const t = useTranslations("models.map");
+  const chosen = <Chosen icon={SquaresIntersect} name={title} />;
+  return (
+    <>
+      <StripSaid of={chosen}>{hint}</StripSaid>
+      {onEdit === null ? null : (
+        <Action icon={Pencil} onClick={onEdit}>
+          {t("edit")}
+        </Action>
+      )}
+    </>
   );
 }
 
@@ -253,6 +279,7 @@ export function ColumnStrip({
   column,
   model,
   joinable,
+  beside,
   onEdit,
   onMeasure,
   onJoin,
@@ -267,6 +294,14 @@ export function ColumnStrip({
   model: DataModel;
   /** The columns of other tables it could be joined by. */
   joinable: readonly JoinableTable[];
+  /** The columns of its table: its values can go by one of them. */
+  beside: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly type: DatasetColumnType;
+    readonly hidden: boolean;
+    readonly missing: boolean;
+  }[];
   onEdit: Edit;
   onMeasure: (agg: Aggregation) => void;
   onJoin: (table: string, column: string) => void;
@@ -284,6 +319,11 @@ export function ColumnStrip({
   const operationsOf: readonly Aggregation[] = numeric
     ? ["sum", "avg", "min", "max", "count_distinct"]
     : ["count_distinct", "count"];
+  const orderBy = dataModelOrderOf(model, table.name, column.name);
+  const orders = beside.filter(
+    ({ name, type, hidden, missing }) =>
+      name !== column.name && !hidden && !missing && type !== "json" && type !== "binary",
+  );
   const joins: MenuEntry[] = joinable.flatMap(({ table: other, title, columns }, at) => [
     ...(at === 0 ? [] : [{ kind: "separator" as const, id: `line ${other}` }]),
     { kind: "label" as const, id: `label ${other}`, label: title },
@@ -357,6 +397,35 @@ export function ColumnStrip({
                     `cut ${cut}`,
                   );
                 }}
+              />
+            </StripPart>
+          )}
+          {cut === undefined || isDateColumn(column) || orders.length === 0 ? null : (
+            <StripPart name={t("goesBy")}>
+              <Menu
+                items={[
+                  {
+                    id: "own",
+                    label: t("goesByItself"),
+                    onSelect: () => onEdit(withOrder(model, table.name, column.name, null)),
+                  },
+                  { kind: "separator" as const, id: "line" },
+                  ...orders.map(({ name, label }) => ({
+                    id: `by ${name}`,
+                    label,
+                    onSelect: () => onEdit(withOrder(model, table.name, column.name, name)),
+                  })),
+                ]}
+                trigger={
+                  <button type="button" className={stripChip}>
+                    <span className="max-w-52 truncate">
+                      {orderBy === undefined
+                        ? t("goesByItself")
+                        : (beside.find(({ name }) => name === orderBy)?.label ?? orderBy)}
+                    </span>
+                    <ChevronDown aria-hidden className="size-4 opacity-70" />
+                  </button>
+                }
               />
             </StripPart>
           )}

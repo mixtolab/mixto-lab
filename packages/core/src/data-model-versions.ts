@@ -16,11 +16,13 @@ const own = <T>(map: Readonly<Record<string, T>>, name: string): T | undefined =
 
 /**
  * The measure and those its formula uses, and theirs too: if any of them changes, the figure can be
- * another. `null` if the model does not have that measure.
+ * another. `throughSets`: also those its sets ask for, which say which rows go in and add nothing to the
+ * figure. `null` if the model does not have that measure.
  */
 function measuresBehind(
   model: DataModel,
   measure: string,
+  { throughSets = false } = {},
 ): ReadonlyMap<string, DataModelMeasure> | null {
   const behind = new Map<string, DataModelMeasure>();
   const pending = [measure];
@@ -28,6 +30,10 @@ function measuresBehind(
     const found = behind.has(name) ? undefined : own(model.measures, name);
     if (found === undefined) continue;
     behind.set(name, found);
+    for (const set of (throughSets ? found.sets : undefined) ?? []) {
+      const has = own(model.sets ?? {}, set)?.has;
+      if (has !== undefined) pending.push(has);
+    }
     if (isFormulaMeasure(found)) {
       pending.push(...namesIn(found.value.formula).measures.map((one) => one.name));
     }
@@ -54,12 +60,23 @@ const cutsOf = (measure: DataModelMeasure): string[] =>
       )
     : [];
 
+/** The sets a measure looks at by itself. */
+const setsOf = (model: DataModel, measure: DataModelMeasure) =>
+  (measure.sets ?? []).flatMap((name) => {
+    const set = own(model.sets ?? {}, name);
+    return set === undefined ? [] : [[name, set] as const];
+  });
+
 /** The tables that a measure itself names. */
 function namedTables(model: DataModel, measure: DataModelMeasure): string[] {
-  if (!isFormulaMeasure(measure)) return [measure.table];
+  const sets = setsOf(model, measure).flatMap(
+    ([, { dimension }]) => own(model.dimensions, dimension)?.table ?? [],
+  );
+  if (!isFormulaMeasure(measure)) return [measure.table, ...sets];
   const { formula, currency } = measure.value;
   const { columns, tables } = namesIn(formula);
   return [
+    ...sets,
     ...tables.map((one) => one.name),
     ...columns.flatMap(({ table }) => (table === undefined ? [] : [table])),
     ...cutsOf(measure).flatMap((cut) => own(model.dimensions, cut)?.table ?? []),
@@ -110,12 +127,12 @@ export function dataModelMeasureColumns(
 }
 
 /**
- * The tables that a measure's value can depend on: the ones it or the measures it uses name, those
+ * The tables that a measure's value can depend on: the ones it, its sets or the measures it uses name, those
  * reached from them through the relationships (all of them, not only those marked as default), the
  * calendar and, if it can be an amount, the rates. `null` if the model does not have that measure.
  */
 export function dataModelMeasureTables(model: DataModel, measure: string): string[] | null {
-  const behind = measuresBehind(model, measure);
+  const behind = measuresBehind(model, measure, { throughSets: true });
   if (behind === null) return null;
   const parts = [...behind.values()];
   const reached = new Set(parts.flatMap((one) => namedTables(model, one)));
@@ -175,15 +192,19 @@ export function dataModelMeasureSettings(
  */
 export function dataModelMeasureBasis(model: DataModel, measure: string) {
   const tables = dataModelMeasureTables(model, measure);
-  const behind = measuresBehind(model, measure);
+  const behind = measuresBehind(model, measure, { throughSets: true });
   if (tables === null || behind === null) return null;
   const inside = new Set(tables);
   const parts = [...behind.values()];
   return {
     measures: Object.fromEntries(behind),
     cuts: Object.fromEntries(
-      parts.flatMap(cutsOf).map((name) => [name, own(model.dimensions, name) ?? null]),
+      [
+        ...parts.flatMap(cutsOf),
+        ...parts.flatMap((one) => setsOf(model, one).map(([, { dimension }]) => dimension)),
+      ].map((name) => [name, own(model.dimensions, name) ?? null]),
     ),
+    sets: Object.fromEntries(parts.flatMap((one) => setsOf(model, one))),
     tables: Object.fromEntries(tables.map((name) => [name, own(model.tables, name) ?? null])),
     relations: Object.fromEntries(
       Object.entries(model.relations).filter(([, relation]) => inside.has(relation.from)),

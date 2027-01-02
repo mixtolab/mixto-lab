@@ -14,9 +14,9 @@ import {
   summaryOf,
 } from "@mixto/widgets-kit/figures";
 import { writers } from "@mixto/widgets-kit/numbers";
-import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
+import { type PlotRoom, saidOnce } from "@mixto/widgets-kit/plot-columns";
 import { describe, expect, it } from "vitest";
-import { linePlan } from "./component";
+import { linePlan, wordsOf } from "./component";
 import { readOptions } from "./options";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
@@ -113,6 +113,29 @@ describe("what sums up a line", () => {
     });
   });
 
+  it("with both sides settled, is all of one against all of the other (ADR 0471)", () => {
+    const measure = { column: summed("a"), values: [10, null, 30] };
+    const before = { column: summed("a"), values: [5, 40, null] };
+    expect(summaryOf(measure, { ...before, settled: true }, "total")).toMatchObject({
+      value: 40,
+      pair: { value: 40, base: 45 },
+      partial: false,
+    });
+    // Of something new there is nothing to say, and not that it grew from zero.
+    const none = { column: summed("a"), values: [null, null, null], settled: true };
+    expect(summaryOf(measure, none, "total")).toMatchObject({
+      value: 40,
+      pair: null,
+      partial: false,
+    });
+    // With a part of the other period in no row, the change is of those that have both, and it is said.
+    const even = { column: summed("a"), values: [5, 40, 6], short: true };
+    expect(summaryOf(measure, even, "total")).toMatchObject({
+      pair: { value: 40, base: 11 },
+      partial: true,
+    });
+  });
+
   it("is the last value of what is not added up, and says which one it is", () => {
     const measure = { column: averaged("a"), values: ["1.5", "2.5", null] };
     expect(summaryOf(measure, null, "total")).toEqual({
@@ -120,6 +143,35 @@ describe("what sums up a line", () => {
       row: 1,
       pair: null,
       partial: false,
+    });
+  });
+
+  it("is what the source says of everything, when its rows do not give it (ADR 0426)", () => {
+    const rate = { column: averaged("a"), values: ["0.10", "0.20", "0.14"] };
+    const before = { column: averaged("a"), values: ["0.30", "0.18", "0.06"] };
+    const whole = { value: "0.16", base: "0.17" };
+    expect(summaryOf(rate, before, "total", whole)).toEqual({
+      value: "0.16",
+      row: null,
+      pair: { value: "0.16", base: "0.17" },
+      partial: false,
+    });
+    expect(summaryOf(rate, null, "total", whole)?.pair).toBeNull();
+    // It could not say it: nothing goes in its place.
+    expect(summaryOf(rate, before, "total", null)).toBeNull();
+    // Who asks for the last one is given the last one, and a sum is still that of its rows.
+    expect(summaryOf(rate, before, "last", whole)?.value).toBe("0.14");
+    const sold = { column: summed("a"), values: [10, 20] };
+    expect(summaryOf(sold, null, "total", { value: 99, base: null })?.value).toBe(30);
+  });
+
+  it("is the highest or the lowest of its rows, and not the last of them", () => {
+    const most = { column: { ...summed("a"), agg: "max" as const }, values: [10, 40, 20] };
+    const before = { column: { ...summed("a"), agg: "max" as const }, values: [30, 5, 5] };
+    expect(summaryOf(most, before, "total")).toMatchObject({
+      value: 40,
+      row: null,
+      pair: { value: 40, base: 30 },
     });
   });
 
@@ -188,6 +240,31 @@ describe("what a line is compared with", () => {
     const other = contrastsOf(compared, a, companionsOf(parts, a), period, () => false);
     expect(other.map(({ key }) => key)).toEqual(["comparison"]);
   });
+
+  it("knows whether a row without a figure had nothing (ADR 0471)", () => {
+    const over = { current: { from: "2031-03-01", to: "2031-03-02" }, comparison: null };
+    const sides = (periods: unknown, complete?: boolean) => {
+      const compared = result(columns, main.rows, {
+        comparison: {
+          measures: ["a"],
+          values: [[9], [null]],
+          against: { kind: "previous_period" },
+          periods,
+          complete,
+        },
+      } as unknown as Partial<WidgetResult>);
+      if (!a) throw new Error("no line");
+      const [period] = contrastsOf(compared, a, [], { name: "previous", lead: "Feb" }, () => true);
+      return [period?.settled, period?.short];
+    };
+    expect(sides({ ...over, inProgress: false }, true)).toEqual([true, false]);
+    expect(sides({ ...over, inProgress: true, samePoint: true }, true)).toEqual([true, false]);
+    // A day still to come has nothing yet, against a whole period.
+    expect(sides({ ...over, inProgress: true }, true)).toEqual([false, false]);
+    expect(sides({ ...over, inProgress: false }, false)).toEqual([false, true]);
+    expect(sides({ ...over, inProgress: false })).toEqual([false, false]);
+    expect(sides(null, true)).toEqual([false, false]);
+  });
 });
 
 describe("where a line ends and its projection goes on", () => {
@@ -232,9 +309,46 @@ describe("the heads of the columns", () => {
     expect([corner, first?.replace(/\s/g, " ")]).toEqual(["2031", "Mar 24 – 30"]);
   });
 
-  it("do not take for days what goes by months, and say the year when it changes", () => {
-    expect(heads(["2031-01-01", "2031-02-01"])).toEqual(["2031", "Jan 1", "Feb 1"]);
-    expect(heads(["2031-12-01", "2032-01-01"])).toEqual([null, "Dec 1, 2031", "Jan 1, 2032"]);
+  it("say by its name what starts a month or a year, and the year under it when it changes", () => {
+    expect(heads(["2031-01-01", "2031-02-01"])).toEqual(["2031", "Jan", "Feb"]);
+    expect(heads(["2030-01-01", "2031-01-01"])).toEqual([null, "2030", "2031"]);
+    const across = headsOf(
+      { keys: ["2031-12-01", "2032-01-01"], axis: DAY },
+      [
+        { from: 0, to: 0 },
+        { from: 1, to: 1 },
+      ],
+      write,
+      { locale: "en" },
+    );
+    expect(across).toEqual({
+      corner: null,
+      heads: [
+        { text: "Dec", year: "2031", full: "December 2031" },
+        { text: "Jan", year: "2032", full: "January 2032" },
+      ],
+    });
+  });
+
+  it("say each year once, over the first of its months that is drawn", () => {
+    const __ = undefined;
+    expect(saidOnce(["2031", "2031", "2032", "2032"])).toEqual(["2031", __, "2032", __]);
+    // With the month it starts left out for lack of room, the next one says it.
+    expect(saidOnce(["2031", __, __, "2032"])).toEqual(["2031", __, __, "2032"]);
+    expect(saidOnce([__, __])).toEqual([__, __]);
+  });
+
+  it("do not take a day for the month it starts, unless it is said", () => {
+    const first = (starts?: "month") =>
+      headsOf(
+        { keys: ["2031-03-01"], axis: DAY },
+        [{ from: 0, to: 0 }],
+        write,
+        { locale: "en" },
+        { daily: false, ...(starts && { starts }) },
+      ).heads[0]?.full;
+    expect(first()).toBe("Mar 1, 2031");
+    expect(first("month")).toBe("March 2031");
   });
 
   it("say a category, or a day that did not come, as an axis would", () => {
@@ -372,12 +486,44 @@ describe("the figures in the columns that fit", () => {
     expect(below?.[1]?.choose).toBeUndefined();
   });
 
+  it("under a day without sales goes all it fell, and its columns add up to the whole (ADR 0471)", () => {
+    const main = result(
+      [DAY, summed("a")],
+      [
+        ["2031-03-01", 10],
+        ["2031-03-02", null],
+        ["2031-03-03", 30],
+      ],
+    );
+    const contrast = {
+      key: "comparison",
+      name: "before",
+      lead: "Feb",
+      position: null,
+      column: summed("a"),
+      values: [5, 40, null],
+      settled: true,
+    };
+    const rows = (settled: boolean) => {
+      const one = { ...contrast, settled };
+      return viewOf(askedOf(main, { contrasts: [one], chosen: one }), 900)?.below.map(said);
+    };
+    expect(rows(true)).toEqual([
+      ["+5", "-40", "+30"],
+      ["+100%", "-100%", "–"],
+    ]);
+    expect(rows(false)).toEqual([
+      ["+5", "–", "–"],
+      ["+100%", "–", "–"],
+    ]);
+  });
+
   it("says neither good nor bad if nobody said which way is good", () => {
     const below = viewOf(askedOf(few, { contrasts: [before], chosen: before }), 900)?.below;
     expect(below?.[1]?.figures.map(({ tone }) => tone)).toEqual(["quiet", "quiet", "quiet"]);
   });
 
-  it("with several, each one is chosen by its row, and only that one is colored", () => {
+  it("with several, each one is chosen by its row, and all say if they are good", () => {
     const run: string[] = [];
     const asked = askedOf(few, {
       contrasts: [before, goal],
@@ -389,7 +535,7 @@ describe("the figures in the columns that fit", () => {
     expect(said(difference)).toEqual(["+10", "-10", "-50"]);
     expect(first?.choose).toMatchObject({ chosen: false, label: "Draw vs previous" });
     expect(second?.choose).toMatchObject({ chosen: true, label: "Draw vs Goal" });
-    expect(first?.figures.map(({ tone }) => tone)).toEqual(["quiet", "quiet", "quiet"]);
+    expect(first?.figures.map(({ tone }) => tone)).toEqual(["down", "up", "quiet"]);
     expect(second?.figures.map(({ tone }) => tone)).toEqual(["down", "up", "up"]);
     first?.choose?.run();
     expect(run).toEqual(["comparison"]);
@@ -421,6 +567,32 @@ describe("the figures in the columns that fit", () => {
       figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.split.start;
     expect(start([])).toBe(64);
     expect(start(["$1,250,000"])).toBe(112);
+  });
+
+  it("dates that do not fit are not cut: it is called by how long before it is", () => {
+    const dated = {
+      ...contrast("comparison", "2 de dic de 2030 al 1 de ene de 2031", [100, 100]),
+      dated: true,
+      brief: "52 weeks before",
+    };
+    const below = (width: number, one: typeof dated | Omit<typeof dated, "brief">) =>
+      viewOf(askedOf(few, { contrasts: [one], chosen: one }), width)?.below.map(({ name }) => name);
+    expect(below(900, dated)).toContain("vs 52 weeks before");
+    // What has no other way of being called keeps its name, and what fits is said whole.
+    const { brief: _brief, ...unnamed } = dated;
+    expect(below(900, unnamed)).toContain("vs 2 de dic de 2030 al 1 de ene de 2031");
+    expect(below(900, { ...dated, name: "1–3 dic" })).toContain("vs 1–3 dic");
+  });
+
+  it("leaves room for each word that says where the values begin: none of them is cut", () => {
+    const room = roomOf(900);
+    for (const words of [wordsOf("Empieza en "), wordsOf("Starts at "), wordsOf("Anfangswert")]) {
+      const view = figuresView(askedOf(few), room, write, environment, texts, words);
+      // What the layer writes them in: from the padding of the cell to where the plot starts.
+      const width = (view?.split.start ?? 0) - room.inset;
+      for (const word of words) expect(room.widthOf(word), word).toBeLessThanOrEqual(width);
+    }
+    expect(wordsOf("Empieza en ")).toEqual(["Empieza", "en"]);
   });
 
   it("between percentages the difference goes in points, and is said once", () => {

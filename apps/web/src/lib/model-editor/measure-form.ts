@@ -12,6 +12,7 @@ import {
   isFormulaMeasure,
 } from "@mixto/core/data-model";
 import { namesIn, parseFormula, printFormula } from "@mixto/core/formula";
+import type { NewMeasure } from "../model-map/address";
 
 export const AGGREGATIONS = [
   "sum",
@@ -39,6 +40,8 @@ export interface MeasureForm {
   column: string;
   formula: string;
   overTime: OverTime;
+  /** The set it looks only at; empty, everything; `SEVERAL_SETS`, those it already had together. */
+  within: string;
   format: FormatKind;
   /** Empty: automatic. */
   decimals: string;
@@ -55,6 +58,9 @@ export interface MeasureForm {
    */
   moneyColumn: string;
 }
+
+/** A measure may look at several sets at once, which is only written in the document: it is kept. */
+export const SEVERAL_SETS = "*";
 
 export const columnKey = (table: string, column: string): string => JSON.stringify([table, column]);
 
@@ -74,6 +80,7 @@ export function emptyMeasureForm(model: DataModel, currency: string | undefined)
     column: "",
     formula: "",
     overTime: "last",
+    within: "",
     format: "auto",
     decimals: "",
     unit: "",
@@ -83,6 +90,23 @@ export function emptyMeasureForm(model: DataModel, currency: string | undefined)
     moneyColumn: "",
   };
 }
+
+/** One that is started with what was said of it in another place. */
+export const startedMeasureForm = (
+  model: DataModel,
+  currency: string | undefined,
+  started: NewMeasure | undefined,
+): MeasureForm => ({
+  ...emptyMeasureForm(model, currency),
+  ...(started === undefined
+    ? {}
+    : {
+        label: started.name,
+        mode: "formula",
+        formula: started.formula,
+        ...(started.percent ? { format: "percent" } : {}),
+      }),
+});
 
 export function measureForm(
   model: DataModel,
@@ -94,6 +118,8 @@ export function measureForm(
   form.label = measure.label ?? name;
   form.description = measure.description ?? "";
   form.overTime = measure.overTime ?? "last";
+  const [only, ...others] = measure.sets ?? [];
+  form.within = others.length > 0 ? SEVERAL_SETS : (only ?? "");
   const format = measure.format;
   if (format) {
     form.format = format.kind;
@@ -218,6 +244,9 @@ export function buildMeasure(
     ...(form.description.trim() === "" ? {} : { description: form.description.trim() }),
   };
   const overTime = overSnapshots ? { overTime: form.overTime } : {};
+  const kept = form.within === SEVERAL_SETS ? before?.sets : undefined;
+  const sets = form.within === "" || form.within === SEVERAL_SETS ? kept : [form.within];
+  const within = sets === undefined ? {} : { sets };
   const decimals = form.decimals === "" ? {} : { decimals: Number(form.decimals) };
   const unit = form.unit.trim() === "" ? {} : { unit: form.unit.trim() };
 
@@ -250,6 +279,7 @@ export function buildMeasure(
         },
         ...(format ? { format } : {}),
         ...overTime,
+        ...within,
       },
     };
   }
@@ -290,6 +320,7 @@ export function buildMeasure(
       value,
       ...(format ? { format } : {}),
       ...overTime,
+      ...within,
     },
   };
 }

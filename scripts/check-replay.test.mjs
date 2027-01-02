@@ -88,6 +88,30 @@ test("a branch without commits of its own enters, and looking changes nothing", 
   assert.equal(git("for-each-ref") + git("status", "--porcelain"), before);
 });
 
+test("a branch with more commits than GitHub applies is refused, and one with as many enters", () => {
+  const { git, check } = repository("many");
+  git("switch", "-q", "work");
+  // Made from one list: a hundred commits, one by one, take their time.
+  const many = (count) =>
+    Array.from(
+      { length: count },
+      (_, n) =>
+        `commit refs/heads/work\ncommitter Ana <ana@users.noreply.github.com> ${n + 1} +0000\ndata 1\nx\n${n === 0 ? "from refs/heads/main^0\n" : ""}M 100644 inline step\ndata <<END\n${n}\nEND\n\n`,
+    ).join("");
+  const bring = (count) =>
+    execFileSync("git", ["fast-import", "--quiet", "--force"], {
+      cwd: git("rev-parse", "--show-toplevel"),
+      env: ENV,
+      input: many(count),
+    });
+  bring(100);
+  assert.equal(check().status, 0);
+  bring(101);
+  const { status, stderr } = check();
+  assert.equal(status, 1);
+  assert.match(stderr, /it has 101 commits, and GitHub applies up to 100/);
+});
+
 test("what could not be looked at is not taken as good", () => {
   const { check } = repository("missing");
   assert.equal(check("nowhere").status, 2);

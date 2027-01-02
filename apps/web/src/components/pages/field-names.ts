@@ -31,6 +31,9 @@ export function useFieldNames({ dataset, model }: Sources) {
     dataset?.columns.find((one) => one.name === column)?.label ?? column;
   return (fields: readonly BoundField[]) =>
     fields.map((field) => {
+      if (field.kind === "fixed" && field.chosen) {
+        return { name: t("touch.variable"), detail: t("touch.chosen") };
+      }
       if (field.kind === "fixed") return { name: field.name, detail: t("formula") };
       if (field.kind === "model") {
         const known = model?.fields.find((one) => one.name === field.name);
@@ -77,7 +80,8 @@ export function useFieldDetail({ dataset, model }: Sources) {
       return gallery(`agg.${calculated.agg}`).toLocaleLowerCase();
     }
     if (calculated?.kind === "rows") return gallery("agg.count").toLocaleLowerCase();
-    const choice = modelChoiceOf(widget, model);
+    // Only how often it is cut is read: what a variable can choose does not matter here.
+    const choice = modelChoiceOf(null, widget, model);
     const level = choice === null ? "" : levelIn(slot, choice, field.name);
     if (level === "") return null;
     const own = model?.fields
@@ -106,7 +110,7 @@ export function useAutoTitle() {
   const gallery = useTranslations("pages.gallery");
   return (type: EditorWidgetType, widget: Dict | null, source: DataSource): string | null => {
     const { dataset, model } = sourcesIn(source);
-    const choice = modelChoiceOf(widget, model);
+    const choice = modelChoiceOf(null, widget, model);
     const measures: string[] = [];
     const cuts: string[] = [];
     /** What is counted is each value of a cut: it is not a figure with a name of its own. */

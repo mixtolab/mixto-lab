@@ -18,7 +18,6 @@ import {
   type ColumnDays,
   type ColumnGroup,
   canGather,
-  canTotal,
   dayByDay,
   decimalsIn,
   fitGroups,
@@ -27,7 +26,18 @@ import {
   sizesOf,
   toDecimals,
 } from "./columns";
-import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
+import type { PeriodName } from "./compared-name";
+import { startsOf } from "./gathered";
+import {
+  comparedValue,
+  isSettled,
+  isShortOfThen,
+  oneForm,
+  slotIndex,
+  toNumber,
+  type Writers,
+} from "./numbers";
+import { monthsText } from "./period";
 import {
   type FigureTone,
   LONG_NAMES,
@@ -43,7 +53,7 @@ import type { AxesChoice, MarginsChoice, SeriesPart } from "./series";
 
 /** Writes the texts of the figures (`widgets.figures`): the kit does not know the language. */
 export type FigureTranslate = (
-  key: "headline" | "now" | "projection" | "difference" | "rank",
+  key: "headline" | "now" | "projection" | "difference" | "rank" | "inPeriod",
   values?: Record<string, string | number>,
 ) => string;
 /** The same for what every widget says (`widgets.shared`). */
@@ -65,6 +75,16 @@ export interface Contrast extends Measure {
   readonly name: string;
   /** What its line says on its first stretch, and the card beside its value. */
   readonly lead: string;
+  /** Its name is that of some whole months or years: a figure is «in» them. */
+  readonly whole?: boolean | undefined;
+  /** Its name is that of its dates, all of them. */
+  readonly dated?: boolean | undefined;
+  /** How it is called where its dates do not fit. */
+  readonly brief?: string | undefined;
+  /** A row without a figure had nothing (`isSettled`), and the rows add up to the whole of each. */
+  readonly settled?: boolean | undefined;
+  /** A part of it is in no row (`isShortOfThen`). */
+  readonly short?: boolean | undefined;
   /** The place of its measure in `values`; `null`, the comparison of the query. */
   readonly position: number | null;
 }
@@ -109,12 +129,18 @@ export function companionsOf(
   });
 }
 
+/** What is known of the two sides of the comparison of the query, for its contrast. */
+export const sidesOf = (main: WidgetResult): Pick<Contrast, "settled" | "short"> => ({
+  settled: isSettled(main),
+  short: isShortOfThen(main),
+});
+
 /** What `part` is compared with: the period of the query first, and then the quiet lines. */
 export function contrastsOf(
   main: WidgetResult,
   part: SeriesPart,
   quiet: readonly SeriesPart[],
-  period: { readonly name: string; readonly lead: string } | null,
+  period: PeriodName | null,
   comparable: Writers["comparable"],
 ): readonly Contrast[] {
   const own = measureOf(main, part.slot, part.position);
@@ -122,7 +148,14 @@ export function contrastsOf(
   const found: Contrast[] = [];
   const values = main.rows.map((_, row) => comparedValue(main, row, field));
   if (period && values.some((value) => toNumber(value) !== null)) {
-    found.push({ key: "comparison", ...period, position: null, column: own.column, values });
+    found.push({
+      key: "comparison",
+      ...period,
+      ...sidesOf(main),
+      position: null,
+      column: own.column,
+      values,
+    });
   }
   for (const other of quiet) {
     const measure = measureOf(main, other.slot, other.position);
@@ -144,21 +177,39 @@ export interface Summary {
   readonly value: unknown;
   /** The row it is of; `null`, all of them. */
   readonly row: number | null;
-  /** Of the rows that have both: with some missing on either side, the rest is not compared. */
+  /** Of all the rows, or of those that have both while it is not known what the others had. */
   readonly pair: { readonly value: unknown; readonly base: unknown } | null;
-  /** Whether some row of the figure has nothing to be compared with. */
+  /** Whether the change is only of some: of a row nobody knows what there was, or it is in none. */
   readonly partial: boolean;
 }
 
-/** The total of a line, or its last value when it has none: an average is not added up. */
+/** What the source says of everything, and the same of what it is compared with (ADR 0426). */
+export interface WholeFigure {
+  readonly value: unknown;
+  readonly base: unknown;
+}
+
+/**
+ * The figure of a whole measure: what its rows add up to, or the lowest or the highest of them. When
+ * they do not give it, the one the source said (`whole`) and no other: `null`, it could not say it.
+ * With `undefined` nobody could ask it, and the last value goes with its date.
+ */
 export function summaryOf(
   { column, values }: Measure,
-  contrast: Measure | null,
+  contrast: (Measure & Pick<Contrast, "settled" | "short">) | null,
   how: "total" | "last",
+  whole?: WholeFigure | null,
 ): Summary | null {
   const last = values.findLastIndex((value) => toNumber(value) !== null);
   if (last < 0) return null;
-  if (how === "last" || !canTotal(column)) {
+  const gathers = canGather(column);
+  if (how === "total" && !gathers && whole !== undefined) {
+    if (whole === null || toNumber(whole.value) === null) return null;
+    const { value, base } = whole;
+    const known = contrast !== null && toNumber(base) !== null;
+    return { value, row: null, pair: known ? { value, base } : null, partial: false };
+  }
+  if (how === "last" || !gathers) {
     const base = contrast?.values[last];
     const known = contrast !== null && toNumber(base) !== null;
     return {
@@ -169,17 +220,21 @@ export function summaryOf(
     };
   }
   const all = { from: 0, to: values.length - 1 };
-  const pair = contrast ? gatherPair(column, values, contrast.values, all) : null;
-  const both = pair !== null && toNumber(pair.value) !== null ? pair : null;
+  const settled = contrast?.settled === true;
+  const pair = contrast ? gatherPair(column, values, contrast.values, all, settled) : null;
+  const both =
+    pair !== null && toNumber(pair.value) !== null && toNumber(pair.base) !== null ? pair : null;
   return {
     value: gather(column, values, all),
     row: null,
     pair: both,
     partial:
       both !== null &&
-      values.some(
-        (value, row) => toNumber(value) !== null && toNumber(contrast?.values[row]) === null,
-      ),
+      !settled &&
+      (contrast?.short === true ||
+        values.some(
+          (value, row) => toNumber(value) !== null && toNumber(contrast?.values[row]) === null,
+        )),
   };
 }
 
@@ -377,15 +432,26 @@ export type FiguresView = TableView & StripRows;
 /** The same of several drawings, each with its rows, in the order they were asked for. */
 export type StripsView = TableView & { readonly strips: readonly StripRows[] };
 
-/** The heads of the columns: a day by its number, and the rest as it is written on an axis. */
+/** How the heads are written, when who asks for them knows more than their dates say. */
+export interface HeadsHow {
+  /** They are days one after another. */
+  readonly daily?: boolean | undefined;
+  /** What each date starts, for a few of them or one on its own (`startsOf`). */
+  readonly starts?: ReturnType<typeof startsOf> | undefined;
+  /** The first day of a column over the last one, when one beside the other does not fit. */
+  readonly piled?: boolean | undefined;
+}
+
+/**
+ * The heads of the columns: a day by its number, a date that starts a month or a year as that month
+ * or that year, and the rest as it is written on an axis.
+ */
 export function headsOf(
   { keys, axis }: Pick<TableAsked, "keys" | "axis">,
   groups: readonly ColumnGroup[],
   write: Writers,
   writtenIn: Exclude<WrittenIn, string>,
-  daily = dayByDay(keys),
-  /** The first day of a column over the last one, when one beside the other does not fit. */
-  piled = false,
+  { daily = dayByDay(keys), starts = startsOf(keys), piled = false }: HeadsHow = {},
 ): { readonly heads: readonly PlotHead[]; readonly corner: string | null } {
   const text = write.of(axis);
   const said = (key: unknown) => text(key === "" ? null : key);
@@ -406,7 +472,32 @@ export function headsOf(
         over: calendar.weekdayShort(key),
         full: calendar.full(key),
       })),
-      corner: calendar.months(first, last),
+      corner: monthsText(calendar, first, last),
+    };
+  }
+  if (starts !== null) {
+    const years = (from: number, to: number) => {
+      const [one, other] = [calendar.year(day(from)), calendar.year(day(to))];
+      return one === other ? one : `${one}–${other}`;
+    };
+    if (starts === "year") {
+      const heads = groups.map(({ from, to }) => ({
+        text: years(from, to),
+        full: years(from, to),
+      }));
+      return { heads, corner: null };
+    }
+    const oneYear = calendar.year(first) === calendar.year(last);
+    return {
+      heads: groups.map(({ from, to }) => ({
+        text: monthsText(calendar, day(from), day(to)),
+        ...(oneYear ? {} : { year: years(from, to) }),
+        full:
+          from === to
+            ? calendar.month(day(from))
+            : `${monthsText(calendar, day(from), day(to))} ${years(from, to)}`,
+      })),
+      corner: oneYear ? calendar.year(first) : null,
     };
   }
   const full = (from: number, to: number) =>
@@ -422,7 +513,7 @@ export function headsOf(
         text: from === to ? number(from) : `${number(from)}–${number(to)}`,
         full: full(from, to),
       })),
-      corner: calendar.months(first, last),
+      corner: monthsText(calendar, first, last),
     };
   }
   const oneYear = days.every((key) => key.slice(0, 4) === first.slice(0, 4));
@@ -510,7 +601,9 @@ function rowsOf(
     return { above, below };
   }
   const pairsOf = (contrast: Contrast) =>
-    groups.map((group) => gatherPair(line.column, line.values, contrast.values, group));
+    groups.map((group) =>
+      gatherPair(line.column, line.values, contrast.values, group, contrast.settled),
+    );
   const amounts = (contrast: Contrast) =>
     row(
       line.column,
@@ -551,7 +644,7 @@ function rowsOf(
       ...(bare && !inPoints ? { unit: t.inPercent } : {}),
       figures: changes.map(({ change, text }) => ({
         text: change === null ? NOTHING : unsigned(text),
-        tone: contrast.key === chosen?.key ? toneOf(change, goodWhen) : "quiet",
+        tone: toneOf(change, goodWhen),
       })),
     });
   }
@@ -575,6 +668,27 @@ export function figuresView(
   return { ...table, ...rows };
 }
 
+/**
+ * The same with what does not fit even in the widest place for the names called in a shorter way, if it
+ * has one: some dates cut in half do not say which ones they are.
+ */
+function briefly(
+  strip: StripAsked,
+  margins: TableAsked["margins"],
+  room: PlotRoom,
+  t: FigureTexts,
+): StripAsked {
+  const shorter = (contrast: Contrast): Contrast => {
+    const { brief } = contrast;
+    if (brief === undefined) return contrast;
+    const name = t.versus(contrast.name);
+    const fits = room.widthOf(name) <= splitOf(room, [name], margins).start - room.inset;
+    return fits ? contrast : { ...contrast, name: brief, dated: false };
+  };
+  const { contrasts, chosen } = strip;
+  return { ...strip, contrasts: contrasts.map(shorter), chosen: chosen && shorter(chosen) };
+}
+
 const rowsIn = (strips: readonly StripRows[]): readonly PlotRow[] =>
   strips.flatMap(({ above, below }) => [...above, ...below]);
 
@@ -584,7 +698,7 @@ const rowsIn = (strips: readonly StripRows[]): readonly PlotRow[] =>
  */
 export function stripsView(
   table: TableAsked,
-  asked: readonly StripAsked[],
+  given: readonly StripAsked[],
   room: PlotRoom,
   write: Writers,
   environment: FormatEnvironment,
@@ -592,6 +706,7 @@ export function stripsView(
   beside: readonly string[] = [],
 ): StripsView | null {
   const { keys, axis } = table;
+  const asked = given.map((strip) => briefly(strip, table.margins, room, t));
   const lines = asked.flatMap((strip) => strip.lines);
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;
@@ -611,7 +726,7 @@ export function stripsView(
   const all = rowsIn(rows(keys.map((_, at) => ({ from: at, to: at }))));
   const split = splitOf(room, [...all.map(nameOf), ...beside], table.margins);
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
-    headsOf(table, given, write, environment, daily, piled);
+    headsOf(table, given, write, environment, { daily, piled });
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,
@@ -624,6 +739,8 @@ export function stripsView(
           Math.max(
             room.widthOf(heads[at]?.text ?? ""),
             room.widthOf(heads[at]?.over ?? ""),
+            room.widthOf(heads[at]?.under ?? ""),
+            room.widthOf(heads[at]?.year ?? ""),
             ...written.map((row) => room.widthOf(row.figures[at]?.text ?? "")),
           ),
         );
@@ -706,7 +823,7 @@ function triedView(
         // A name that breaks in lines already counts the padding of its head.
         const named =
           needs?.[at] ??
-          Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? "")) +
+          Math.max(...[head?.text, head?.under, head?.year].map((one) => room.widthOf(one ?? ""))) +
             HEAD_AIR[fit] * 2;
         const figures = rowsIn(strips).map((row) => row.figures[at]?.text ?? "");
         const figure = Math.max(0, ...figures.map(room.widthOf));

@@ -3,7 +3,7 @@
  * browser and the threads that draw charts load that document without computing any formula.
  */
 import { z } from "zod";
-import { DATASET_COLUMN_NAME_MAX_LENGTH } from "../datasets";
+import { DATASET_COLUMN_NAME_MAX_LENGTH } from "../dataset-limits";
 import { FORMULA_MAX_NODES, FORMULA_VARIABLE_PATTERN, type FormulaNode } from "./nodes";
 
 /** Digits of a number written in a formula. */

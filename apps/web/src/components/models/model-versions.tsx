@@ -41,7 +41,7 @@ export function ModelVersions({
             <p className="text-caption text-muted-foreground">
               {version.authorName ?? t("someone")}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {version.published ? null : (
                 <Button variant="secondary" disabled={busy} onClick={() => onPublish(version)}>
                   {t("publish")}

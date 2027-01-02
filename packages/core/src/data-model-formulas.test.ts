@@ -466,19 +466,19 @@ describe("cómo se muestra", () => {
       "kilos como cajas",
       "SUM([ventas].[peso])",
       { kind: "number", unit: "cajas" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format shown_in_another_unit"],
     ],
     [
       "un monto como porcentaje",
       "[venta] * 2",
       { kind: "percent" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format shown_in_another_unit"],
     ],
     [
       "una cantidad como monto",
       "[unidades] * 2",
       { kind: "currency" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format not_an_amount"],
     ],
     [
       "una fecha como número",
@@ -603,6 +603,31 @@ describe("qué medidas salen de una división", () => {
     expect(measureDivides(built, "doble")).toBe(true);
     expect(measureDivides(built, "venta")).toBe(false);
     expect(measureDivides(built, "no_existe")).toBe(false);
+  });
+
+  it("lo que resume o nombra una columna calculada que ya divide, pero no contarla", () => {
+    const built = model({
+      doble: measure("SUM([ventas].[parte]) * 2"),
+      otra: measure("SUM([ventas].[neto]) * 2"),
+    });
+    for (const [name, agg] of Object.entries({
+      suma: "sum",
+      mayor: "max",
+      cuantas: "count",
+    } as const)) {
+      built.measures[name] = {
+        table: "ventas",
+        value: { kind: "aggregate", agg, column: "parte" },
+      };
+    }
+    const calculated = (table: string, column: string) => table === "ventas" && column === "parte";
+    const names = ["suma", "mayor", "cuantas", "doble", "otra"];
+    expect(names.filter((name) => measureDivides(built, name, calculated))).toEqual([
+      "suma",
+      "mayor",
+      "doble",
+    ]);
+    expect(names.filter((name) => measureDivides(built, name))).toEqual([]);
   });
 
   it("un promedio, de filas o de las fechas de una foto", () => {

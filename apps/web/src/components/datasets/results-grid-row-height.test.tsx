@@ -16,9 +16,8 @@ const rows = Array.from({ length: 1000 }, (_, i) => [i + 1]);
 const columns = [{ name: "id", type: "integer" as const }];
 const grid = (
   <ResultsGrid
-    columns={columns}
+    table={{ columns, rows }}
     shown={shownColumns(columns, [])}
-    rows={rows}
     environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
   />
 );

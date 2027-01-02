@@ -5,6 +5,7 @@ import type {
   DataErrorCause,
   DataShapeCause,
   DataSourceClass,
+  SplitPeriod,
   WidgetDataPart,
   WidgetFormula,
 } from "./protocol";
@@ -13,13 +14,25 @@ import type {
 interface DataRemarks {
   /** The notices of the figures, by their code. */
   readonly notices?: readonly string[] | undefined;
+  /** The days of the photos they were read from (ADR 0464). */
+  readonly photos?: readonly string[] | undefined;
+  /** The columns left empty somewhere because a value was missing. */
+  readonly emptyFigures?: readonly string[] | undefined;
   readonly formulas?: readonly WidgetFormula[] | undefined;
   readonly emptyVariables?: readonly string[] | undefined;
 }
 
 /** Only those that come. */
-const remarksOf = ({ notices, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
+const remarksOf = ({
+  notices,
+  photos,
+  emptyFigures,
+  formulas,
+  emptyVariables,
+}: DataRemarks): DataRemarks => ({
   ...(notices === undefined ? {} : { notices }),
+  ...(photos === undefined ? {} : { photos }),
+  ...(emptyFigures === undefined ? {} : { emptyFigures }),
   ...(formulas === undefined ? {} : { formulas }),
   ...(emptyVariables === undefined ? {} : { emptyVariables }),
 });
@@ -39,6 +52,8 @@ export type WidgetDataState =
       readonly sourceClass: DataSourceClass | null;
       /** With `missing_field`, which one, if whoever looks edits the page. */
       readonly field?: string;
+      /** With `period_split`, what each of its periods is. */
+      readonly period?: SplitPeriod;
     }
   | { readonly kind: "forbidden" };
 
@@ -67,6 +82,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
     reason: part.sourceClass ? "source" : (part.shapeCause ?? part.cause ?? "internal"),
     sourceClass: part.sourceClass ?? null,
     ...(part.field === undefined ? {} : { field: part.field }),
+    ...(part.period === undefined ? {} : { period: part.period }),
   };
 }
 

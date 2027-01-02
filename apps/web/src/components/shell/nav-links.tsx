@@ -101,7 +101,7 @@ function Group({
 }) {
   return (
     <div className="mt-3.5 flex flex-col gap-0.5">
-      <p className="flex h-6 items-center px-2 text-caption font-strong text-muted-foreground uppercase">
+      <p className="flex h-6 items-center px-2 text-caption font-emphasis text-muted-foreground">
         <span className={labelClass(labels, "truncate")}>{title}</span>
       </p>
       <ul className="flex flex-col gap-0.5">{children}</ul>
@@ -170,7 +170,7 @@ export function SideNav({
   );
 }
 
-/** A place of the bottom bar: icon over a short text, 44 px or more. */
+/** A place of the bottom bar: icon over a short text, as tall as the bar. */
 function placeClass(active: boolean): string {
   return `flex flex-1 flex-col items-center justify-center gap-1 text-caption ${
     active ? "text-primary font-emphasis" : "text-muted-foreground"

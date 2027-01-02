@@ -80,14 +80,14 @@ test("a page starts from a dataset with what was accepted", async ({ page }) => 
   await proposal.getByRole("checkbox", { name: from.kind.tables }).uncheck();
   await proposal
     .getByRole("combobox", { name: from.typeOf.replace("{piece}", from.kind.series) })
-    .selectOption("line-chart");
+    .selectOption("bar-chart");
 
   await page.getByRole("button", { name: es.pages.new.create }).click();
   await page.waitForURL(/\/pages\/[0-9a-f-]{36}$/);
   const preview = page.getByRole("region", { name: es.pages.editor.previewLabel });
   await expect(preview.getByText("Total", { exact: true })).toBeVisible();
   await expect(preview.getByText("Centro").first()).toBeVisible();
-  expect(await savedTypes(page)).toEqual(["kpi-row", "line-chart", "donut"]);
+  expect(await savedTypes(page)).toEqual(["kpi-row", "bar-chart", "donut"]);
   // It is ready to publish as it is.
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await expect(page.getByRole("link", { name: es.pages.editor.open })).toBeVisible();

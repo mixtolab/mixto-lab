@@ -1,0 +1,162 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "look": {
+        "default": "segments",
+        "type": "string",
+        "enum": ["segments", "switch"]
+      },
+      "offerNone": {
+        "default": true,
+        "type": "boolean"
+      },
+      "offerPreviousPeriod": {
+        "default": true,
+        "type": "boolean"
+      },
+      "offerPreviousYear": {
+        "default": true,
+        "type": "boolean"
+      },
+      "offerShift": {
+        "default": false,
+        "type": "boolean"
+      },
+      "switchTo": {
+        "default": "previous_year",
+        "type": "string",
+        "enum": ["previous_year", "previous_period", "shift"]
+      },
+      "shiftAmount": {
+        "default": 52,
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "shiftUnit": {
+        "default": "week",
+        "type": "string",
+        "enum": ["day", "week", "month", "year"]
+      },
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "look": {
+        "defaultValue": "segments",
+        "innerType": {
+          "entries": {
+            "segments": "segments",
+            "switch": "switch"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "offerNone": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "offerPreviousPeriod": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "offerPreviousYear": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "offerShift": {
+        "defaultValue": false,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "switchTo": {
+        "defaultValue": "previous_year",
+        "innerType": {
+          "entries": {
+            "previous_year": "previous_year",
+            "previous_period": "previous_period",
+            "shift": "shift"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "shiftAmount": {
+        "defaultValue": 52,
+        "innerType": {
+          "checks": [
+            {
+              "abort": false,
+              "check": "number_format",
+              "format": "safeint",
+              "type": "number"
+            },
+            {
+              "check": "greater_than",
+              "inclusive": true,
+              "value": 1
+            },
+            {
+              "check": "less_than",
+              "inclusive": true,
+              "value": 1000
+            }
+          ],
+          "type": "number"
+        },
+        "type": "default"
+      },
+      "shiftUnit": {
+        "defaultValue": "week",
+        "innerType": {
+          "entries": {
+            "day": "day",
+            "week": "week",
+            "month": "month",
+            "year": "year"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["comparison"]
+    }
+  },
+  "areas": null
+}

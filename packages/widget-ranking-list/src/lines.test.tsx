@@ -116,8 +116,10 @@ describe("the lines of a ranking", () => {
   it("say which ones make half, and draw it under the last of them", () => {
     const html = draw(libraries());
     expect(plain(html)).toContain("Half of it comes from 1 of 3");
-    expect(html.indexOf("data-half")).toBeGreaterThan(html.indexOf("Central"));
-    expect(html.indexOf("data-half")).toBeLessThan(html.indexOf("Harbour"));
+    // Of the table: the names are also in what is measured, out of sight.
+    const table = html.slice(html.indexOf("<table"));
+    expect(table.indexOf("data-half")).toBeGreaterThan(table.indexOf("Central"));
+    expect(table.indexOf("data-half")).toBeLessThan(table.indexOf("Harbour"));
     expect(draw(libraries(), { showHalf: false })).not.toContain("data-half");
   });
 
@@ -162,4 +164,15 @@ describe("the lines of a ranking", () => {
     const none = draw(libraries({ rows: [["Central", null]], rowsBeforeLimit: 1 }));
     expect(none).not.toMatch(/NaN|Infinity|undefined/);
   });
+});
+
+it("writes the figures of its names with the same decimals, which are read as a column (ADR 0474)", () => {
+  const rates = [
+    ["Harbour", 1.1],
+    ["Central", 0.979],
+    ["Mobile", 1.23],
+  ];
+  const html = draw(libraries({ rows: rates }, { type: "decimal", agg: "avg", divided: true }));
+  for (const figure of ["1,10", "0,98", "1,23"]) expect(html).toContain(figure);
+  expect(html).not.toContain("0,979");
 });

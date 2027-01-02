@@ -52,7 +52,10 @@ widgets is drawn or says what state it is in.
   moves to the next section and, on a phone, goes in cards with its "sort by" list; the ranking list
   shows the first ones and says how many are not shown.
 - `composition`: the donut, the treemap, the 100% bars, the scatter and the heat map are drawn and say
-  underneath what they do not draw (rows without a value, what goes over the cap).
+  underneath what they do not draw (rows without a value, what goes over the cap). The scatter also says
+  which dots go out of the usual, with their name and by how much, and choosing one filters the page.
+  The bridge says how a figure got to be another one, cause by cause: a cause opens in its place, and
+  what does not fit is gathered in a row that opens too.
 
 ## How to get there
 
@@ -87,6 +90,21 @@ widgets is drawn or says what state it is in.
   `rol=region nombre=@pages.measure.new` over the page. Touching the list writes in
   `@pages.measure.formula`; what is missing goes by hand. `@pages.measure.create` leaves it in the list.
   With `@pages.measure.scopes.model`, `@pages.measure.createAll` publishes a version of the model.
+- **Put the page in order.** With a widget chosen and its settings open (`@pages.strip.look`),
+  `elegir rol=combobox nombre=@pages.panel.place` with `Pestañas: Resumen` puts it in that tab, and with
+  `@pages.panel.placePage` takes it out. What is added goes to the tab that is open. The tabs are named, added and
+  moved in the settings of the tabs themselves. The bin of the bar over the page takes a widget out; of a filter, also what
+  it filtered (ADR 0436).
+- **Touch a row and the page is filtered by it** (ADR 0451). In the settings of a table, or of another
+  widget that says what is touched, open the block its type names (`nombre="Al tocar una fila"`) and tick a
+  widget. In the preview, touch a row: it stays marked and the ticked ones change; touching it again takes the
+  filter away. It does the same over a model, and one that has no column for it says so.
+- **A cut added to a table goes before its figures** (ADR 0452): with a table chosen, touch a name in the list of
+  data. It is read before the first figure, and the options of the others stay with them.
+- **Touch a figure and a chart draws it** (ADR 0423 and 0438). In the settings of a row of figures, open
+  `@pages.panel.touch.title` and tick the chart. Touch another figure in the preview: the chart changes its values
+  and its name. It is the same over a table and over a model. A chart that is cut by something a figure is not joined to
+  cannot be ticked, and says the figure (`@pages.panel.touch.apart`).
 - **Nothing to choose.** Without published data, adding a widget shows `@pages.dataLinks.newDataset` and
   `@pages.dataLinks.connect`, which open in another tab; on coming back to the editor the new data is
   in the list. With a model without cuts, the slot of a cut offers `@pages.dataLinks.addCuts`.
@@ -157,22 +175,32 @@ widgets is drawn or says what state it is in.
   (`@widgets.table.from{name=<columna>}`) or open its list (button with the column's name).
   Select: `marcar rol=checkbox nombre=@widgets.table.selectAll` and
   `clic rol=button nombre=@widgets.table.onlySelected`.
+  That is the table with lines. The compact one, with which a table is born, has its tools as icons in
+  the line of the title: to search, first `clic rol=button nombre=@widgets.table.search`. Its rows
+  are touched by their name: `clic rol=button nombre=<nombre> parcial=si` opens what there is to know of
+  that one (`ver texto=@widgets.table.facts.median`) or filters the page, as the panel says; another
+  one closes it. By the change: `clic rol=button "nombre=@widgets.table.sortByChange{name=<columna>}"`.
+  On a phone it is the same table and not cards. With a table of thousands of rows, `tecla tecla=End`
+  on a name goes to the last one.
 
 - **Composition and relationship.** The page of `e2e/composicion.ts` (the dataset of sales by zone,
-  channel and store, and the five widgets), created through the API. The charts are drawn on canvas:
-  what is read is the figure, the cell's text and the screenshot.
-  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=figure nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=@widgets.donut.total + ver rol=figure nombre=@widgets.treemap.label + ver rol=figure nombre=@widgets.scatter.label + captura nombre-de-archivo=composicion`.
-  The quadrant count goes under the scatter: `ver "texto=Estrellas: 2 puntos"`, if the page names the
-  top right one that way (the key has a plural: look for it written out). With `--telefono`, each one
-  full width. That the treemap says the share of the total and not the value (`labels: "share"`) is
-  only seen in the screenshot: `composicion.spec.ts` checks it, noting down what is painted on the
-  canvas.
+  channel and store, and the five widgets), created through the API. None of them is
+  drawn on canvas: all of it is in the page, and `leer` gives it. The donut is an image with its table,
+  both with the same name; without its list it is a group, and each part a button. The treemap is a
+  group with a button for each rectangle and for each title, and the 100 % bars a table.
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=group nombre=@widgets.treemap.label + ver rol=button "nombre=<horizontal> y <vertical>: 4 puntos" + captura nombre-de-archivo=composicion`.
+  The scatter is one button that the keyboard goes over dot by dot (the arrows, and Enter to choose). A
+  quadrant says its count beside its name, in its corner: `ver "texto=Estrellas 2"`, if the page names
+  the top right one that way. With fewer than 30 dots it does not mark what is usual, and it says so.
+  With `--telefono`, each one full width. A color is
+  not seen in `leer`: `composicion.spec.ts` reads the pixels of each part (`e2e/painted-parts.ts`).
 
 - **A filter from the gallery.** With an indicator already on the page:
   `... + clic rol=button "nombre=@pages.gallery.add{name=Selector}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + elegir rol=combobox "nombre=Valor de cada opción: Columna" opcion=<column> + clic rol=button nombre=@pages.gallery.confirm`.
-  Under `@pages.filters.title` each control says how many pieces it filters and lets them be ticked
-  and unticked. A date range asks `@pages.gallery.filterDataset` and `@pages.gallery.filterColumn`.
-  A control that filters nothing is named at the top (`@pages.filters.idle`).
+  Choosing the control, `@pages.filters.title` in its panel says how many pieces it filters and lets them
+  be ticked and unticked, and `@pages.filters.start.title`, what it starts with: it is chosen in the
+  control itself and kept with `@pages.filters.start.withThis`. A date range asks `@pages.gallery.filterDataset` and `@pages.gallery.filterColumn`.
+  Those that filter nothing are named together at the top (`@pages.filters.idle`).
 - **Controls, from summary to detail, as a viewer.** The two pages of `e2e/controles.ts` (the dataset of
   four stores in two regions, the variables `region` and `metrica`, and in the summary a segmented
   control, a row of indicators and a card that opens the detail), with the dataset created through the

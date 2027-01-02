@@ -221,4 +221,15 @@ describe("las clases de error", () => {
     expect(converted.errorClass).toBe(errorClass);
     expect(converted.message).not.toContain("secreto");
   });
+
+  it("says what to change when the encryption of both does not match", () => {
+    const client = (code: string) =>
+      toSourceError(Object.assign(new Error("x"), { code })).help?.text.en;
+    expect(client("HANDSHAKE_NO_SSL_SUPPORT")).toContain("choose «Do not encrypt»");
+    expect(client("HANDSHAKE_SSL_ERROR")).toContain("choose «Encrypt without verifying»");
+    const required = toSourceError(server(3159, "HY000"));
+    expect(required.errorClass).toBe("configuration");
+    expect(required.help?.text.en).toContain("choose «Encrypt and verify the certificate»");
+    expect(toSourceError(server(1045, "28000")).help).toBeUndefined();
+  });
 });

@@ -31,6 +31,7 @@ import {
   isAppError,
   type PageShape,
   type PeriodLevel,
+  withoutPadding,
   zoneClock,
 } from "@mixto/core";
 import {
@@ -47,12 +48,14 @@ import { needsRange, type PlacedDates, sourcePeriod } from "./date-levels";
 import { addDays, dayNumber, isCalendarDate } from "./dates";
 import {
   cannotShapeInSource,
+  firstColumnsOf,
   type PushdownQuery,
   type SourceColumnRef,
   type SourceCondition,
   type SourceMeasure,
   type SourceOrder,
   type SourceValue,
+  withTruths,
 } from "./pushdown";
 import {
   formulasOf,
@@ -413,7 +416,7 @@ function exactTotal(
   const written = text?.split(".")[1]?.length ?? 0;
   const filled =
     exactDecimals !== undefined && text !== null && written > 0 && written >= exactDecimals;
-  return writeValue(readValue(filled ? text.replace(/\.?0+$/, "") : text, "decimal"), type);
+  return writeValue(readValue(filled ? withoutPadding(text) : text, "decimal"), type);
 }
 
 // ── The plan ────────────────────────────────────────────────────────────────────────────
@@ -445,7 +448,10 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const { request, columns, context } = input;
   const { shape, outputs, prepared } = validate(input);
   const floats = columns.filter((column) => column.type === "float").map((column) => column.name);
-  const run = (query: PushdownQuery) => input.run({ ...query, floats });
+  const run = async (query: PushdownQuery): Promise<SourceShapeRows> => {
+    const found = await input.run({ ...query, floats });
+    return { ...found, rows: withTruths(found.rows, firstColumnsOf(query)) };
+  };
   const byName = new Map(columns.map((column) => [column.name, column]));
   const sourceColumn = (name: string): ResultColumn => {
     const column = byName.get(name);

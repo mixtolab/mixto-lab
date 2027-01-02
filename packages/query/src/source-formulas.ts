@@ -12,8 +12,10 @@ import {
   type FormulaKind,
   type FormulaNode,
   type FormulaType,
+  namesIn,
   readValue,
 } from "@mixto/core/formula";
+import { type CalculatedSource, withCalculatedColumns } from "./calculated-columns";
 import type { CompiledQuery } from "./compile";
 import { type FormulaColumn, sourceWithFormulas } from "./formula-source";
 import {
@@ -70,19 +72,65 @@ function plainColumns({ filters, select, exclude }: PushdownQuery): readonly str
   ];
 }
 
-/**
- * The SQL of a `shapeInSource` query, with or without formulas. `columns` are all the columns the dataset
- * query really delivers, also the hidden ones, with the type the source said: with them it is decided
- * whether the access policy can be applied (`openAccessGate`).
- */
-export function compileShapeQuery(
+/** What the source cannot calculate is asked another way: whoever asks brings the rows. */
+function askedAnotherWay(error: unknown): unknown {
+  return isAppError(error) && error.details.reason === "formula_not_in_source"
+    ? cannotShapeInSource("formula_not_in_source")
+    : error;
+}
+
+/** The query of the dataset with the calculated columns this question reads (ADR 0520). */
+function withOwnColumns(
   query: PushdownQuery,
   source: CompiledQuery,
   dialect: SqlDialect,
   access: AccessDecision | null,
-  columns: readonly SourceColumnRef[],
+  own: CalculatedSource,
 ): CompiledQuery {
   const { formulas, ...plain } = query;
+  const named = namesIn(
+    ...(formulas?.calculated ?? []).map(({ formula }) => formula),
+    ...(formulas?.summaries ?? []),
+  ).columns.map(({ name }) => name);
+  // One that arrives empty is not read, so it is not calculated either.
+  const closed = new Set([...(access?.masked ?? []), ...(access?.hidden ?? [])]);
+  const calculated = new Set(
+    own.columns.flatMap(({ name, formula }) => (formula === undefined ? [] : [name])),
+  );
+  const names = new Set(
+    [...plainColumns(plain), ...named].filter(
+      (name) => !(closed.has(name) && calculated.has(name)),
+    ),
+  );
+  if (access?.rows.kind === "filtered") {
+    for (const { column } of access.rows.filters) names.add(column);
+  }
+  return withCalculatedColumns(source, own, names, dialect, { keepOrder: query.keepOrder });
+}
+
+/**
+ * The SQL of a `shapeInSource` query, with or without formulas. `columns` are all the columns the dataset
+ * query really delivers, also the hidden ones, with the type the source said: with them it is decided
+ * whether the access policy can be applied (`openAccessGate`). `own`: the calculated columns of the
+ * dataset, which its query does not bring.
+ */
+export function compileShapeQuery(
+  query: PushdownQuery,
+  written: CompiledQuery,
+  dialect: SqlDialect,
+  access: AccessDecision | null,
+  columns: readonly SourceColumnRef[],
+  own?: CalculatedSource,
+): CompiledQuery {
+  const { formulas, ...plain } = query;
+  let source = written;
+  if (own !== undefined) {
+    try {
+      source = withOwnColumns(query, written, dialect, access, own);
+    } catch (error) {
+      throw askedAnotherWay(error);
+    }
+  }
   if (formulas === undefined) return compilePushdown(plain, source, dialect, access);
   if (dialect.grouping === undefined) throw cannotShapeInSource("source_cannot_group");
   assertPoliciesFit(query, dialect, access);
@@ -150,9 +198,6 @@ export function compileShapeQuery(
         : { ...plain.select, measures: [...plain.select.measures, ...made.measures] };
     return compilePushdown({ ...plain, select }, made.source, dialect, made.access);
   } catch (error) {
-    if (isAppError(error) && error.details.reason === "formula_not_in_source") {
-      throw cannotShapeInSource("formula_not_in_source");
-    }
-    throw error;
+    throw askedAnotherWay(error);
   }
 }

@@ -1,142 +1,280 @@
 import type { WidgetViewProps } from "@mixto/widgets";
-import { WidgetChart } from "@mixto/widgets-kit/chart";
-import { chartShape, largestOf } from "@mixto/widgets-kit/chart-shape";
-import { chartPicks, pointSelection } from "@mixto/widgets-kit/control";
 import { countUp } from "@mixto/widgets-kit/entrance";
 import { Figure } from "@mixto/widgets-kit/figure";
-import { ChartLegend } from "@mixto/widgets-kit/legend";
-import { columnLabel } from "@mixto/widgets-kit/name";
-import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
-import { written } from "@mixto/widgets-kit/parts";
+import { planned } from "@mixto/widgets-kit/parts/columns";
+import { factsIn, StackedFacts } from "@mixto/widgets-kit/parts/fact-line";
+import { factsOf, wholeFact } from "@mixto/widgets-kit/parts/facts";
+import { inkOver } from "@mixto/widgets-kit/parts/paint";
+import type { Order, Part } from "@mixto/widgets-kit/parts/reading";
+import { letterClass, type Room, useRoom } from "@mixto/widgets-kit/parts/room";
+import { InnerTable, PartsTable } from "@mixto/widgets-kit/parts/table";
+import {
+  isEmpty,
+  isHeld,
+  PartsFrame,
+  PartsMessage,
+  seeParts,
+  useParts,
+} from "@mixto/widgets-kit/parts/view";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo } from "react";
-import { donutOption } from "./chart";
-import { readDonut } from "./model";
+import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { centerOf } from "./center";
+import type { Piece } from "./hoop";
+import { HoopView, PartMark } from "./hoop-view";
+import { layoutOf } from "./layout";
 import { readOptions } from "./options";
 
 /**
- * The size of the total by how many characters it has: a long one is written smaller in a small ring,
- * whose side is the width of the cell these sizes look at.
+ * The parts of a whole (ADR 0193, 0403 and 0405): how much each one is, and what moved it. The hoop
+ * says it with its shape and its table with figures; what is pointed at in one is told apart in the
+ * other. What does not add up is not split: each part says how far it is from the whole. States are
+ * drawn by the viewer.
  */
-const totalSize = ({ length }: string): string => {
-  if (length <= 6) return "text-title";
-  return length <= 8
-    ? "text-support @cell-sm:text-title"
-    : "text-support @cell-sm:text-body @cell-md:text-title";
-};
+export default function Donut(view: WidgetViewProps<ReactNode>) {
+  const box = useRef<HTMLDivElement>(null);
+  const room = useRoom(box);
+  return <Parts view={view} box={box} room={room} />;
+}
 
-/**
- * The donut (ADR 0193): the parts of a total, with the total in the hole and, beside it, the list
- * of parts with their value and their share of the total. What is not greater than zero is not
- * drawn and it is said. States are drawn by the viewer; every text comes from the language keys,
- * every number from the format function and every color from the theme (ADR 0173 and 0194).
- */
-export default function Donut({
-  data,
-  format,
-  options,
-  locale,
-  interactions,
-}: WidgetViewProps<ReactNode>) {
-  const t = useTranslations("widgets.donut");
+/** Everything but how much room there is: a test says it. */
+export function Parts({
+  view: { data, format, options, interactions },
+  box,
+  room,
+}: {
+  view: WidgetViewProps<ReactNode>;
+  box?: RefObject<HTMLDivElement | null>;
+  room: Room | null;
+}) {
+  const t = useTranslations("widgets.parts");
+  const own = useTranslations("widgets.donut");
+  const figures = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
-  const write = useMemo(() => makeWriters(format), [format]);
-  const model = useMemo(
-    () => (data ? readDonut(data.main, chosen.maxSlices) : null),
-    [data, chosen.maxSlices],
-  );
-  const others = shared("others");
-  const names = useMemo(() => {
-    if (!model) return [];
-    const writeName = write.of(model.categoryColumn);
-    return model.slices.map((slice) => (slice.rest ? others : writeName(slice.name)));
-  }, [model, write, others]);
-  const seriesName = columnLabel(model?.valueColumn, shared("value"));
-  // A single shape for the value of a part, by the largest thing the chart writes (the biggest
-  // part, in its tooltip): the list writes it the same as the tooltip (ADR 0193). The total in the
-  // hole is another figure and goes with its own shape.
-  const shape = useMemo(
-    () =>
-      model
-        ? chartShape(model.valueColumn, chosen, largestOf(model.slices.map((s) => s.value)))
-        : null,
-    [model, chosen],
-  );
-  const option = useMemo(
-    () => (model ? donutOption(model, names, seriesName, chosen.shape, shape) : null),
-    [model, names, seriesName, chosen.shape, shape],
-  );
-  // With interactions in `select`, a part is chosen with a click (ADR 0195 and 0205): it emits its
-  // row and, as value, the field the donut draws. «Otros» has no row and is not chosen.
-  const field = data?.main.slots.value?.[0];
-  const selection = pointSelection(interactions);
-  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
-  // keyboard (ADR 0205): the screen reader reads it on arriving.
-  const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  const onPick = chartPicks(selection, () => field);
-  if (!model || !option) return null;
-  const writeValue = write.inShape(shape);
-  const writeTotal = write.value(model.valueColumn, chosen);
-  // The same rule with which the layer writes a share on the canvas (ADR 0204).
-  const share = write.share;
-  const details = model.slices.map((slice) => {
-    const value = writeValue(slice.raw);
-    const part = share(slice.share);
-    const said = { both: t("legend", { value, share: part }), value, share: part, none: null };
-    return said[chosen.legendValues];
+  const [order, setOrder] = useState<Order | null>(null);
+  const words = { t, figures, shared };
+  const held = useParts({ data, main: data?.main, format, interactions, chosen, words });
+  const { reading, say, theme, shadesOf, now, open, setOpen } = held;
+
+  const layout = useMemo(() => {
+    if (!reading || !say || !room) return null;
+    const lines = [...reading.parts, ...reading.below, reading.rest, reading.gone].filter(
+      (part) => part !== null,
+    );
+    return layoutOf({
+      reading,
+      chosen,
+      say,
+      room,
+      unit: theme.space,
+      choices: planned(chosen.columns, lines, say, room.letters, theme.space),
+      order: order ?? chosen.order,
+      open,
+      chosenPart: now?.key ?? null,
+    });
+  }, [reading, chosen, say, room, theme, order, open, now]);
+
+  if (!isHeld(held) || !reading || !say) return null;
+  if (isEmpty(reading)) return <PartsMessage>{t("nothing")}</PartsMessage>;
+
+  const drawn = chosen.says === "change" ? (reading.compares ? "change" : "half") : chosen.says;
+  const pieces = new Map(layout?.hoop.pieces.map((piece) => [piece.part.key, piece]));
+  const share = now ? say.shareOf(now) : null;
+  const middle = {
+    label: now ? say.name(now) : say.total,
+    figure: now ? say.value(now.now) : say.whole(reading.whole.now),
+    foot: now
+      ? share === null
+        ? ""
+        : say.share(share)
+      : (say.changed(reading.whole, chosen.totalChange, true) ?? ""),
+  };
+  const isKnown = (now ?? reading.whole).now.value !== null && chosen.showTotal;
+  const center =
+    isKnown && layout && room
+      ? centerOf(middle, layout.hoop.hole, layout.hoop.form === "half", room.letters)
+      : null;
+  const tone = now ? "quiet" : say.change(reading.whole, true).tone;
+  // With no room in the middle, the whole is the first thing that is said.
+  const total = chosen.showTotal && center === null ? wholeFact(reading, say, chosen) : null;
+  const seen = seeParts(held, {
+    shown: layout?.shown ?? [],
+    hidden: layout?.hidden ?? [],
+    facts: [...(total ? [total] : []), ...factsOf(reading, say, chosen, drawn)],
   });
-  // Each line of the list arrives when the ring gets to its part.
-  let turned = 0;
-  const arrivals = model.slices.map((slice) => {
-    const at = turned;
-    turned += slice.share;
-    return at;
-  });
-  const showTotal = chosen.showTotal && chosen.shape === "donut" && model.slices.length > 0;
+  const { facts, lit, partOf, shownAs, pick, onFact, factShades } = seen;
 
   return (
-    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {model.slices.length === 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">{t("nothing")}</p>
-      ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @cell-lg:flex-row">
-          <div className="relative flex min-h-0 min-w-0 flex-1">
-            <WidgetChart
-              option={option}
-              label={chartLabel(t("label"))}
-              locale={locale}
-              format={format}
-              onPick={onPick}
+    <PartsFrame
+      held={held}
+      seen={seen}
+      box={box}
+      room={room}
+      chosen={chosen}
+      titled={layout?.factsAt === "title"}
+      isDrawn={layout !== null}
+    >
+      {layout ? drawing(layout) : null}
+    </PartsFrame>
+  );
+
+  function drawing(found: NonNullable<typeof layout>): ReactNode {
+    if (!reading || !say) return null;
+    const { mode, hoop, columns, shown, hidden, first, row, headed, inner, scrolls } = found;
+    const { factsAt, factsFit } = found;
+    const stacked = { shadesOf: factShades, onFact, marked: held.marked };
+    const narrow = room ? factsIn(facts, hoop.width, room.letters) : [];
+    const half = hoop.form === "half";
+    const placeOf = (part: Part) => pieces.get(part.key)?.at ?? 1;
+    /** A part as it is heard without the table: what it is called and each of its figures. */
+    const spoken = (part: Part) =>
+      [say.name(part), ...HEARD.map((says) => say.cell(says, part).text)]
+        .filter((text) => text !== "")
+        .join(", ");
+    const mark = (part: Part) => (
+      <PartMark
+        piece={pieces.get(part.key)}
+        shades={shadesOf(part)}
+        mark={chosen.mark}
+        half={half}
+      />
+    );
+    const innerLines =
+      inner.length === 0
+        ? null
+        : {
+            title:
+              chosen.withinName || say.t(innerTitle(), { name: now ? say.name(now) : say.within }),
+            lines: inner,
+            partOf: ({ of }: { of: string }) => partOf(shownAs(of)),
+            says: found.says,
+          };
+    const table = (lines: readonly Part[], isFirst: boolean) => (
+      <PartsTable
+        label={own(reading.adds ? "label" : "labelApart")}
+        lines={lines}
+        below={isFirst ? reading.below : []}
+        columns={columns}
+        row={row}
+        headed={headed}
+        say={say}
+        placeOf={placeOf}
+        mark={mark}
+        sorting={{ order: order ?? chosen.order, onSort: setOrder }}
+        told={lit}
+        chosen={now?.key ?? null}
+        onPick={pick}
+        rest={
+          hidden.length > 0 || open ? { open, onToggle: () => setOpen((before) => !before) } : null
+        }
+        inner={isFirst && found.innerAt === "below" ? innerLines : null}
+        wide={mode === "over"}
+        scrolls={scrolls}
+      />
+    );
+    return (
+      <div
+        className={`absolute inset-0 grid min-h-0 min-w-0 ${SPLITS[mode]} ${factsAt === "under" ? "items-start" : mode === "wide" ? "" : "items-center"}`}
+      >
+        <div
+          className={`min-w-0 justify-self-center ${factsAt === "under" ? "" : "self-center"} ${mode === "over" && factsAt !== "beside" ? "col-span-full pr-card" : ""}`}
+        >
+          <div className="relative">
+            <HoopView
+              hoop={hoop}
+              shadesOf={shadesOf}
+              surface={theme.background}
+              inkOver={inkOver(theme)}
+              label={own(reading.adds ? "label" : "labelApart")}
+              writes={
+                chosen.showShares
+                  ? (part) => {
+                      const part100 = say.shareOf(part);
+                      return part100 === null ? say.value(part.now) : say.share(part100);
+                    }
+                  : null
+              }
+              halves={drawn === "half" && reading.adds && reading.parts.length > 1}
+              full={chosen.says === "none" && chosen.strength === "full"}
+              told={lit}
+              chosen={now?.key ?? null}
+              nameOf={mode === "alone" ? spoken : null}
+              onPick={pick}
             />
-            {showTotal ? (
-              <p className="pointer-events-none absolute inset-0 m-0 flex items-center justify-center text-center">
-                <span className="@container flex aspect-square h-full max-w-full flex-col items-center justify-center">
-                  <Figure
-                    text={writeTotal(model.rawTotal)}
-                    count={countUp(model.rawTotal, writeTotal)}
-                    size={`${totalSize(writeTotal(model.rawTotal))} font-emphasis`}
-                    wholeUnit
-                  />
-                  <span className="text-caption text-muted-foreground">
-                    {written(chosen.totalLabel) ?? t("total")}
-                  </span>
-                </span>
-              </p>
-            ) : null}
+            {center === null ? null : (
+              <div
+                className={`pointer-events-none absolute inset-0 flex flex-col items-center text-center whitespace-nowrap ${half ? "justify-end" : "justify-center"}`}
+              >
+                {center.label ? (
+                  <span className="text-caption text-muted-foreground">{middle.label}</span>
+                ) : null}
+                <Figure
+                  text={middle.figure}
+                  size={letterClass(center.letter)}
+                  count={
+                    now
+                      ? undefined
+                      : countUp(reading.whole.now.raw, (raw) => say.whole({ raw, value: null }))
+                  }
+                  wholeUnit
+                />
+                {center.foot && middle.foot !== "" ? (
+                  <span className={`numeric text-caption ${TONES[tone]}`}>{middle.foot}</span>
+                ) : null}
+              </div>
+            )}
           </div>
-          {chosen.showLegend ? (
-            <div className="min-w-0 @cell-lg:w-1/2 @cell-lg:self-center">
-              <ChartLegend names={names} details={details} arrivals={arrivals} list />
+          {/* As wide as the hoop over it: what does not fit leaves the name of the part. */}
+          {factsAt === "under" ? (
+            <div className="mt-2.5 w-0 min-w-full">
+              <StackedFacts {...stacked} facts={narrow.slice(0, factsFit)} />
             </div>
           ) : null}
         </div>
-      )}
-      {model.skipped > 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("skipped", { count: model.skipped })}
-        </p>
-      ) : null}
-    </div>
-  );
+        {factsAt === "beside" ? (
+          <div className="min-w-0 self-center pr-card">
+            <StackedFacts {...stacked} facts={facts.slice(0, factsFit)} />
+          </div>
+        ) : null}
+        {mode === "alone" ? null : table(shown.slice(0, first), true)}
+        {first < shown.length ? table(shown.slice(first), false) : null}
+        {found.innerAt === "beside" && innerLines ? (
+          <InnerTable
+            inner={innerLines}
+            columns={columns}
+            row={row}
+            say={say}
+            mark={mark}
+            placeOf={placeOf}
+          />
+        ) : null}
+      </div>
+    );
+
+    function innerTitle() {
+      if (now) return "inside" as const;
+      const changes = reading?.compares && chosen.withinOrder === "change";
+      if (say?.within === "") return changes ? ("changes" as const) : ("largestOnes" as const);
+      return changes ? ("changesBy" as const) : ("largestBy" as const);
+    }
+  }
 }
+
+/** What is heard of a part without the table: what that one says is chosen with it. */
+const HEARD = ["value", "share", "change", "percent"] as const;
+const TONES = {
+  up: "text-trend-up",
+  down: "text-trend-down",
+  quiet: "text-muted-foreground",
+  plain: "text-foreground",
+} as const;
+/** How the hoop and its table share the cell. */
+const SPLITS = {
+  alone: "grid-cols-1 px-card",
+  tight: "grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 pl-card",
+  beside: "grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 pl-card",
+  wide: "grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-5 pl-card",
+  over: "grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-2 pl-card [&>:last-child]:col-span-full [&>:last-child]:-ml-card [&>:last-child]:self-start",
+} as const;
+
+export type { Piece };

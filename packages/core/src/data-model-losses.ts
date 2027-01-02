@@ -7,11 +7,10 @@ import {
   checkDataModelDatasets,
   type DataModel,
   type DataModelStep,
-  dataModelColumnTable,
   dataModelPaths,
 } from "./data-model";
 import { type OwnColumns, withOwnColumns } from "./data-model-columns";
-import { isFormulaMeasure } from "./data-model-formulas";
+import { dataModelColumnTable, isFormulaMeasure, measureSets } from "./data-model-formulas";
 import type { DataModelQuestion } from "./data-model-question";
 import type { DatasetDefinition } from "./datasets";
 import { namesIn } from "./formula/names";
@@ -24,6 +23,7 @@ export interface DataModelLosses {
   readonly measures: ReadonlyMap<string, LostColumn>;
   readonly dimensions: ReadonlyMap<string, LostColumn>;
   readonly relations: ReadonlyMap<string, LostColumn>;
+  readonly sets: ReadonlyMap<string, LostColumn>;
   /** The levels of the calendar of the model; the usual ones do not go through it. */
   readonly calendar: { readonly column: LostColumn } | null;
 }
@@ -50,7 +50,9 @@ export function dataModelLosses(
     const column =
       reason === "unknown_column" && typeof params.column === "string" ? params.column : null;
     // The names of a model carry nothing that JSON Pointer escapes.
-    const [, section, name = ""] = path.split("/");
+    const [, section, name = "", part] = path.split("/");
+    // Without the column a cut goes by, it goes by its own values: no figure is lost.
+    if (section === "dimensions" && part === "orderBy") continue;
     if (section === "tables") lose(tables, name, column);
     else if (section === "measures") lose(measures, name, column);
     else if (section === "dimensions") lose(dimensions, name, column);
@@ -81,7 +83,20 @@ export function dataModelLosses(
       }
     }
   }
-  return { measures, dimensions, relations, calendar };
+  // Without what a set is made of, it is not known which rows are in it.
+  const sets = new Map<string, LostColumn>();
+  for (const [name, { dimension, has }] of Object.entries(model.sets ?? {})) {
+    for (const lost of [measures.get(has), dimensions.get(dimension)]) {
+      if (lost !== undefined) lose(sets, name, lost);
+    }
+  }
+  for (const name of sets.size === 0 ? [] : Object.keys(model.measures)) {
+    for (const set of measureSets(model, name)) {
+      const lost = sets.get(set);
+      if (lost !== undefined) lose(measures, name, lost);
+    }
+  }
+  return { measures, dimensions, relations, calendar, sets };
 }
 
 /** Those of the columns a question brings (ADR 0368), together with those of its model. */
@@ -152,6 +167,7 @@ export function lostInQuestion(
   model: DataModel,
   losses: DataModelLosses,
   question: Pick<DataModelQuestion, "measures" | "by" | "relations"> & {
+    readonly sets?: readonly string[] | undefined;
     readonly filters: readonly { readonly field: string }[];
   },
 ): LostPiece[] {
@@ -170,6 +186,10 @@ export function lostInQuestion(
   for (const name of cuts) {
     const lost = losses.dimensions.get(name);
     if (lost !== undefined) add(name, own(model.dimensions, name)?.label, lost);
+  }
+  for (const name of question.sets ?? []) {
+    const lost = losses.sets.get(name);
+    if (lost !== undefined) add(name, own(model.sets ?? {}, name)?.label, lost);
   }
   const { time } = model;
   if (time !== undefined && losses.calendar !== null) {

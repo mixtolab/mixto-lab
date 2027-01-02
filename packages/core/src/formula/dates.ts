@@ -6,6 +6,7 @@ import { AppError, isAppError } from "../errors";
 import type { ZoneClock } from "../zone-clock";
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
 export interface CalendarDay {
   readonly year: number;
@@ -134,10 +135,10 @@ export function clockReading(
   const instant = Date.parse(value);
   if (Number.isNaN(instant)) throw new AppError("internal", "A datetime value is not valid");
   try {
-    return {
-      date: zone.dateAt(instant),
-      hour: new Date(zone.at(instant).wall).getUTCHours(),
-    };
+    const { wall } = zone.at(instant);
+    const day = Math.floor(wall / DAY_MS);
+    const date = dateOfNumber(day);
+    return date === null ? null : { date, hour: Math.floor((wall - day * DAY_MS) / HOUR_MS) };
   } catch (error) {
     if (isAppError(error) && error.details?.reason === "date_out_of_range") return null;
     throw error;

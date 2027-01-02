@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { arrival, countSteps, countUp, inTime, inView, rowTurnAt, turnAt } from "./entrance";
+import {
+  arrival,
+  countSteps,
+  countUp,
+  inTime,
+  inView,
+  rowTurnAt,
+  titleShows,
+  turnAt,
+} from "./entrance";
 
 describe("when the uncovering line reaches a place", () => {
   it("starts at the left edge, ends at the right one and never goes back", () => {
@@ -33,6 +42,15 @@ describe("whether a cell is seen", () => {
   });
   it("not one that already went by above", () => {
     expect(inView(cell(-400, 300), 844, false)).toBe(false);
+  });
+
+  it("its title is read from its first 32 px, or with all of it if it is lower", () => {
+    expect(titleShows(0, 300)).toBe(false);
+    expect(titleShows(1, 300)).toBe(false);
+    expect(titleShows(31.6, 300)).toBe(true);
+    expect(titleShows(20, 24)).toBe(false);
+    expect(titleShows(24, 24)).toBe(true);
+    expect(titleShows(0, 0)).toBe(false);
   });
 });
 

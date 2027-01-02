@@ -55,6 +55,7 @@ const v1 = {
         max: 1,
         roles: ["dimension"],
         types: ["text", "integer", "decimal", "float", "boolean", "date", "datetime"],
+        named: true,
       },
       value: {
         label: t("Valor", "Value"),

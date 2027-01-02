@@ -9,6 +9,7 @@ import { buttonSecondary } from "@/components/forms/classes";
 import { joinTitles, ModelMapView } from "@/components/models/model-map";
 import { ReadConfirm } from "@/components/models/reading-state";
 import type { ModelFigures } from "@/components/models/use-model-figures";
+import { InFoot } from "@/components/workbench/foot";
 import { StripSaid } from "@/components/workbench/strip";
 import { litBy, type MapChoice, type MapEnd, measureKey } from "@/lib/model-map/graph";
 import type { ModelPage } from "@/lib/model-map/pages";
@@ -114,7 +115,11 @@ export function PageModelView({
       ref={area}
       className="flex min-w-0 flex-col max-lg:[&_[aria-pressed]]:scroll-mt-31 max-lg:[&_[aria-pressed]]:scroll-mb-[54dvh] lg:h-full"
     >
-      {figures.desk === null ? null : <ReadConfirm desk={figures.desk} waiting={figures.waiting} />}
+      {figures.desk === null ? null : (
+        <InFoot>
+          <ReadConfirm desk={figures.desk} waiting={figures.waiting} />
+        </InFoot>
+      )}
       <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-auto">
         <ModelMapView
           map={page.map}
@@ -222,7 +227,7 @@ export function PageModelStrip({
   return (
     <section
       aria-label={t("label")}
-      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 items-center gap-3 border-b bg-background px-3 text-body"
+      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 md:h-10 items-center gap-3 border-b bg-background px-3 text-body"
     >
       {chart === null ? null : (
         <button
@@ -361,6 +366,9 @@ function useChosen({
       : null;
   };
   switch (choice.kind) {
+    // A set is chosen on the map of its model, which says what it is.
+    case "set":
+      return null;
     case "measure": {
       const field = model?.fields.find(
         (one) => one.name === choice.name && one.role === "measure" && one.own === undefined,

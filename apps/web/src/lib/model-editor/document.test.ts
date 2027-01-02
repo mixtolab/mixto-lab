@@ -3,20 +3,26 @@ import { plainColumn } from "@mixto/core";
 import {
   type DataModel,
   type DataModelMeasure,
+  type DataModelTable,
   emptyDataModel,
   serializeDataModel,
   validateDataModel,
 } from "@mixto/core/data-model";
 import { describe, expect, it } from "vitest";
 import {
+  asSnapshots,
   nameFor,
   problemPlace,
+  removeSet,
   removeTable,
   suggestRelations,
   usesOfDimension,
   usesOfMeasure,
+  usesOfSet,
   usesOfTable,
   withDateKind,
+  withKey,
+  withSet,
 } from "./document";
 import {
   buildMeasure,
@@ -24,6 +30,7 @@ import {
   measureForm,
   needsOverTime,
   openedMeasureForm,
+  SEVERAL_SETS,
   withColumnMoney,
 } from "./measure-form";
 
@@ -342,6 +349,52 @@ describe("dinero sobre una columna con moneda", () => {
   });
 });
 
+describe("the sets of a model (ADR 0430)", () => {
+  const sum = (more: Partial<DataModelMeasure> = {}) =>
+    ({
+      label: "Out",
+      table: "venta",
+      value: { kind: "aggregate", agg: "sum", column: "monto" },
+      ...more,
+    }) as DataModelMeasure;
+  const start = (): DataModel => ({
+    ...model(),
+    dimensions: { zona: { table: "tienda", column: "zona" } },
+    measures: { out: sum(), only: sum({ sets: ["both"] }) },
+  });
+  const both = { label: "In both", dimension: "zona", has: "out", atLeastDays: 7 };
+
+  it("is used by the measures that look only at it, and uses its cut and its measure", () => {
+    const measured = withSet(start(), "both", both);
+    expect(usesOfSet(measured, "both")).toEqual([{ kind: "measure", name: "only" }]);
+    expect(usesOfDimension(measured, "zona")).toEqual([{ kind: "set", name: "both" }]);
+    expect(usesOfMeasure(measured, "out")).toEqual([{ kind: "set", name: "both" }]);
+    expect(problemPlace("/sets/both/has")).toEqual({ section: "sets", name: "both" });
+  });
+
+  it("the last one that is removed leaves the model as one that never had them", () => {
+    const before = start();
+    expect(removeSet(withSet(before, "both", both), "both")).toEqual(before);
+    const two = withSet(withSet(before, "both", both), "other", both);
+    expect(Object.keys(removeSet(two, "both").sets ?? {})).toEqual(["other"]);
+  });
+
+  it("editing something else of a measure keeps the sets it looks at", () => {
+    const edited = (sets: string[]) => {
+      const before = sum({ sets });
+      const form = measureForm(start(), "only", before, undefined);
+      const built = buildMeasure({ ...form, label: "Another name" }, before, false);
+      return [form.within, built.ok ? built.measure.sets : null];
+    };
+    expect(edited(["both"])).toEqual(["both", ["both"]]);
+    // Several at once are only written in the document: they are not lost for that.
+    expect(edited(["both", "other"])).toEqual([SEVERAL_SETS, ["both", "other"]]);
+    const form = measureForm(start(), "only", sum({ sets: ["both"] }), undefined);
+    const all = buildMeasure({ ...form, within: "" }, sum({ sets: ["both"] }), false);
+    expect(all.ok && "sets" in all.measure).toBe(false);
+  });
+});
+
 describe("problemPlace", () => {
   it("ubica un problema por su ruta", () => {
     expect(problemPlace("/measures/ventas/value/column")).toEqual({
@@ -368,5 +421,43 @@ describe("lo que la pantalla deja insertar en una fórmula", () => {
       expect.objectContaining({ ok: true }),
     );
     expect(usesOfTable(next, "venta")).toEqual([{ kind: "measure", name: "ticket" }]);
+  });
+});
+
+describe("what tells the rows of a table apart", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+  const list: DataModelTable = { kind: "rows", datasetId: ID, label: "Beds" };
+  const day = { column: "day", kind: "local" as const, grain: "day" };
+
+  it("is several columns together, in snapshots and in a list", () => {
+    const beds = asSnapshots(list, day, ["ward", "bed"]);
+    expect(beds).toEqual({
+      ...list,
+      kind: "snapshot",
+      date: day,
+      key: ["ward", "bed"],
+      gaps: "none",
+    });
+    expect(withKey(list, ["ward", "bed"])).toEqual({ ...list, key: ["ward", "bed"] });
+  });
+
+  it("is not made up: without a column or without a date, it is not of snapshots yet", () => {
+    expect(asSnapshots(list, day, [])).toBeNull();
+    expect(asSnapshots(list, undefined, ["ward"])).toBeNull();
+    // Its date does not tell them apart within that date.
+    expect(asSnapshots(list, day, ["day"])).toBeNull();
+  });
+
+  it("can be nothing in a list, and never in snapshots", () => {
+    expect(withKey({ ...list, key: ["ward"] }, [])).toEqual(list);
+    const beds = asSnapshots(list, day, ["ward"]);
+    if (beds === null) throw new Error("it is of snapshots");
+    expect(withKey(beds, [])).toBe(beds);
+  });
+
+  it("keeps what a table of snapshots said of its gaps", () => {
+    const beds = asSnapshots(list, day, ["ward"]);
+    if (beds?.kind !== "snapshot") throw new Error("it is of snapshots");
+    expect(withKey({ ...beds, gaps: "carry" }, ["ward", "bed"])).toMatchObject({ gaps: "carry" });
   });
 });

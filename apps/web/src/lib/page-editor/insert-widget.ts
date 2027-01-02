@@ -13,10 +13,17 @@ import {
   isDate,
   isDeclaredMeasure,
   isNumeric,
+  namesFirst,
   usualCalculation,
 } from "./column-use";
 import { isRecord, nameFrom, toCurrentVersion } from "./document";
-import { connectAdded, type FilterCatalog, filtersColumn, parameterDefault } from "./filters";
+import {
+  clearingAll,
+  connectAdded,
+  type FilterCatalog,
+  filtersColumn,
+  parameterDefault,
+} from "./filters";
 import type {
   DocumentObject,
   EditorBox,
@@ -26,9 +33,11 @@ import type {
   EditorSlot,
   EditorWidgetType,
 } from "./model";
-import { type ModelChoice, modelDataFor } from "./model-widget";
+import { startsWith } from "./model-slots";
+import { type ModelChoice, modelDataFor, startingLookBack } from "./model-widget";
 import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
+import { boundOf } from "./widget-options";
 
 export type { Aggregation, EditorColumn };
 export { aggregationsFor };
@@ -64,7 +73,15 @@ export interface WidgetChoice {
   readonly asked?: Readonly<Record<string, AskedValue>>;
   /** The column a control without data of its own filters (a date range). */
   readonly filters?: { readonly dataset: EditorDataset; readonly column: string } | undefined;
+  /** A control that says which set of that model is looked at (ADR 0432), instead of filtering a column. */
+  readonly sets?: EditorModel | undefined;
+  /** The area in sight of a container of the page: what is added goes where one is looking. */
+  readonly inside?: Inside | null | undefined;
 }
+
+/** Whether a control can offer what the page writes: the sets of a model. */
+export const offersChoices = (type: EditorWidgetType): boolean =>
+  type.category === "controls" && type.writes.includes("choice");
 
 /**
  * The column types a control without data of its own can be asked to filter: empty for the rest. It
@@ -119,7 +136,11 @@ function movedDatesFirst(columns: readonly EditorColumn[], dataset: EditorDatase
 /** The columns that can be proposed for a slot without asking, the preferred first. */
 function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorColumn[] {
   const columns = movedDatesFirst(columnsFor(slot, dataset), dataset);
-  const categories = columns.filter((c) => !isNumeric(c));
+  const categories = namesFirst(
+    slot,
+    columns.filter((c) => !isNumeric(c)),
+    isDate,
+  );
   const measures = columns.filter(isDeclaredMeasure);
   if (!slot.roles.includes("measure")) {
     // A number groups only if the dataset says it is a dimension, and after what is not a number.
@@ -131,13 +152,16 @@ function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorCo
 
 /**
  * The field proposed for a slot: the first column that can be proposed and is not there yet. `null`
- * when the dataset does not say which one serves: then the person is asked.
+ * when the dataset does not say which one serves: then the person is asked. Always, in a slot that
+ * says what another is looked at against: which figure is the goal of another is not to be guessed,
+ * and with a single one it would be that same one.
  */
 export function nextPick(
   slot: EditorSlot,
   dataset: EditorDataset,
   picks: readonly FieldPick[],
 ): FieldPick | null {
+  if (slot.goalOf !== undefined) return null;
   const columns = proposable(slot, dataset);
   const column = columns.find((c) => !picks.some((p) => p.column === c.name)) ?? columns[0];
   return column ? pickOf(slot, column) : null;
@@ -156,8 +180,9 @@ export function pickOf(slot: EditorSlot, column: EditorColumn): FieldPick {
 
 /**
  * What is proposed on choosing a dataset. A table starts showing the rows as they are, with all the
- * columns that fit in it; the rest, with one field in each required slot. The options of a control start with
- * what is not a date: a date is chosen with a period, and one picked from a list cuts the period compared.
+ * columns that fit in it; the rest, with one field in each slot it cannot be without or asks to start with. The options of a
+ * control start with what is not a date: a date is chosen with a period, and one picked from a list
+ * cuts the period compared.
  */
 export function initialPicks(
   type: EditorWidgetType,
@@ -170,7 +195,7 @@ export function initialPicks(
       ? { ...dataset, columns: [...columns.filter((c) => !isDate(c)), ...columns.filter(isDate)] }
       : dataset;
   for (const slot of type.data?.slots ?? []) {
-    if (slot.min === 0) continue;
+    if (startsWith(slot) === 0) continue;
     if (type.category === "tables" && slot.roles.includes("dimension") && slot.max > 1) {
       const rows = columnsFor(slot, dataset)
         .filter((c) => aggregationsFor(slot, c.type).includes(null))
@@ -220,9 +245,14 @@ export const isBox = (value: unknown): value is Box =>
  * have the same height. It takes what is left over of the last row; if that row is split into equal
  * parts and its height resembles what the new one asks (at most one row of difference), it is split
  * again with it, without going below its recommended width; if not, it opens a whole row. On
- * splitting, it changes the boxes it receives.
+ * splitting, it changes the boxes it receives; those of `whole` are never narrowed.
  */
-export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox): Box {
+export function placeBox(
+  taken: readonly Box[],
+  size: EditorBox,
+  min: EditorBox,
+  whole: ReadonlySet<Box> = new Set(),
+): Box {
   const h = Math.max(size.h, 1);
   const bottom = taken.reduce((max, b) => Math.max(max, b.y + b.h), 0);
   const fresh = { x: 0, y: bottom, w: PAGE_GRID_COLUMNS, h };
@@ -242,6 +272,7 @@ export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox)
   const share = PAGE_GRID_COLUMNS / (row.length + 1);
   const even = first.h >= min.h && Math.abs(first.h - h) <= 1 && row.every((b) => b.w === first.w);
   if (!even || !Number.isInteger(share) || share < size.w) return fresh;
+  if (row.some((box) => whole.has(box))) return fresh;
   row.forEach((box, index) => {
     box.x = index * share;
     box.w = share;
@@ -249,7 +280,7 @@ export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox)
   return { x: row.length * share, y: first.y, w: share, h: first.h };
 }
 
-type Inside = { readonly widget: string; readonly area: string };
+export type Inside = { readonly widget: string; readonly area: string };
 
 /**
  * Where a new filter goes: the page's first filter bar (ADR 0296), known by what its type
@@ -270,12 +301,19 @@ function filterRowFor(
   return null;
 }
 
-function layoutFor(
+export function layoutFor(
   widgets: readonly unknown[],
   type: EditorWidgetType,
   inside: Inside | null = null,
+  /** Those of the page: what holds others is not narrowed to put something beside it. */
+  types: readonly EditorWidgetType[] = [],
 ) {
+  const holds = (widget: unknown) => {
+    const found = types.find((one) => one.type === record(widget).type);
+    return Boolean(found?.areas || found?.areasFrom);
+  };
   const place = (breakpoint: "phone" | "tablet" | "desktop") => {
+    const whole = new Set<Box>();
     const taken = widgets.flatMap((widget) => {
       const layout = record(record(widget).layout);
       const box = layout[breakpoint];
@@ -285,9 +323,11 @@ function layoutFor(
         inside === null
           ? parent === null
           : parent?.widget === inside.widget && parent.area === inside.area;
-      return beside && isBox(box) ? [box] : [];
+      if (!beside || !isBox(box)) return [];
+      if (holds(widget)) whole.add(box);
+      return [box];
     });
-    return placeBox(taken, type.sizes[breakpoint], type.minSizes[breakpoint]);
+    return placeBox(taken, type.sizes[breakpoint], type.minSizes[breakpoint], whole);
   };
   return {
     phone: place("phone"),
@@ -524,13 +564,31 @@ export const newMeasureName = (
   agg: Aggregation,
   taken: ReadonlySet<string>,
 ): string => unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
+/** The variable of a control that offers the sets of a model, with each one's name for whoever reads. */
+function setsVariable(
+  variables: Record<string, unknown>,
+  base: string,
+  label: string,
+  { sets = [] }: EditorModel,
+): string {
+  const name = unused(base, new Set(Object.keys(variables)));
+  variables[name] = {
+    type: "choice",
+    ...(label === "" ? {} : { label: label.slice(0, 80) }),
+    choices: sets.map((one) => ({ value: one.name, label: one.label.slice(0, 80) })),
+    // All of it until somebody chooses: adding the control does not change any figure.
+    default: null,
+  };
+  return name;
+}
+
 /**
  * The comparison a new comparison variable starts with: the one the page's widgets already have, so
  * that adding the control does not change any figure.
  */
 function startingComparison(widgets: readonly unknown[]): unknown {
   for (const widget of widgets) {
-    const against = record(record(record(record(widget).data).compare).against);
+    const against = record(record(boundOf(record(widget)).compare).against);
     if (against.kind !== undefined && against.kind !== "measure" && against.kind !== "variable") {
       return against;
     }
@@ -544,25 +602,6 @@ function filteredColumn(choice: WidgetChoice) {
   const name = choice.filters?.column ?? choice.fields.value?.[0]?.column;
   const column = dataset?.columns.find((c) => c.name === name);
   return dataset && column ? { dataset, column } : null;
-}
-
-/** Those that return variables to the page value return those of all its controls. */
-function clearingAll(
-  widgets: readonly unknown[],
-  types: readonly EditorWidgetType[],
-): readonly unknown[] {
-  const variables = [...writtenVariables(widgets)];
-  if (variables.length === 0) return widgets;
-  return widgets.map((widget) => {
-    const own = record(widget);
-    if (!types.some((t) => t.type === own.type && t.clears === true)) return widget;
-    const interactions = Array.isArray(own.interactions) ? own.interactions : [];
-    const others = interactions.filter((one) => record(one).action !== "clear_variables");
-    return {
-      ...own,
-      interactions: [...others, { on: "clear", action: "clear_variables", variables }],
-    };
-  });
 }
 
 function dataFor(
@@ -620,7 +659,11 @@ function dataFor(
   };
 }
 
-/** The chosen comparison, if the type knows how to show it and the dataset has that period. */
+/**
+ * The chosen comparison, if the type knows how to show it and the dataset has that period. It stops at
+ * the same point, like every one the editor starts: a page does not compare half a month with a whole
+ * one in some widgets and not in others.
+ */
 function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   const { compare, dataset } = choice;
   if (type.data?.compare !== true || compare === undefined || dataset === null) return null;
@@ -628,6 +671,7 @@ function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   if (!periods.some((p) => p.name === compare.rangeParam)) return null;
   return {
     against: { kind: compare.against },
+    until: "same_point",
     // With a single period there is no need to say which (the document reads better that way).
     ...(periods.length > 1 ? { rangeParam: compare.rangeParam } : {}),
   };
@@ -774,11 +818,17 @@ export function addWidget(
     Object.values(asked.picks).some((list) => list.length > 0)
       ? modelDataFor(type, asked, aliasOf(models, asked.model, "model"))
       : null;
+  const before = asked === undefined ? null : startingLookBack(type, asked.model);
   const isControl = type.category === "controls" && type.writes.length > 0;
-  const filtered = isControl ? filteredColumn(choice) : null;
-  const variable = isControl
-    ? controlVariable(widgets, variables, type.writes, id, title, filtered?.column)
-    : null;
+  const sets =
+    offersChoices(type) && (choice.sets?.sets ?? []).length > 0 ? choice.sets : undefined;
+  const filtered = isControl && sets === undefined ? filteredColumn(choice) : null;
+  const variable =
+    sets !== undefined
+      ? setsVariable(variables, id, title, sets)
+      : isControl
+        ? controlVariable(widgets, variables, type.writes, id, title, filtered?.column)
+        : null;
   if (variable !== null) {
     const declared = record(variables[variable]);
     if (declared.type === "comparison" && declared.default === null) {
@@ -797,9 +847,17 @@ export function addWidget(
     type: type.type,
     typeVersion: type.version,
     ...(title === "" ? {} : { title: title.slice(0, 200) }),
-    layout: layoutFor(widgets, type, filterRowFor(widgets, type, types)),
+    layout: layoutFor(
+      widgets,
+      type,
+      filterRowFor(widgets, type, types) ??
+        (type.areas || type.areasFrom ? null : (choice.inside ?? null)),
+      types,
+    ),
     ...(data === null ? {} : { data }),
-    ...(modelData === null ? {} : { modelData }),
+    ...(modelData === null
+      ? {}
+      : { modelData: { ...modelData, ...(before === null ? {} : { before }) } }),
     ...(filtersBy === null ? {} : { filtersBy }),
     options: {
       ...starterOptions(type.optionSchema, title === "" ? choice.typeName : title),
@@ -810,13 +868,14 @@ export function addWidget(
       : { interactions: [{ on: "change", action: "set_variable", variable }] }),
   });
   next.datasets = datasets;
-  if (modelData !== null || filtersBy !== null) {
+  const compared = data?.compare !== undefined;
+  if (modelData !== null || filtersBy !== null || sets !== undefined || compared) {
     next.models = models;
-    // Asking a model or saying what a control filters belong to today's version.
+    // Asking a model, saying what a control filters and stopping at the same point belong to today's version.
     toCurrentVersion(next);
   }
   next.variables = variables;
-  next.widgets = clearingAll(widgets, types);
+  next.widgets = clearingAll(widgets, variables, types);
   return connectAdded(withAsked(document, next, [type]), id, {
     datasets: [choice.dataset, choice.filters?.dataset, ...catalog.datasets].flatMap(
       (d) => d ?? [],

@@ -3,8 +3,9 @@
  * on a phone. A viewer opens a page with a text that brings attempts to slip in code, a section
  * with a text inside and some tabs that note the open one in a variable. It checks that the text is
  * seen as letters and nothing runs (neither a dialog nor a violation of the content policy), that
- * the tabs are handled with the keyboard and that a link opens on the noted tab. The data comes
- * from the source through the real data route. Everything is made up.
+ * the tabs are handled with the keyboard, that the data of each one is asked for when it is opened,
+ * and that a link opens on the noted tab. The data comes from the source through the real data route.
+ * Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import type { Browser } from "@playwright/test";
@@ -79,6 +80,14 @@ const lugar = (
   desktop: escritorio,
 });
 
+/** The same figure for each text that says one. */
+const VENTA = {
+  dataset: "tiendas",
+  params: {},
+  shape: { measures: [{ name: "venta", agg: "sum", field: "venta" }] },
+  slots: { values: ["venta"] },
+};
+
 async function publicarPagina(page: Page, dataset: string): Promise<void> {
   const documento = {
     schemaVersion: 1,
@@ -106,12 +115,7 @@ async function publicarPagina(page: Page, dataset: string): Promise<void> {
             { kind: "list", items: ATAQUES.map((ataque) => [texto(ataque, { bold: true })]) },
           ],
         },
-        data: {
-          dataset: "tiendas",
-          params: {},
-          shape: { measures: [{ name: "venta", agg: "sum", field: "venta" }] },
-          slots: { values: ["venta"] },
-        },
+        data: VENTA,
       },
       {
         id: "seccion",
@@ -149,7 +153,18 @@ async function publicarPagina(page: Page, dataset: string): Promise<void> {
         type: "text",
         typeVersion: 1,
         layout: lugar({ x: 0, y: 0, w: 12, h: 1 }, 0, { widget: "pestanas", area }),
-        options: { blocks: [{ kind: "paragraph", content: [texto(`Texto de ${area}`)] }] },
+        options: {
+          blocks: [
+            {
+              kind: "paragraph",
+              content: [
+                texto(`Texto de ${area}: `),
+                { kind: "value", field: { kind: "field", field: "venta" } },
+              ],
+            },
+          ],
+        },
+        data: VENTA,
       })),
     ],
   };
@@ -177,7 +192,7 @@ async function abierta(page: Page, nombre: string, area: string) {
   await expect(pestana(page, nombre)).toHaveAttribute("aria-selected", "true");
   const lugar = celda(page, TITULOS.pestanas);
   await expect(lugar.getByRole("tabpanel")).toHaveCount(1);
-  await expect(lugar.getByRole("tabpanel")).toContainText(`Texto de ${area}`);
+  await expect(lugar.getByRole("tabpanel")).toContainText(`Texto de ${area}: 450`);
 }
 
 export async function recorrerContenido(
@@ -202,6 +217,13 @@ export async function recorrerContenido(
     document.addEventListener("securitypolicyviolation", (e) => {
       marcas.push(`${e.violatedDirective} ${e.blockedURI}`);
     });
+  });
+  // Which widgets each request asks the data of.
+  const pedidos: string[][] = [];
+  beto.on("request", (pedido) => {
+    if (pedido.method() === "POST" && pedido.url().endsWith("/data")) {
+      pedidos.push((pedido.postDataJSON() as { widgets: string[] }).widgets);
+    }
   });
   await beto.goto(rutaDe(PAGINA));
 
@@ -243,6 +265,9 @@ export async function recorrerContenido(
   await pestana(beto, "Detalle").click();
   await abierta(beto, "Detalle", "detalle");
   const enlace = beto.url();
+  // What is in a tab is asked for when it is opened, and only once (ADR 0459).
+  expect(pedidos.flat().toSorted()).toEqual(["en_detalle", "en_notas", "en_resumen", "nota"]);
+  expect(pedidos.slice(-2)).toEqual([["en_detalle"], ["en_notas"]]);
 
   // 4. A link opens on the noted tab, and the back button returns to the previous one.
   const otra = await contexto.newPage();

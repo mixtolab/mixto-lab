@@ -14,7 +14,7 @@ import {
 } from "@mixto/core";
 import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
-import { inColumns, type PlotColumns } from "./columns";
+import { comparesOne, inColumns, type PlotColumns, readBeside } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
 import { halosOf } from "./halo";
 import { addedInView } from "./in-view";
@@ -121,6 +121,7 @@ const REACH_PATH = /^[xy]Axis(?:\[\d+\])?\.reach$/;
 export const LABEL_SHOWS = ["value", "share", "name"] as const;
 export type LabelShows = (typeof LABEL_SHOWS)[number];
 const LABEL_SHOWS_PATH = /^series\[\d+\]\.labelShows$/;
+const WHOLE_VALUE_PATH = /^series\[\d+\]\.wholeValue$/;
 /**
  * What each module accepts. A rectangle is part of the root of the tree; a segment of a stacked
  * bar, of its stack in that category (that is why it asks for `stack`). A bar has no name other
@@ -401,6 +402,13 @@ function walk(value: unknown, path: string, depth: number): void {
       }
       continue;
     }
+    if (key === "wholeValue") {
+      if (!WHOLE_VALUE_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (inner !== null && !Number.isFinite(inner)) {
+        throw new ChartOptionError(here, "is a number, or null if it is not known");
+      }
+      continue;
+    }
     if (FORMATTING_KEY.test(key)) {
       throw new ChartOptionError(here, "values are written by the layer: declare a valueFormat");
     }
@@ -472,6 +480,14 @@ function unpartableNode(nodes: unknown, path: string): string | null {
  */
 function checkLabelShows(series: Series, path: string): void {
   const says = series.labelShows;
+  if (series.wholeValue !== undefined) {
+    if (series.type !== "treemap") {
+      throw new ChartOptionError(`${path}.wholeValue`, "goes on a treemap");
+    }
+    if (says === "share") {
+      throw new ChartOptionError(`${path}.labelShows`, "there is no share of what is not a sum");
+    }
+  }
   if (says === undefined) return;
   const accepted = LABEL_SHOWS_BY_TYPE[series.type];
   if (!accepted || !among(accepted, says)) {
@@ -781,9 +797,11 @@ export function drawableOption(
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
-  // With its figures in columns, what it is compared with is read and not only felt: it goes in the
-  // gray of what is written, which is seen over the fill.
-  const drawn = tones && columns !== undefined ? { ...tones, muted: tones.guide } : tones;
+  // With its figures in columns, or beside that of its only line, what it is compared with is read
+  // and not only felt: it goes in the gray of what is written, which is seen over the fill.
+  const beside = columns === undefined && comparesOne(written.series as readonly unknown[]);
+  const drawn =
+    tones && (beside || columns !== undefined) ? { ...tones, muted: tones.guide } : tones;
   const sideways = barsLie(written);
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...pace,
@@ -791,7 +809,13 @@ export function drawableOption(
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
       ...(tones
-        ? drawPieces(drawDeclared(one, drawn, sideways), tones, columns !== undefined)
+        ? drawPieces(
+            beside && one.compared === true
+              ? readBeside(drawDeclared(one, drawn, sideways))
+              : drawDeclared(one, drawn, sideways),
+            tones,
+            columns !== undefined,
+          )
         : drawDeclared(one)),
     })),
   };

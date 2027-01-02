@@ -8,7 +8,7 @@ import { MAX_COLUMNS } from "./options";
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/table.v${version}.json`, import.meta.url), "utf8"));
 const frozen = Object.fromEntries(
-  [1, 2, 3, 4, 5, 6, 7, 8].map((version) => [version, frozenOf(version)]),
+  [1, 2, 3, 4, 5, 6, 7, 8, 9].map((version) => [version, frozenOf(version)]),
 );
 
 type Data = NonNullable<PageWidget["data"]>;
@@ -175,6 +175,53 @@ const sayingTotals = (
     ]),
   );
 
+/** What the conversion to 9 does with an example: it says what its table looked like. */
+const asItLooked = (all: Readonly<Record<string, WidgetExample>>): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => {
+      const { search, ...options } = parts.options as { search?: boolean };
+      const before = {
+        look: "lines",
+        abbreviate: "never",
+        totalsPlace: "end",
+        selectable: true,
+      };
+      const said = { ...before, ...options, search: search === false ? "never" : "always" };
+      return [name, { ...rest, parts: { ...parts, options: said } }];
+    }),
+  );
+
+/** Version 9 (ADR 0450): the compact look, and a column that says its figure, its change or both. */
+const compact: WidgetExample = {
+  parts: {
+    options: {
+      look: "compact",
+      touch: "open",
+      initialsOf: 0,
+      silhouetteColor: "chart2",
+      sortBy: 1,
+      sortOf: "change",
+      search: "auto",
+      facts: [{ says: "before", name: "Last year" }, { says: "rank" }],
+      columns: [
+        { label: "Store" },
+        { group: "Sales", shows: "change", changeAs: "difference", goodWhen: "down" },
+      ],
+    },
+    data: {
+      ...data,
+      compare: { against: { kind: "previous_period" as const } },
+      extra: {
+        totals: {
+          shape: { measures: [sum("venta")] },
+          slots: { values: ["venta"] },
+          compare: { against: { kind: "previous_period" as const } },
+        },
+      },
+    },
+  },
+};
+
 /** Version 8 (ADR 0399): what the table decided by itself, and the width and total of a column. */
 const chosen: WidgetExample = {
   parts: {
@@ -224,6 +271,7 @@ describe("table", () => {
       ...straight(version6),
       curved: { parts: { options: { smooth: true }, data } },
     };
+    const version8 = { ...sayingTotals(version7), chosen };
     const report = await checkWidgetContract(widget, {
       frozen,
       // The new options of version 2 have a factory value: the examples of 1 are valid the same in
@@ -240,7 +288,8 @@ describe("table", () => {
         6: version6,
         // The conversion to 7 (ADR 0339) keeps the sparklines straight, and one more curves them.
         7: version7,
-        8: { ...sayingTotals(version7), chosen },
+        8: version8,
+        9: { ...asItLooked(version8), compact },
       },
     });
     expect(report).toEqual([]);
@@ -262,6 +311,34 @@ describe("table", () => {
     expect(after({}, totals("venta", "margen"))).toEqual({});
     expect(after({ columns: [{ label: "Store" }] }, totals("venta"))).toEqual({
       columns: [{ label: "Store" }, {}, { total: false }],
+    });
+  });
+
+  it("leaves a table of before as it looked, whatever it said", () => {
+    const upgrade = widget.upgrades[8];
+    const after = (options: object) => upgrade?.({ options: { ...options }, data }).options;
+    expect(after({})).toEqual({
+      look: "lines",
+      abbreviate: "never",
+      totalsPlace: "end",
+      selectable: true,
+      search: "always",
+    });
+    expect(
+      after({
+        look: "plain",
+        search: false,
+        selectable: false,
+        totalsPlace: "start",
+        rows: "pages",
+      }),
+    ).toEqual({
+      look: "plain",
+      abbreviate: "never",
+      search: "never",
+      selectable: false,
+      totalsPlace: "start",
+      rows: "pages",
     });
   });
 
@@ -289,6 +366,9 @@ describe("table", () => {
           6: withoutIcons(withoutBars({ basic: example(count) })),
           7: straight(withoutIcons(withoutBars({ basic: example(count) }))),
           8: sayingTotals(straight(withoutIcons(withoutBars({ basic: example(count) })))),
+          9: asItLooked(
+            sayingTotals(straight(withoutIcons(withoutBars({ basic: example(count) })))),
+          ),
         },
       });
     expect(await run(MAX_COLUMNS)).toEqual([]);
@@ -302,6 +382,7 @@ describe("table", () => {
       "/examples/6/basic/parts/data/slots/columns",
       "/examples/7/basic/parts/data/slots/columns",
       "/examples/8/basic/parts/data/slots/columns",
+      "/examples/9/basic/parts/data/slots/columns",
     ]);
   });
 });

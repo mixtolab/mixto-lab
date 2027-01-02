@@ -22,6 +22,8 @@ import { z } from "zod";
 import { load } from "./client";
 import {
   ALIGNS,
+  CHANGES_AS,
+  DEFAULT_OPTIONS,
   DEFAULT_PAGE_SIZE,
   DIRECTIONS,
   DISPLAYS,
@@ -29,8 +31,10 @@ import {
   DISPLAYS_V3,
   DISPLAYS_V5,
   DISPLAYS_V6,
+  FACTS,
   HEIGHTS,
   LOOKS,
+  LOOKS_V6,
   MARK_ICONS,
   MARK_TONES,
   MAX_COLUMNS,
@@ -47,7 +51,12 @@ import {
   ROW_SPACES,
   RULE_TONES,
   RULE_WHEN,
+  SEARCHES,
+  ABBREVIATE as SHORTEN,
+  SHOWS,
+  SORTS_OF,
   TOTALS_PLACES,
+  TOUCHES,
   WIDTHS,
 } from "./options";
 
@@ -452,7 +461,7 @@ const v6 = {
     [SELECT_EVENT]: { label: t("Al tocar una fila", "On tapping a row"), point: true, value: [] },
   },
   options: v5.options.extend({
-    look: z.enum(LOOKS).default("lines"),
+    look: z.enum(LOOKS_V6).default("lines"),
     showHeader: z.boolean().default(true),
     views: z
       .array(
@@ -874,6 +883,306 @@ const v8 = {
   },
 } satisfies WidgetVersion;
 
+/** What only the compact look does, and what only the others do. */
+const COMPACT = { option: "look", is: "compact" } as const;
+const NOT_COMPACT = { ...COMPACT, not: true } as const;
+/** What says a change: against a measure, or while the figures are compared with another period. */
+const SAYS_A_CHANGE = [
+  { option: "columns.*.display", is: [...WRITTEN, "change"] },
+  { option: "columns.*.display", is: "change", orCompared: true },
+  { option: "showChange", is: true, or: { option: "columns.*.display", is: "change" } },
+  SAYS_A_FIGURE,
+] as const;
+/** And does not keep it to itself. */
+const SHOWS_IT = {
+  option: "columns.*.shows",
+  is: "value",
+  not: true,
+  or: { option: "columns.*.display", is: "change" },
+} as const;
+
+const shapeV8 = columnV8.shape;
+const columnV9 = z.strictObject({
+  label: shapeV8.label,
+  group: z.string().max(MAX_LABEL_LENGTH).default(""),
+  display: shapeV8.display,
+  shows: z.enum(SHOWS).default("both"),
+  changeAs: z.enum(CHANGES_AS).default("auto"),
+  format: shapeV8.format,
+  decimals: shapeV8.decimals,
+  align: shapeV8.align,
+  width: shapeV8.width,
+  against: shapeV8.against,
+  goodWhen: shapeV8.goodWhen,
+  full: shapeV8.full,
+  upTo: shapeV8.upTo,
+  accent: shapeV8.accent,
+  signed: shapeV8.signed,
+  total: shapeV8.total,
+  hidden: shapeV8.hidden,
+  toneBy: shapeV8.toneBy,
+  rules: shapeV8.rules,
+  marks: shapeV8.marks,
+  names: shapeV8.names,
+});
+
+/**
+ * Version 9 (ADR 0450): a compact look, where many rows and columns fit, and the column the rows are
+ * sorted by is the one seen first. What is new can be chosen, and a table of before keeps its look.
+ */
+const v9 = {
+  ...v8,
+  starts: { question: "detail" as const, options: { bars: false } },
+  data: {
+    ...v8.data,
+    slots: {
+      ...v8.data.slots,
+      columns: {
+        ...v8.data.slots.columns,
+        alongside: {
+          options: ["columns"],
+          places: ["views.*.column", "columns.*.toneBy", "sortBy", "initialsOf"],
+        },
+      },
+    },
+    // The total of what its rows do not add up to (ADR 0403): a ratio, a snapshot, a distinct count.
+    wholes: { totals: {} },
+    extra: {
+      ...v8.data.extra,
+      // A total that is beside its rows says how much it changed, like them.
+      totals: { ...v8.data.extra.totals, compare: true },
+      groups: { ...v8.data.extra.groups, compare: true },
+    },
+  },
+  options: v8.options.extend({
+    look: z.enum(LOOKS).default("compact"),
+    abbreviate: z.enum(SHORTEN).default("fit"),
+    columns: z.array(columnV9).max(MAX_COLUMNS).default([]),
+    touch: z.enum(TOUCHES).default("auto"),
+    initials: z.boolean().default(true),
+    initialsOf: place.nullable().default(null),
+    silhouette: z.boolean().default(true),
+    silhouetteColor: z.enum(ACCENTS).default("chart1"),
+    sortOf: z.enum(SORTS_OF).default("value"),
+    showCard: z.boolean().default(true),
+    facts: z
+      .array(
+        z.strictObject({
+          says: z.enum(FACTS).default("before"),
+          name: z.string().max(MAX_LABEL_LENGTH).default(""),
+        }),
+      )
+      .max(FACTS.length)
+      .default([...DEFAULT_OPTIONS.facts]),
+    search: z.enum(SEARCHES).default("auto"),
+    selectable: z.boolean().default(false),
+    totalsPlace: z.enum(TOTALS_PLACES).default("start"),
+  }),
+  optionLabels: {
+    ...v8.optionLabels,
+    touch: t("Qué hace una fila al tocarla", "What a row does on tapping it"),
+    initials: t("Iniciales en cada fila", "Initials on each row"),
+    initialsOf: t(
+      "De qué columna son las iniciales (su lugar en la ranura; vacío: la primera)",
+      "Which column the initials are of (its place in the slot; empty: the first)",
+    ),
+    silhouette: t("Silueta de la columna que ordena", "Silhouette of the sorted column"),
+    silhouetteColor: t("Color de la silueta", "Silhouette color"),
+    showCard: t("Detalle al señalar una cifra", "Details on pointing at a figure"),
+    facts: t(
+      "Lo que se cuenta al señalar una cifra y al abrir una fila, en su orden",
+      "What is told on pointing at a figure and on opening a row, in its order",
+    ),
+    "facts.*.says": t("Qué cuenta", "What it tells"),
+    "facts.*.name": t("Cómo se llama", "What it is called"),
+    sortOf: t("Según su cifra o su cambio", "By its figure or its change"),
+    search: t("Buscar en las filas", "Search the rows"),
+    "columns.*.group": t(
+      "Grupo, escrito sobre las columnas que lo comparten",
+      "Group, written over the columns that share it",
+    ),
+    "columns.*.shows": t("Qué muestra", "What it shows"),
+    "columns.*.changeAs": t("Cómo se dice el cambio", "How the change is said"),
+  },
+  valueLabels: {
+    ...v8.valueLabels,
+    look: { compact: t("Compacta", "Compact"), ...v6.valueLabels.look },
+    abbreviate: {
+      fit: t("Si no caben completos", "If they do not fit whole"),
+      ...v1.valueLabels.abbreviate,
+    },
+    touch: {
+      auto: t("Filtra o, si no, se abre", "Filters or, if not, opens"),
+      open: t("Se abre", "Opens"),
+      filter: t("Filtra", "Filters"),
+      nothing: t("Nada", "Nothing"),
+    },
+    search: {
+      auto: t("Con más de 12 filas", "With more than 12 rows"),
+      always: t("Siempre", "Always"),
+      never: t("Nunca", "Never"),
+    },
+    sortOf: {
+      value: t("Su cifra", "Its figure"),
+      change: t("Cuánto cambió", "How much it changed"),
+    },
+    silhouetteColor: v1.valueLabels["columns.*.accent"],
+    "facts.*.says": {
+      before: t("Cuánto era antes", "What it was before"),
+      change: t("Cuánto cambió", "How much it changed"),
+      left: t("Cuánto le falta a la meta", "How far it is from its goal"),
+      rank: t("Su puesto entre las filas", "Its rank among the rows"),
+      median: t("La mediana de las filas", "The median of the rows"),
+      share: t("Su parte del total", "Its part of the total"),
+      high: t("El más alto de la columna", "The highest of the column"),
+      low: t("El más bajo de la columna", "The lowest of the column"),
+      missing: t("Cuántas filas no tienen dato", "How many rows have no data"),
+    },
+    "columns.*.shows": {
+      both: t("La cifra y su cambio", "The figure and its change"),
+      value: t("Solo la cifra", "Only the figure"),
+      change: t("Solo el cambio", "Only the change"),
+    },
+    "columns.*.changeAs": {
+      auto: t("Automático", "Automatic"),
+      percent: t("En porcentaje", "In percent"),
+      difference: t("Como diferencia", "As a difference"),
+    },
+  },
+  panel: {
+    ...v8.panel,
+    sections: [
+      {
+        label: t("Apariencia", "Appearance"),
+        options: [
+          "look",
+          "rowSpace",
+          "striped",
+          "showHeader",
+          "initials",
+          "initialsOf",
+          "silhouette",
+          "silhouetteColor",
+          "headerIcons",
+          "abbreviate",
+          "bars",
+          "smooth",
+        ],
+      },
+      {
+        label: t("Filas", "Rows"),
+        options: [
+          "sortBy",
+          "sortDirection",
+          "sortOf",
+          "rows",
+          "pageSize",
+          "height",
+          "pinFirst",
+          "phone",
+          "expanded",
+          "groupCount",
+        ],
+      },
+      { label: t("Totales", "Totals"), options: ["showTotals", "totalsName", "totalsPlace"] },
+      {
+        label: t("Qué puede hacer quien mira", "What whoever looks can do"),
+        options: ["touch", "search", "sortable", "columnFilters", "chooseColumns", "selectable"],
+      },
+      {
+        label: t("Al señalar y al abrir", "On pointing and opening"),
+        options: ["showCard", "facts"],
+      },
+      { label: t("Vistas", "Views"), options: ["views"] },
+    ],
+    ordered: [...v8.panel.ordered, "facts"],
+    add: { ...v8.panel.add, facts: t("Agregar dato", "Add a fact") },
+    labels: {
+      ...v8.panel.labels,
+      showCard: t("Mostrar el detalle al señalar", "Show details on pointing"),
+      facts: t("Dato", "Fact"),
+      "facts.*.name": t("Nombre", "Name"),
+      initialsOf: t("Las iniciales son de", "The initials are of"),
+      sortOf: t("Según", "By"),
+      "columns.*.group": t("Grupo", "Group"),
+      "columns.*.changeAs": t("El cambio se dice", "The change is said"),
+    },
+    empty: {
+      ...v8.panel.empty,
+      initialsOf: t("La primera columna", "The first column"),
+      "facts.*.name": t("Automático", "Automatic"),
+      "columns.*.group": t("Ninguno", "None"),
+    },
+    ofNumbers: {
+      ...v8.panel.ofNumbers,
+      "columns.*.shows": true,
+      "columns.*.changeAs": true,
+    },
+    when: {
+      ...v8.panel.when,
+      touch: COMPACT,
+      initials: COMPACT,
+      initialsOf: [COMPACT, { option: "initials", is: true }],
+      silhouette: COMPACT,
+      silhouetteColor: [COMPACT, { option: "silhouette", is: true }],
+      showCard: COMPACT,
+      facts: [
+        COMPACT,
+        { option: "showCard", is: true, or: { option: "touch", is: ["auto", "open"] } },
+      ],
+      sortOf: [
+        COMPACT,
+        { option: "sortBy", is: null, not: true },
+        { option: "showChange", is: true },
+        // There is only a change to sort by while the figures are compared.
+        { option: "sortBy", is: null, orCompared: true },
+      ],
+      headerIcons: [NOT_COMPACT, { option: "showHeader", is: true }],
+      bars: NOT_COMPACT,
+      phone: NOT_COMPACT,
+      "columns.*.group": COMPACT,
+      "columns.*.shows": [
+        { option: "columns.*.display", is: WRITTEN },
+        { option: "columns.*.display", is: "change", orCompared: true },
+        { option: "showChange", is: true },
+      ],
+      "columns.*.changeAs": [...SAYS_A_CHANGE, SHOWS_IT],
+      "columns.*.goodWhen": [...SAYS_A_CHANGE, SHOWS_IT],
+      "columns.*.signed": [
+        { option: "columns.*.display", is: "change", not: true },
+        {
+          option: "columns.*.shows",
+          is: "change",
+          not: true,
+          or: { option: "columns.*.display", is: WRITTEN, not: true },
+        },
+      ],
+      // In the compact look a progress is its figure, and its bar is that of all the rows together.
+      "columns.*.accent": [
+        { option: "columns.*.display", is: COLORED },
+        { option: "columns.*.display", is: "progress", not: true, or: NOT_COMPACT },
+      ],
+      "columns.*.upTo": [{ option: "columns.*.display", is: "progress" }, NOT_COMPACT],
+    },
+  },
+} satisfies WidgetVersion;
+
+/** A table of before says what it was without saying: it keeps its look until somebody changes it. */
+const asItLooked: WidgetUpgrade = (previous) => {
+  const { search, ...options } = previous.options;
+  return {
+    ...previous,
+    options: {
+      look: "lines",
+      abbreviate: "never",
+      totalsPlace: "end",
+      selectable: true,
+      ...options,
+      search: search === false ? "never" : "always",
+    },
+  };
+};
+
 /**
  * What is new is off or as it was. One that brought no totals showed none whatever it said, and one
  * that brought some of them left the other figures without theirs: now that the panel asks for all
@@ -904,7 +1213,7 @@ export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "table",
-    version: 8,
+    version: 9,
     name: t("Tabla", "Table"),
     description: t(
       "Las filas de un resultado, con orden, totales, grupos, barras y variaciones.",
@@ -914,7 +1223,7 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6, 7: v7, 8: v8 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6, 7: v7, 8: v8, 9: v9 },
   // What is new has a factory value: a table of an earlier version gains it on being converted. A
   // table of version 3 keeps looking the same: without the bar that 4 sets by default.
   upgrades: {
@@ -927,6 +1236,7 @@ export const widget: WidgetDefinition = {
     // One made before keeps its straight sparklines.
     6: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
     7: withItsTotals,
+    8: asItLooked,
   },
   load,
 };

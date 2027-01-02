@@ -15,6 +15,7 @@ export function Popover({
   children,
   open,
   onOpenChange,
+  returnsTo,
   align = "start",
   menu = false,
 }: {
@@ -31,6 +32,8 @@ export function Popover({
   /** Open or not, when whoever uses it decides (for example, to close it on choosing). */
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
+  /** Where the focus goes on closing, if it is not its button: what comes after in the same task. */
+  returnsTo?: (() => HTMLElement | null) | undefined;
   align?: "start" | "end";
   /** The box is a list of options: it takes the padding of a menu. */
   menu?: boolean;
@@ -48,14 +51,12 @@ export function Popover({
           sideOffset={4}
           collisionPadding={8}
           aria-label={label}
-          {...(anchor
-            ? {
-                onCloseAutoFocus: (event: Event) => {
-                  event.preventDefault();
-                  anchor.current?.focus();
-                },
-              }
-            : {})}
+          onCloseAutoFocus={(event: Event) => {
+            const next = returnsTo?.() ?? anchor?.current;
+            if (!next) return;
+            event.preventDefault();
+            next.focus();
+          }}
           className={menu ? popoverMenuClass : popoverContentClass}
         >
           {children}

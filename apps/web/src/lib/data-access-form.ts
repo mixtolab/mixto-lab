@@ -4,12 +4,15 @@
  * saving. That way they are tested without a browser.
  */
 import {
+  COLUMN_CLASSES,
   type ColumnClass,
   DATASET_MAX_COLUMN_CLASSES,
+  type DatasetColumn,
   type DatasetColumnType,
   isAccessColumnName,
   isPositionalColumnName,
 } from "@mixto/core";
+import { namesIn, withCalculatedFrom } from "@mixto/core/formula";
 import type { ColumnClassesInput, DatasetAccessDto } from "./data-access-api";
 
 /**
@@ -44,7 +47,11 @@ export interface KnownColumn {
   name: string;
   type: DatasetColumnType;
   label: string | null;
+  /** What it is calculated with, if it is (ADR 0520). */
+  formula?: DatasetColumn["formula"];
 }
+
+type Related = readonly Pick<DatasetColumn, "name" | "formula">[];
 
 export interface AccessFormState {
   sheet: DatasetAccessDto;
@@ -130,6 +137,45 @@ export function accessRows(state: AccessFormState): AccessRow[] {
   for (const column of state.added) name(column, "added");
   for (const row of rows.values()) row.chosen = state.choices.get(row.name) ?? row.stored;
   return [...rows.values()];
+}
+
+/**
+ * The class a column ends up with: one that is calculated is as closed as the most closed of those it comes from
+ * (ADR 0520), whatever is chosen for it.
+ */
+export function effectiveClass(
+  name: string,
+  columns: Related,
+  classOf: (name: string) => ColumnClass,
+): ColumnClass {
+  const isClosed = (by: ColumnClass) =>
+    withCalculatedFrom(
+      columns.flatMap((one) => (classOf(one.name) === by ? [one.name] : [])),
+      columns,
+    ).has(name);
+  return isClosed("hidden") ? "hidden" : isClosed("sensitive") ? "sensitive" : "normal";
+}
+
+/** From less to more closed. */
+export const isMoreClosed = (one: ColumnClass, other: ColumnClass): boolean =>
+  COLUMN_CLASSES.indexOf(one) > COLUMN_CLASSES.indexOf(other);
+
+/**
+ * How closed a calculated column is because of those it is calculated with, and which ones they are. It cannot
+ * be left more open than that: what is chosen for it only closes it more.
+ */
+export function inheritedClass(
+  name: string,
+  columns: Related,
+  classOf: (name: string) => ColumnClass,
+): { readonly class: ColumnClass; readonly from: readonly string[] } {
+  const formula = columns.find((one) => one.name === name)?.formula;
+  if (formula === undefined) return { class: "normal", from: [] };
+  const floor = effectiveClass(name, columns, (one) => (one === name ? "normal" : classOf(one)));
+  const from = namesIn(formula)
+    .columns.map((one) => one.name)
+    .filter((one) => effectiveClass(one, columns, classOf) === floor);
+  return { class: floor, from: floor === "normal" ? [] : from };
 }
 
 /** The rows whose chosen class is not the saved one. */

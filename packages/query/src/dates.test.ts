@@ -171,6 +171,35 @@ describe("rangos relativos", () => {
     });
   });
 
+  it("a period up to today ends today, and the one before, on the same day of it", () => {
+    const until = (
+      preset: "week_to_date" | "month_to_date" | "year_to_date",
+      today: string,
+      previous = false,
+      weekStart = 1,
+    ) => {
+      const { from, to } = resolveRangePreset(
+        { preset, days: null, previous },
+        { today, weekStart },
+      );
+      return `${from}..${to}`;
+    };
+    expect(until("month_to_date", "2031-06-04")).toBe("2031-06-01..2031-06-04");
+    expect(until("month_to_date", "2031-06-04", true)).toBe("2031-05-01..2031-05-04");
+    expect(until("week_to_date", "2031-06-04")).toBe("2031-06-02..2031-06-04");
+    expect(until("week_to_date", "2031-06-04", true)).toBe("2031-05-26..2031-05-28");
+    expect(until("week_to_date", "2031-06-04", false, 4)).toBe("2031-05-29..2031-06-04");
+    expect(until("year_to_date", "2031-06-04")).toBe("2031-01-01..2031-06-04");
+    expect(until("year_to_date", "2031-06-04", true)).toBe("2030-01-01..2030-06-04");
+    // On the first day there is a single one, and the year before is that of December.
+    expect(until("month_to_date", "2031-01-01")).toBe("2031-01-01..2031-01-01");
+    expect(until("month_to_date", "2031-01-01", true)).toBe("2030-12-01..2030-12-01");
+    // A shorter month goes up to its last day, and after a 29 February the day is still the same.
+    expect(until("month_to_date", "2031-03-31", true)).toBe("2031-02-01..2031-02-28");
+    expect(until("year_to_date", "2032-02-29", true)).toBe("2031-01-01..2031-02-28");
+    expect(until("year_to_date", "2032-03-01", true)).toBe("2031-01-01..2031-03-01");
+  });
+
   it("un rango que sale del calendario es un error de quien pide", () => {
     const first = { today: "0001-01-01", weekStart: 1 };
     expect(

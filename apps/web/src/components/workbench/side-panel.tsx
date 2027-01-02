@@ -9,6 +9,7 @@ import { iconButtonClass } from "@mixto/ui";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef } from "react";
+import { takeFocus } from "@/lib/take-focus";
 
 export function SidePanel({
   label,
@@ -35,15 +36,15 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another title is another panel
   useEffect(() => {
-    if (!hidden) heading.current?.focus({ preventScroll: true });
+    if (!hidden) takeFocus(heading.current);
   }, [title, hidden]);
   return (
     <section
       hidden={hidden}
       aria-label={label ?? title}
-      className={`flex min-h-0 min-w-0 flex-col bg-background text-foreground [&[hidden]]:hidden max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-16 lg:max-xl:layer-sticky lg:max-xl:col-start-1 lg:max-xl:row-span-2 lg:max-xl:row-start-1 lg:max-xl:border-r xl:col-start-3 xl:row-start-2 xl:border-l ${wide ? "lg:max-xl:w-108 lg:max-xl:shadow-floating xl:w-108" : "xl:w-80"}`}
+      className={`flex min-h-0 min-w-0 flex-col bg-background text-foreground [&[hidden]]:hidden max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-13 lg:max-xl:layer-sticky lg:max-xl:col-start-1 lg:max-xl:row-span-2 lg:max-xl:row-start-1 lg:max-xl:border-r xl:col-start-3 xl:row-start-2 xl:border-l ${wide ? "lg:max-xl:w-108 lg:max-xl:shadow-floating xl:w-108" : "xl:w-80"}`}
     >
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b md:h-10 pr-2 pl-4">
         {icon}
         <h2
           ref={heading}

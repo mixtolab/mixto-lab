@@ -25,6 +25,8 @@ function pedidosDeDatos(page: Page): Readonly<Record<string, unknown>>[] {
   const vistos: Readonly<Record<string, unknown>>[] = [];
   page.on("request", (pedido: Request) => {
     if (!/\/pages\/[0-9a-f-]+\/data$/.test(pedido.url())) return;
+    // The home draws this same page small, with its starting values, and asks for its data on its own.
+    if (!new URL(pedido.frame().url()).pathname.endsWith(rutaDe(SLUG))) return;
     const cuerpo = pedido.postDataJSON() as { variables: Record<string, unknown> };
     vistos.push(cuerpo.variables);
   });

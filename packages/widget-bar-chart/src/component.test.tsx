@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import BarChart from "./component";
+import { widget } from "./index";
 import { barPlan } from "./model";
 import { readOptions } from "./options";
 
@@ -228,6 +229,26 @@ describe("the bars on an axis (version 3, ADR 0336)", () => {
     expect(plain(html)).toBe("Sold 1 of 2 reach Goal");
   });
 
+  it("a stack with an average in it is not added up over its rows, whichever goes first", () => {
+    const totalOf = (aggs: readonly ("sum" | "avg")[]) => {
+      let measure = 0;
+      const columns = main.columns.map((column) =>
+        column.role === "measure" ? { ...column, agg: aggs[measure++] } : column,
+      );
+      return plain(
+        render(
+          "en",
+          { main: { ...main, columns }, extra: {} },
+          { headline: "total", stacked: true, names: ["Sold", "Goal"] },
+        ),
+      );
+    };
+    // 200 and 190: as two sums, they are 390.
+    expect(totalOf(["sum", "sum"])).toContain("390");
+    expect(totalOf(["sum", "avg"])).not.toContain("390");
+    expect(totalOf(["avg", "sum"])).not.toContain("390");
+  });
+
   it("a goal that nobody reaches says how many do", () => {
     const html = render(
       "en",
@@ -248,5 +269,75 @@ describe("the bars on an axis (version 3, ADR 0336)", () => {
     const html = render("en", { main: rest, extra: {} }, { rest: "hidden", restName: "The rest" });
     expect(plain(html)).toContain("The rest");
     expect(plain(render("en", { main: rest, extra: {} }))).not.toContain("The rest");
+  });
+});
+
+describe("what bars that are not added up are in all, as their source says (ADR 0426)", () => {
+  const rate = { name: "late", label: "Late", type: "decimal", role: "measure" } as const;
+  const LATE = { ...rate, format: "percent", decimals: 1, divided: true } as const;
+  const of = (axis: "day" | "branch", rows: unknown[][]): WidgetResult => ({
+    columns: [
+      { name: axis, type: axis === "day" ? "date" : "text", role: "dimension" },
+      LATE,
+      { ...LATE, name: "goal", label: "Goal" },
+    ],
+    rows,
+    slots: { axis: [axis], values: ["late"] },
+    restRow: null,
+    rowsBeforeLimit: rows.length,
+    truncated: false,
+  });
+  const days = of("day", [
+    ["2031-01-06", "0.1", "0.2"],
+    ["2031-01-07", "0.3", "0.2"],
+  ]);
+  const branches = of("branch", [
+    ["Centre", "0.1", "0.2"],
+    ["North", "0.3", "0.2"],
+  ]);
+  const whole: WidgetResult = {
+    ...days,
+    columns: days.columns.slice(1),
+    rows: [["0.166", "0.2"]],
+    slots: { values: ["late"] },
+    rowsBeforeLimit: 1,
+  };
+  const said = (
+    main: WidgetResult,
+    wholes: Record<string, WidgetResult | null> | undefined,
+    options: object = {},
+  ) =>
+    plain(
+      render(
+        "en",
+        { main, extra: {}, ...(wholes ? { wholes } : {}) },
+        { headline: "total", ...options },
+      ),
+    );
+
+  it("over dates it is not the last one, and over names it is no longer left out", () => {
+    expect(said(days, { whole })).toMatch(/^Late, .*16,6/);
+    expect(said(days, { whole })).not.toContain("30,0");
+    expect(said(branches, { whole })).toMatch(/^Late, overall 16,6/);
+    // The source could not say it, or nobody could ask it: names have no last one.
+    expect(said(days, { whole: null })).not.toMatch(/30,0|16,6/);
+    expect(said(branches, undefined)).not.toMatch(/30,0|16,6/);
+  });
+
+  it("with a goal, names still say how many get there", () => {
+    const against = { ...branches, slots: { axis: ["branch"], values: ["late", "goal"] } };
+    const all = { ...whole, slots: { values: ["late", "goal"] } };
+    expect(said(against, { whole: all }, { styles: ["solid", "target"] })).toBe(
+      "Late 1 of 2 reach Goal",
+    );
+  });
+
+  it("is asked for only while it is said", () => {
+    const needed = (options: object) =>
+      widget.versions[3]?.says?.({ options, slots: { axis: ["day"], values: ["late", "goal"] } });
+    expect(needed({})).toEqual(["whole"]);
+    expect(needed({ headline: "last" })).toEqual([]);
+    expect(needed({ headline: "none" })).toEqual([]);
+    expect(needed({ headline: "none", stacked: true })).toEqual(["whole"]);
   });
 });

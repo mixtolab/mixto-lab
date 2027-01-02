@@ -82,6 +82,9 @@ describe("el protocolo de datos", () => {
       needs_saved_copy: true,
       nothing_kept: true,
       missing_field: true,
+      period_split: true,
+      detail_not_available: true,
+      model_cannot_answer: true,
       source_cannot_group: true,
       query_order_not_kept: true,
       formula_not_in_source: true,
@@ -105,12 +108,29 @@ describe("el protocolo de datos", () => {
         formulas: [{ field: "margen", text: "[venta] - [costo]" }],
         emptyVariables: ["meta"],
       },
+      {
+        widget: "a",
+        status: "ok",
+        data: {
+          main: result([["Norte"]]),
+          extra: {},
+          wholes: { all: result([["12.23"]]), each: null },
+        },
+        stale: false,
+      },
       { widget: "a", status: "forbidden" },
       { widget: "a", status: "error", code: "source_error", sourceClass: "timeout" },
       { widget: "a", status: "error", code: "validation_failed", cause: "too_much_data" },
       { widget: "a", status: "error", code: "conflict", cause: "saved_copy_missing" },
       { widget: "a", status: "error", code: "conflict", cause: "needs_saved_copy" },
       { widget: "a", status: "error", code: "validation_failed", cause: "missing_field" },
+      {
+        widget: "a",
+        status: "error",
+        code: "validation_failed",
+        cause: "period_split",
+        period: "month",
+      },
       {
         widget: "a",
         status: "error",
@@ -160,6 +180,11 @@ describe("el protocolo de datos", () => {
         widget: "a",
         status: "ok",
         data: { main: { ...result([]), rows: [1] }, extra: {} },
+      }),
+      JSON.stringify({
+        widget: "a",
+        status: "ok",
+        data: { main: result([]), extra: {}, wholes: { all: { rows: [] } } },
       }),
     ];
     expect(bad.map(parsePart)).toEqual(bad.map(() => null));

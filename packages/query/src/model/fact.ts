@@ -85,6 +85,8 @@ export interface Condition {
 export interface Unavailable {
   readonly reason: DataModelErrorCode;
   readonly name: string | null;
+  /** With `grain_not_available`, when a filter splits one of its periods: what each of them is. */
+  readonly grain?: PeriodLevel | undefined;
 }
 
 export interface FactPlan {
@@ -94,6 +96,8 @@ export interface FactPlan {
   readonly conditions: readonly Condition[];
   /** Its rows are those of the period compared with. `null`: those of the question. */
   readonly compared: ComparedPeriod | null;
+  /** The sets its rows have to be in, besides the conditions: these also go in there. */
+  readonly sets: readonly string[];
   /** If something of the question does not reach the table: none of its measures is delivered. */
   readonly unavailable: Unavailable | null;
 }
@@ -229,23 +233,24 @@ function calendarFits(model: DataModel, grain: string, column: string): boolean 
 
 /**
  * How a fact table reaches each cut and filter of the question. `kept`: only those cuts, by their
- * position (those a `TOTAL` keeps). `moved`: in the period the question is compared with.
+ * position (those a `TOTAL` keeps). `compared`: in that period, the one the question is compared with.
+ * `sets`: only the rows of those.
  */
 export function planFact(
   engine: Engine,
   fact: string,
   kept: readonly number[],
-  moved: boolean,
+  compared: ComparedPeriod | null,
+  sets: readonly string[] = [],
 ): FactPlan {
-  const compared = moved ? engine.period : null;
   const { prepared } = engine;
   const { model, question } = prepared;
   const table = engine.table(fact);
   const date = factDate(engine, fact);
   const calendar = model.time?.calendar;
   const levels = calendarLevels(model);
-  const refuse = (reason: DataModelErrorCode, name: string | null): never => {
-    throw new Refused({ reason, name });
+  const refuse = (reason: DataModelErrorCode, name: string | null, grain?: PeriodLevel): never => {
+    throw new Refused({ reason, name, grain });
   };
 
   /** The path to a table, with its relationships sound. */
@@ -378,7 +383,9 @@ export function planFact(
       checkValues(filter, found.type, name);
       if (found.ofTime && date !== null) {
         if (found.target.kind === "column" && !alignedWithGrain(engine, date.grain, filter)) {
-          refuse("grain_not_available", name);
+          // Of a level of its own it is not known which days are whole, and none can be asked for.
+          const { grain } = date;
+          refuse("grain_not_available", name, isPeriodLevel(grain) ? grain : undefined);
         }
         if (compared !== null && !keepsGrain(compared, date.grain, model.time ?? null)) {
           refuse("grain_not_available", name);
@@ -394,7 +401,27 @@ export function planFact(
       unavailable ??= error.unavailable;
     }
   }
-  return { table, date, cuts, conditions, compared, unavailable };
+  for (const name of sets) {
+    const set = Object.hasOwn(model.sets ?? {}, name) ? model.sets?.[name] : undefined;
+    const read = engine.sets.found.get(name);
+    if (set === undefined || read === undefined) {
+      unavailable ??= { reason: "set_not_available", name };
+      continue;
+    }
+    if (read.kind === "unavailable") unavailable ??= { reason: read.reason, name };
+    // What whoever asks does not see is said of each measure, not of the table.
+    if (read.kind !== "values") continue;
+    try {
+      const found = resolve(set.dimension, undefined);
+      const filter = { field: set.dimension, op: "in", value: [...read.values] } as Filter;
+      // Its values are of the row itself: in the other period they are not moved.
+      conditions.push({ filter, target: found.target, ofTime: found.ofTime, placed: false });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      unavailable ??= error.unavailable;
+    }
+  }
+  return { table, date, cuts, conditions, compared, sets, unavailable };
 }
 
 // ── Measures ────────────────────────────────────────────────────────────────────────────

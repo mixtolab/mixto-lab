@@ -3,10 +3,11 @@
  * each kind of effect. It serves as an example for whoever writes one, and the suite is tested with
  * it. All is made up.
  */
+
 import { type Actor, AppError, actorFromMember, type Permission } from "@mixto/core";
+import { closestNames } from "@mixto/core/close-names";
 import { z } from "zod";
 import { defineTool, type ToolManifest } from "../manifest";
-import { closestNames } from "../names";
 import { toolError } from "../reply";
 import type { BadCall, GoodCall, ToolHarness, ToolMarks } from "../suite";
 

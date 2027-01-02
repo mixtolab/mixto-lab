@@ -57,6 +57,24 @@ describe("what is counted", () => {
     expect(asked).toMatchObject([{ table: "guides", among: [id(1), id(2)] }]);
   });
 
+  it("is also what a table still does not look up, though another table leads there", () => {
+    // Two tables of facts that share the brands: nothing takes the budget to the stores.
+    const star = model(
+      { sales: 1, budget: 2, stores: 3, brands: 4 },
+      {
+        store: join("sales", "stores"),
+        brand: join("sales", "brands"),
+        budgeted: join("budget", "brands"),
+      },
+    );
+    expect(joinQuestions(star)).toMatchObject([{ table: "budget", among: [id(3)] }]);
+    const whole = {
+      ...star,
+      relations: { ...star.relations, where: join("budget", "stores") },
+    };
+    expect(joinQuestions(whole)).toEqual([]);
+  });
+
   it("is nothing with one table, with all of them joined, or with the same one twice", () => {
     expect(joinQuestions(model({}))).toEqual([]);
     expect(joinQuestions(model({ visits: 1 }))).toEqual([]);

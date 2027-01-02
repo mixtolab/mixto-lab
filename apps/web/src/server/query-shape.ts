@@ -106,6 +106,8 @@ export interface ShapedQueryRequest {
   page?: QueryRunRequest["page"];
   /** Nobody asked for this reading (`QueryRunRequest.unasked`, ADR 0359). */
   unasked?: boolean | undefined;
+  /** It gives way to what the person is doing (`QueryRunRequest.beside`, ADR 0458). */
+  beside?: boolean | undefined;
   /** What the person accepted to read (`QueryRunRequest.confirmRead`, ADR 0090). */
   confirmRead?: QueryRunRequest["confirmRead"];
   /**
@@ -260,7 +262,10 @@ function datasetSource(
   request: ShapedQueryRequest,
 ): ShapeSource {
   const run = (
-    extra: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect" | "onColumnSettings">,
+    extra: Pick<
+      QueryRunRequest,
+      "pushdown" | "pushdownColumns" | "pushdownKinds" | "onDialect" | "onColumnSettings"
+    >,
   ) =>
     runQuery(deps, actor, workspaceId, {
       target:
@@ -270,6 +275,7 @@ function datasetSource(
       params: request.params,
       ...askedBy(request),
       ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+      ...(request.beside === undefined ? {} : { beside: request.beside }),
       ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
       ...extra,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
@@ -277,6 +283,7 @@ function datasetSource(
       ...(request.page === undefined ? {} : { page: request.page }),
     });
   let pushdownColumns: QueryRunResponse["columns"] = [];
+  let pushdownKinds: QueryRunRequest["pushdownKinds"];
   return {
     rows: async () => {
       let columnSettings: readonly ColumnSettings[] = [];
@@ -286,9 +293,10 @@ function datasetSource(
         },
       });
       pushdownColumns = result.columns;
+      pushdownKinds = datetimeKinds(result.columns, result.rows);
       return { result, columnSettings };
     },
-    group: (pushdown, onDialect) => run({ pushdown, pushdownColumns, onDialect }),
+    group: (pushdown, onDialect) => run({ pushdown, pushdownColumns, pushdownKinds, onDialect }),
     // Each query occupies a slot in the connection.
     lanes: 1,
     cutsFirst: false,

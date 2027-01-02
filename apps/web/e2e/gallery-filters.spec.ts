@@ -9,7 +9,7 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
-import { openTool } from "./page-editor";
+import { chartStrip, openTool } from "./page-editor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -185,6 +185,24 @@ async function pick(page: Page, title: string, option: string) {
     .click();
 }
 
+/**
+ * What a control filters: in its panel. With the pointer, clicking it does both: it opens, and its
+ * settings are at hand. Its button takes the whole widget, so there is nowhere else to click.
+ */
+async function filtersOf(page: Page, title: string, pointer = true) {
+  if (pointer) {
+    await cell(page, title).locator("button[aria-haspopup]").click();
+    await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await page
+      .getByRole("button", { name: es.viewer.configure.replace("{name}", title), exact: true })
+      .press("Enter");
+  }
+  await openTool(page, es.pages.strip.look);
+  return page.getByRole("region", { name: es.pages.filters.title });
+}
+
 async function publishAndOpen(page: Page) {
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await expect(page.getByText(es.pages.editor.published)).toBeVisible();
@@ -237,8 +255,25 @@ test("two selects and a date range filter together, like the source", async ({ p
     await page.getByRole("combobox", { name: es.pages.gallery.filterColumn }).selectOption("fecha");
   });
   // Whoever builds sees what each one filters: of the three widgets, those of its data.
-  const filters = page.getByRole("region", { name: es.pages.filters.title });
-  await expect(filters.getByText("Filtra 2 de 3 piezas")).toHaveCount(3);
+  for (const name of ["Zona", "Tienda", "Fechas"]) {
+    const filters = await filtersOf(page, name, name !== "Tienda");
+    await expect(filters.getByText("Filtra 2 de 3 piezas")).toBeVisible();
+  }
+  // On a slow computer too, the box of a filter stays open when its settings arrive after it.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  const turns = [
+    ["Zona", "Selector"],
+    ["Fechas", "Rango de fechas"],
+  ] as const;
+  for (const [name, kind] of [...turns, ...turns]) {
+    await cell(page, name).locator("button[aria-haspopup]").click();
+    await expect(chartStrip(page, name)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: kind, exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 
   await publishAndOpen(page);
   await shows(
@@ -289,10 +324,9 @@ test("a filter that filters nothing is named before publishing, and the panel co
     await dataset(page, "Ventas");
     await firstColumn(page, "zona");
   });
-  const idle = es.pages.filters.idle.replace("{name}", "Zona");
+  const idle = "«Zona» no filtra nada";
   await expect(page.getByText(idle)).toHaveCount(0);
-  const filters = page.getByRole("region", { name: es.pages.filters.title });
-  await filters.getByText("Zona", { exact: true }).click();
+  const filters = await filtersOf(page, "Zona");
   const total = filters.getByRole("checkbox", { name: "Total" });
   await total.click();
   await expect(total).not.toBeChecked();
@@ -392,10 +426,23 @@ test("the comparison control changes what the figure is compared with", async ({
       .getByRole("textbox", { name: es.pages.gallery.parameter.replace("{name}", "zona") })
       .fill("Sur");
   });
+  // While it is built, a single click chooses the option and opens the settings of the control.
+  const against = cell(page, "Contra");
+  const options = against.getByRole("radio");
+  const first = await options.evaluateAll((all) =>
+    all.findIndex((one) => one instanceof HTMLInputElement && one.checked),
+  );
+  const none = against.getByRole("radio", { name: es.widgets.controls.comparison.none });
+  await none.click();
+  await expect(none).toBeChecked();
+  await expect(against.getByRole("button", { pressed: true })).toHaveCount(1);
+  await options.nth(first).click();
+  await expect(options.nth(first)).toBeChecked();
   await publishAndOpen(page);
   const total = cell(page, "Total");
   await expect(total.getByText("30", { exact: true }).first()).toBeVisible();
-  const note = total.getByText(es.widgets.shared.comparedInProgress.split("{from}")[0] ?? "");
+  const note = total.getByText(es.widgets.shared.comparedSamePoint.split("{from}")[0] ?? "");
+  // What starts in the gallery is compared up to the same day (ADR 0469).
   await expect(note).toBeVisible();
   // The switch moves while the card arrives.
   await expect(async () =>

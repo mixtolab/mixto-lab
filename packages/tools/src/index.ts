@@ -2,8 +2,9 @@
  * The agents' tool contract (ADR 0258): what each one declares, the registry, how a call is run and
  * the suite every tool passes.
  */
+
+export { closestNames } from "@mixto/core/close-names";
 export * from "./manifest";
-export * from "./names";
 export * from "./registry";
 export {
   isRejection,

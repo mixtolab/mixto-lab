@@ -45,6 +45,7 @@ const GOOD: readonly [PageVariable["type"], unknown][] = [
   ["choice", "c".repeat(200)],
   ["list", []],
   ["list", Array.from({ length: 100 }, () => "x".repeat(200))],
+  ["date_range", { kind: "relative", preset: "month_to_date", days: null, previous: false }],
   ["comparison", { kind: "previous_year" }],
   ["comparison", { kind: "shift", amount: 1000, unit: "week" }],
   ["comparison", { kind: "rule", name: "semana_comparable" }],
@@ -113,6 +114,21 @@ describe("el valor de una variable se revisa contra su tipo", () => {
     expect(parseVariableValue(DECLARED.comparison, { kind: "rule", name: "otra" }, RULES)).toEqual({
       ok: false,
     });
+  });
+
+  it("a choice the page says what it offers takes only that, or nothing (ADR 0432)", () => {
+    const declared = {
+      type: "choice" as const,
+      choices: [{ value: "comparables", label: "Comparables" }, { value: "nuevas" }],
+      default: "comparables",
+    };
+    const parsed = (raw: unknown) => parseVariableValue(declared, raw, RULES);
+    expect(parsed("nuevas")).toEqual({ ok: true, value: "nuevas" });
+    expect(parsed(null)).toEqual({ ok: true, value: null });
+    expect(parsed("otra")).toEqual({ ok: false });
+    expect(
+      variableValuesFrom({ variables: { ver: declared }, widgets: [] }, { ver: "otra" }),
+    ).toEqual({ ver: "comparables" });
   });
 
   it("toda forma de valor que se acepta se puede recordar", () => {

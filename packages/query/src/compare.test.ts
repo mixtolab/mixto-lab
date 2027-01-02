@@ -303,6 +303,7 @@ describe("cambios de hora", () => {
     expect(result.comparisonOnly.map((r) => [r.keys[0], r.values[0]?.comparison])).toEqual([
       ["2031-03-29T01:00:00Z", 2],
     ]);
+    expect(result.complete).toBe(false);
   });
 
   it("el día que atrasa (norte): la segunda vuelta de las 02:00 no tiene pareja", () => {
@@ -341,6 +342,7 @@ describe("cambios de hora", () => {
     );
     expect(pairs(result)).toEqual([["2031-09-07T04:00:00Z", 4, "ok"]]);
     expect(result.comparisonOnly).toEqual([]);
+    expect(result.complete).toBe(true);
   });
 
   it("an undeclared instant always keeps its local time, even if it is the only one", () => {

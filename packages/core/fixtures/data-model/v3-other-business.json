@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 3,
+  "tables": {
+    "atenciones": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000021",
+      "kind": "rows",
+      "date": {
+        "column": "dia",
+        "kind": "local",
+        "grain": "day"
+      }
+    },
+    "camas": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000022",
+      "kind": "snapshot",
+      "key": [
+        "pabellon"
+      ],
+      "date": {
+        "column": "dia",
+        "kind": "local",
+        "grain": "month"
+      },
+      "gaps": "none"
+    },
+    "pabellones": {
+      "datasetId": "0190bbbb-0000-7000-8000-000000000023",
+      "kind": "rows",
+      "key": [
+        "pabellon"
+      ]
+    }
+  },
+  "relations": {
+    "atencion_pabellon": {
+      "from": "atenciones",
+      "to": "pabellones",
+      "on": [
+        {
+          "from": "pabellon",
+          "to": "pabellon"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": true
+    },
+    "cama_pabellon": {
+      "from": "camas",
+      "to": "pabellones",
+      "on": [
+        {
+          "from": "pabellon",
+          "to": "pabellon"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "default": false
+    }
+  },
+  "dimensions": {
+    "piso": {
+      "table": "pabellones",
+      "column": "piso"
+    }
+  },
+  "hierarchies": {},
+  "measures": {
+    "atenciones": {
+      "table": "atenciones",
+      "value": {
+        "kind": "aggregate",
+        "agg": "count_rows"
+      }
+    },
+    "camas": {
+      "table": "camas",
+      "value": {
+        "kind": "aggregate",
+        "agg": "sum",
+        "column": "ocupadas"
+      },
+      "overTime": "first"
+    }
+  },
+  "time": {
+    "dimension": "dia",
+    "zone": "Pacific/Auckland",
+    "weekStart": 1,
+    "yearStartMonth": 1
+  },
+  "openTables": []
+}

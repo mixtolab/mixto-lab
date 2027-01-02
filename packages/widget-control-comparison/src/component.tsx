@@ -5,7 +5,7 @@ import { boundVariable, CHANGE_EVENT, sameValue, writesType } from "@mixto/widge
 import { comparisonText } from "@mixto/widgets-kit/control-text";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { COMPARISONS, comparisonValue, readOptions, type SwitchTarget } from "./options";
+import { COMPARISONS, comparisonValue, OFFERS, readOptions, type SwitchTarget } from "./options";
 
 const CURRENT = "current";
 
@@ -14,7 +14,7 @@ const CURRENT = "current";
  * one; with no period, or one that spans two years, no year is named.
  */
 function switchLabel(
-  target: SwitchTarget,
+  target: Exclude<SwitchTarget, "shift">,
   period: WidgetPeriod | null | undefined,
   t: ReturnType<typeof useTranslations<"widgets.controls">>,
 ): string {
@@ -43,13 +43,15 @@ export default function ControlComparison({
     return <p className="m-0 text-caption text-muted-foreground">{t("unbound")}</p>;
   }
   if (chosen.look === "switch") {
-    const target = comparisonValue(chosen.switchTo);
+    const target = comparisonValue(chosen.switchTo, chosen);
     const on = variable.value !== null;
     // A comparison the switch does not offer (from the address or the page) is still named.
     const label =
       on && !sameValue(variable.value, target)
         ? comparisonText(variable.value, t)
-        : switchLabel(chosen.switchTo, period, t);
+        : chosen.switchTo === "shift"
+          ? t("comparison.withShift", { shift: comparisonText(target, t) })
+          : switchLabel(chosen.switchTo, period, t);
     return (
       <Switch
         label={label}
@@ -60,11 +62,11 @@ export default function ControlComparison({
       />
     );
   }
-  const offered = COMPARISONS.filter((c) => chosen.choices.includes(c));
+  const offered = COMPARISONS.filter((c) => chosen[OFFERS[c]]);
   const items: ChoiceItem[] = offered.map((c) => ({
     key: c,
-    label: comparisonText(comparisonValue(c), t),
-    checked: sameValue(variable.value, comparisonValue(c)),
+    label: comparisonText(comparisonValue(c, chosen), t),
+    checked: sameValue(variable.value, comparisonValue(c, chosen)),
   }));
   if (!items.some((item) => item.checked)) {
     items.push({ key: CURRENT, label: comparisonText(variable.value, t), checked: true });
@@ -79,7 +81,7 @@ export default function ControlComparison({
         items={items}
         onPick={(key) => {
           const choice = COMPARISONS.find((c) => c === key);
-          if (choice) interactions?.emit(CHANGE_EVENT, { value: comparisonValue(choice) });
+          if (choice) interactions?.emit(CHANGE_EVENT, { value: comparisonValue(choice, chosen) });
         }}
       />
     </div>

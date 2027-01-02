@@ -10,7 +10,7 @@ import { buildWidgetRegistry } from "@/server/widgets";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import { emptyPageDocument } from "./document";
 import { fieldsOf, removeField, widgetIn } from "./edit-widget";
-import { pendingParameters } from "./insert-widget";
+import { initialPicks, pendingParameters } from "./insert-widget";
 import type {
   DocumentObject,
   EditorDataset,
@@ -241,9 +241,65 @@ describe("where a piece of data goes", () => {
   });
 
   it("a type that cannot be without a goal is not offered: nobody guesses which figure it is", () => {
-    const names = typesFor(TYPES, datum(READINGS, "temperature")).map((one) => one.type);
-    expect(names).not.toContain("findings");
-    expect(names).toEqual(expect.arrayContaining(["line-chart", "bar-chart", "kpi-card", "table"]));
+    const offered = (types: readonly EditorWidgetType[]) =>
+      typesFor(types, datum(READINGS, "temperature")).map((one) => one.type);
+    expect(offered(TYPES)).toEqual(
+      expect.arrayContaining(["line-chart", "bar-chart", "kpi-card", "table", "findings"]),
+    );
+    const { data, ...findings } = typeOf("findings");
+    if (data === null) throw new Error("It has data");
+    const slots = data.slots.map((one) => (one.goalOf ? { ...one, min: 1 } : one));
+    expect(offered([{ ...findings, data: { ...data, slots } }])).toEqual([]);
+  });
+
+  it("one that may go without its dates starts with them, and without any it still starts", () => {
+    const findings = typeOf("findings");
+    const { document, id } = start(findings, datum(READINGS, "temperature"));
+    expect(namesIn(document, id, "member")).toEqual(["station"]);
+    expect(namesIn(document, id, "axis")).toEqual(["taken_on"]);
+    expect(namesIn(document, id, "goal")).toEqual([]);
+    expect(initialPicks(findings, READINGS).axis).toEqual([{ column: "taken_on", agg: null }]);
+    const undated: EditorDataset = {
+      ...READINGS,
+      columns: READINGS.columns.filter(({ name }) => name !== "taken_on"),
+    };
+    const other = start(findings, datum(undated, "temperature"));
+    expect(namesIn(other.document, other.id, "axis")).toEqual([]);
+    expect(initialPicks(findings, undated)).not.toHaveProperty("axis");
+  });
+
+  it("one that becomes another brings the dates it starts with", () => {
+    const from = typeOf("ranking-list");
+    const { document, id } = start(from, datum(READINGS, "temperature"));
+    const next = changeType(
+      document,
+      id,
+      from,
+      typeOf("findings"),
+      { kind: "dataset", dataset: READINGS },
+      "What happened",
+    );
+    expect(next && namesIn(next, id, "axis")).toEqual(["taken_on"]);
+  });
+
+  it("starts what is told apart by its name with a name, and only without any with a date", () => {
+    const cutBy = (type: string, from: Datum) => {
+      const { document, id } = start(typeOf(type), from);
+      const { data } = widgetIn(document, id) as { data: { shape: { groupBy: unknown } } };
+      return data.shape.groupBy;
+    };
+    const figure = datum(READINGS, "temperature");
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(type, figure), type).toEqual(["station"]);
+    }
+    expect(JSON.stringify(cutBy("line-chart", figure))).toContain("taken_on");
+    const dates: EditorDataset = {
+      ...READINGS,
+      columns: READINGS.columns.filter(({ name }) => ["taken_on", "temperature"].includes(name)),
+    };
+    expect(JSON.stringify(cutBy("ranking-list", datum(dates, "temperature")))).toContain(
+      "taken_on",
+    );
   });
 
   it("offers first the types that answer what one asks of a date, of a name and of a figure", () => {
@@ -321,6 +377,57 @@ describe("a table that cannot be read without a value", () => {
     });
     expect(pendingParameters(made?.document.variables, asks)).toEqual([]);
     expect(JSON.stringify(made?.document.variables)).toContain('"north"');
+  });
+});
+
+describe("one more column of a table", () => {
+  const table = typeOf("table");
+  const add = (document: DocumentObject, id: string, given: Datum) => {
+    const place = placeFor(table, widgetIn(document, id), given);
+    const next = place && putField(document, id, table, given, place);
+    if (!next) throw new Error("It has no place");
+    expect(problems(next)).toEqual([]);
+    return next;
+  };
+
+  it.each([
+    ["a table", datum(READINGS, "temperature"), datum(READINGS, "zone"), datum(READINGS, "rain")],
+    ["a model", measured("harvest"), measured("plot"), measured("trees")],
+  ] as const)(
+    "is read before the figures if it separates the rows of %s",
+    (_, one, cut, figure) => {
+      const { document, id } = start(table, one);
+      const [separates, first] = namesIn(document, id, "columns");
+      const two = add(document, id, figure);
+      const [, , second] = namesIn(two, id, "columns");
+      // What was said of each column, and what names one by its place, goes with it.
+      const widget = widgetIn(two, id);
+      if (!widget) throw new Error("no widget");
+      widget.options = {
+        columns: [{ label: "A" }, { label: "B" }, { label: "C" }],
+        sortBy: 2,
+        views: [{ label: "All", column: 0, value: 1 }],
+      };
+      const three = add(two, id, cut);
+      const names = namesIn(three, id, "columns");
+      expect(names).toEqual([separates, names[1], first, second]);
+      expect(placesOf(table, widgetIn(three, id), cut)).toEqual([
+        { slot: "columns", index: 1, taken: true },
+      ]);
+      const options = widgetIn(three, id)?.options as Record<string, unknown>;
+      expect(options.sortBy).toBe(3);
+      expect(options.views).toEqual([{ label: "All", column: 0, value: 1 }]);
+      expect(options.columns).toEqual([{ label: "A" }, {}, { label: "B" }, { label: "C" }]);
+    },
+  );
+
+  it("goes where it is said if it takes the place of another, and a figure always goes last", () => {
+    const { document, id } = start(table, measured("harvest"));
+    const more = add(document, id, measured("trees"));
+    expect(namesIn(more, id, "columns")).toEqual(["date", "harvest", "trees"]);
+    const taking = { slot: "columns", index: 1 };
+    const put = putField(more, id, table, measured("plot"), taking);
+    expect(namesIn(put ?? page(), id, "columns")).toEqual(["date", "plot", "trees"]);
   });
 });
 

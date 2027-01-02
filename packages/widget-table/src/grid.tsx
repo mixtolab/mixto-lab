@@ -7,18 +7,23 @@
 import { Icon, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mixto/ui";
 import type { WidgetResult } from "@mixto/widgets";
 import type { RowSelection } from "@mixto/widgets-kit/control";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Beside,
   CellContent,
   type CellContext,
+  Drawn,
+  hasBeside,
   headerIcon,
   RowCheck,
   type Selection,
   type Sum,
   SumContent,
   type TableColumn,
+  UnderBar,
 } from "./cell";
-import type { RowSpace, Width } from "./options";
+import { widestChanges } from "./facts";
+import type { RowSpace, SortOf, Width } from "./options";
 import { FIRST_PAINT_ROWS, type Group, rowWindow, type SortDirection } from "./rows";
 
 /** What each column of a total or subtotal says, by the column key. */
@@ -28,13 +33,17 @@ export type Totals = ReadonlyMap<string, Sum>;
 export interface SortedBy {
   readonly id: string;
   readonly direction: SortDirection;
+  /** By its figure, or by how much it changed. */
+  readonly of: SortOf;
 }
 
 /** A foot row: its name and what it says in each column that has a total. */
 export interface TotalRow {
-  readonly key: "filtered" | "all";
+  readonly key: "picked" | "filtered" | "all";
   readonly label: string;
   readonly cells: Totals;
+  /** Lets go of the rows it is of. */
+  readonly onClear?: (() => void) | undefined;
 }
 
 export interface GroupView {
@@ -138,7 +147,7 @@ const STRIPE = "bg-muted/50";
 const PINNED_STRIPE = "sticky left-0 bg-card bg-linear-to-r from-muted/50 to-muted/50";
 /** A thin line between columns, as in the approved sample (ADR 0296). */
 const COLUMN_LINES =
-  "[&_td]:border-r-(length:--mx-border-thin) [&_th]:border-r-(length:--mx-border-thin) [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0";
+  "[&_td:not([data-figure])]:border-r-(length:--mx-border-thin) [&_th]:border-r-(length:--mx-border-thin) [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0";
 /** The higher rows of the quiet look. */
 const PLAIN_ROWS = "[--mx-table-row-height:calc(var(--spacing)*11.5)]";
 /** Without a header it is a list, and its rows go closer. */
@@ -146,7 +155,8 @@ const PLAIN_LIST = "[--mx-table-row-height:calc(var(--spacing)*10)]";
 /** The room somebody chose for the rows, over that of the look. */
 const ROWS: Readonly<Record<RowSpace, string>> = {
   auto: "",
-  tight: "[--mx-table-row-height:calc(var(--spacing)*8)]",
+  // A step under a grid where data is worked on: lower than the row of the theme, whatever it is.
+  tight: "[--mx-table-row-height:calc(var(--mx-data-row-height)-var(--spacing))]",
   loose: "[--mx-table-row-height:calc(var(--spacing)*14)]",
 };
 /**
@@ -284,14 +294,61 @@ export function Grid({
 
   const count = entries.length;
   const shown = virtual ? rowWindow(count, first, visible) : { start: 0, end: count };
-  const span = Math.max(1, cols.length);
+  /**
+   * A figure and its change have a cell each, so that in all the rows, and in the total, one goes under the
+   * other: in a single cell each row would share its room by how long its own change is. The first
+   * column does not: it has the checkbox, and it is the one that stays in sight.
+   */
+  const split = (col: TableColumn, c: number) => c > 0 && hasBeside(col);
+  const span = Math.max(1, cols.length + cols.filter(split).length);
+  const changes = useMemo(
+    () => new Map(cols.filter(hasBeside).map((col) => [col.id, widestChanges(col, rows)])),
+    [cols, rows],
+  );
   const align = (col: TableColumn) => (col.end ? "text-right" : "text-left");
   const sortOf = (col: TableColumn) => (sort?.id === col.id ? sort.direction : ("none" as const));
 
   /** What a total says in a column, or nothing if it has none there. */
   const sumOf = (cells: Totals, col: TableColumn): ReactNode => {
     const sum = cells.get(col.id);
-    return sum === undefined ? null : <SumContent col={col} sum={sum} context={context} />;
+    return sum === undefined ? null : (
+      <UnderBar col={col}>
+        <SumContent col={col} sum={sum} context={context} />
+      </UnderBar>
+    );
+  };
+  /** How much that total changed, in the cell of the changes. */
+  const changeOf = (cells: Totals, col: TableColumn): ReactNode => {
+    const sum = cells.get(col.id);
+    return sum === undefined || !("text" in sum) || sum.before === undefined ? null : (
+      <Beside col={col} value={sum.value} previous={sum.before} context={context} />
+    );
+  };
+  /** The cell of a figure and, if it has one apart, that of its change. */
+  const cellsOf = (
+    col: TableColumn,
+    c: number,
+    { numeric, className, figure }: { numeric: boolean; className: string; figure: ReactNode },
+    change: () => ReactNode,
+  ): ReactNode[] => {
+    const apart = split(col, c);
+    return [
+      <TableCell
+        key={col.id}
+        numeric={numeric}
+        {...(apart ? { "data-figure": "" } : {})}
+        className={`${className} ${apart ? "pr-0" : ""}`}
+      >
+        {figure}
+      </TableCell>,
+      ...(apart
+        ? [
+            <TableCell key={`${col.id}:change`} numeric className={`${className} pl-3 text-right`}>
+              {change()}
+            </TableCell>,
+          ]
+        : []),
+    ];
   };
 
   const body: ReactNode[] = [];
@@ -309,19 +366,23 @@ export function Grid({
           data-group={String(group.value ?? "")}
           data-enter="row"
         >
-          {cols.map((col, c) => (
-            <TableCell
-              key={col.id}
-              numeric={c > 0 && col.end}
-              className={`whitespace-nowrap py-0 ${c === 0 && pinFirst ? PINNED_BODY : ""}`}
-            >
-              {c === 0 ? (
-                <GroupToggle view={groupView} group={group} />
-              ) : summary.has(col.id) ? (
-                <span className="font-strong">{sumOf(summary, col)}</span>
-              ) : null}
-            </TableCell>
-          ))}
+          {cols.flatMap((col, c) =>
+            cellsOf(
+              col,
+              c,
+              {
+                numeric: c > 0 && col.end,
+                className: `whitespace-nowrap py-0 ${c === 0 && pinFirst ? PINNED_BODY : ""}`,
+                figure:
+                  c === 0 ? (
+                    <GroupToggle view={groupView} group={group} />
+                  ) : summary.has(col.id) ? (
+                    <span className="font-strong">{sumOf(summary, col)}</span>
+                  ) : null,
+              },
+              () => changeOf(summary, col),
+            ),
+          )}
         </TableRow>,
       );
       continue;
@@ -351,42 +412,58 @@ export function Grid({
             }
           : { className: tint })}
       >
-        {cols.map((col, c) => (
-          <TableCell
-            key={col.id}
-            numeric={col.end}
-            className={`whitespace-nowrap py-0 ${c === 0 && pinFirst ? pinned : ""} ${c === 0 && !showHeader ? "w-full" : ""} ${plain ? quiet(col, c, cols.length) : ""}`}
-          >
-            {c === 0 && selection ? (
-              <span className={`flex items-center gap-2 ${groupView ? "pl-5" : ""}`}>
-                <RowCheck
-                  label={selection.labels.row(col.write(row[col.at]))}
-                  checked={chosen}
-                  onChange={() => selection.onToggle(entry)}
-                />
-                {/* A number column stays aligned to the right, with the checkbox on the left. */}
-                <span className={col.end ? "ml-auto" : "min-w-0"}>
-                  <InWidth col={col} value={row[col.at]}>
-                    <CellContent col={col} row={row} index={entry} context={context} />
-                  </InWidth>
-                </span>
-              </span>
-            ) : c === 0 && groupView ? (
-              // Under its group, the row goes one step in.
-              <span className="block pl-5">
-                <InWidth col={col} value={row[col.at]}>
-                  <CellContent col={col} row={row} index={entry} context={context} />
-                </InWidth>
-              </span>
-            ) : (
-              <Touchable touch={c === 0 ? touch : null} chosen={shownToday}>
-                <InWidth col={col} value={row[col.at]}>
-                  <CellContent col={col} row={row} index={entry} context={context} />
-                </InWidth>
-              </Touchable>
-            )}
-          </TableCell>
-        ))}
+        {cols.flatMap((col, c) =>
+          cellsOf(
+            col,
+            c,
+            {
+              numeric: col.end,
+              className: `whitespace-nowrap py-0 ${c === 0 && pinFirst ? pinned : ""} ${c === 0 && !showHeader ? "w-full" : ""} ${plain ? quiet(col, c, cols.length) : ""}`,
+              figure:
+                c === 0 && selection ? (
+                  <span className={`flex items-center gap-2 ${groupView ? "pl-5" : ""}`}>
+                    <RowCheck
+                      inRow
+                      label={selection.labels.row(col.write(row[col.at]))}
+                      checked={chosen}
+                      onChange={() => selection.onToggle(entry)}
+                    />
+                    {/* A number column stays aligned to the right, with the checkbox on the left. */}
+                    <span className={col.end ? "ml-auto" : "min-w-0"}>
+                      <InWidth col={col} value={row[col.at]}>
+                        <CellContent col={col} row={row} index={entry} context={context} />
+                      </InWidth>
+                    </span>
+                  </span>
+                ) : c === 0 && groupView ? (
+                  // Under its group, the row goes one step in.
+                  <span className="block pl-5">
+                    <InWidth col={col} value={row[col.at]}>
+                      <CellContent col={col} row={row} index={entry} context={context} />
+                    </InWidth>
+                  </span>
+                ) : (
+                  <Touchable touch={c === 0 ? touch : null} chosen={shownToday}>
+                    <InWidth col={col} value={row[col.at]}>
+                      {split(col, c) ? (
+                        <Drawn col={col} row={row} index={entry} context={context} />
+                      ) : (
+                        <CellContent col={col} row={row} index={entry} context={context} />
+                      )}
+                    </InWidth>
+                  </Touchable>
+                ),
+            },
+            () => (
+              <Beside
+                col={col}
+                value={row[col.at]}
+                previous={col.previous?.(entry)}
+                context={context}
+              />
+            ),
+          ),
+        )}
       </TableRow>,
     );
   }
@@ -398,19 +475,26 @@ export function Grid({
       aria-rowindex={totalsFirst ? 2 + i : total + 2 + i}
       className={`h-(--mx-table-row-height) ${totalsFirst ? "bg-muted text-foreground" : ""} ${i === 0 ? "font-strong" : "text-muted-foreground"}`}
     >
-      {cols.map((col, c) => (
-        <TableCell
-          key={col.id}
-          numeric={col.end && line.cells.has(col.id)}
-          className={`whitespace-nowrap py-0 ${align(col)} ${c === 0 && pinFirst ? PINNED_FOOT : ""}`}
-        >
-          {c === 0 && totals.length > 1 && line.cells.has(col.id) ? (
-            // With two totals, the name is not lost if the first column also adds.
-            <span className="mr-2 text-caption">{line.label}</span>
-          ) : null}
-          {sumOf(line.cells, col) ?? (c === 0 ? line.label : null)}
-        </TableCell>
-      ))}
+      {cols.flatMap((col, c) =>
+        cellsOf(
+          col,
+          c,
+          {
+            numeric: col.end && line.cells.has(col.id),
+            className: `whitespace-nowrap py-0 ${align(col)} ${c === 0 && pinFirst ? PINNED_FOOT : ""}`,
+            figure: (
+              <>
+                {c === 0 && totals.length > 1 && line.cells.has(col.id) ? (
+                  // With two totals, the name is not lost if the first column also adds.
+                  <span className="mr-2 text-caption">{line.label}</span>
+                ) : null}
+                {sumOf(line.cells, col) ?? (c === 0 ? line.label : null)}
+              </>
+            ),
+          },
+          () => changeOf(line.cells, col),
+        ),
+      )}
     </tr>
   ));
   const zone = (
@@ -456,6 +540,7 @@ export function Grid({
               <TableHeader
                 key={col.id}
                 numeric={col.end}
+                {...(split(col, c) ? { colSpan: 2 } : {})}
                 {...(onSort && showHeader
                   ? { sort: sortOf(col), onSort: () => onSort(col), quiet: true }
                   : {})}
@@ -463,6 +548,7 @@ export function Grid({
                   ? {
                       lead: (
                         <RowCheck
+                          inRow
                           label={selection.labels.all}
                           checked={selection.all === "all"}
                           indeterminate={selection.all === "some"}
@@ -490,50 +576,64 @@ export function Grid({
           {/* The rows that fix the width of each column: without height and out of reading. With
               them the column measures the same whichever row is drawn. */}
           <tr aria-hidden data-sizer="">
-            {cols.map((col, c) => (
-              <TableCell
-                key={col.id}
-                numeric={col.end}
-                // The first column keeps the place of the checkbox.
-                className={`py-0 ${plain ? narrow(col) : ""} ${
-                  c === 0
-                    ? selection
-                      ? groupView
-                        ? "[&>div]:pl-12"
-                        : "[&>div]:pl-7"
-                      : groupView
-                        ? "[&>div]:pl-5"
-                        : ""
-                    : ""
-                }`}
-              >
-                {[...new Set([col.stats.widestNumber, col.stats.longestText])]
-                  .filter((at) => at >= 0)
-                  .map((at) => (
-                    <div key={at} className="invisible h-0 overflow-hidden whitespace-nowrap">
-                      <InWidth col={col} value={null}>
-                        <CellContent
-                          col={col}
-                          row={rows[at] ?? []}
-                          index={at}
-                          context={context}
-                          still
-                        />
-                      </InWidth>
+            {cols.flatMap((col, c) =>
+              cellsOf(
+                col,
+                c,
+                {
+                  numeric: col.end,
+                  // The first column keeps the place of the checkbox.
+                  className: `py-0 ${plain ? narrow(col) : ""} ${c === 0 ? stepOf(selection !== null, groupView !== null) : ""}`,
+                  figure: (
+                    <>
+                      {[...new Set([col.stats.widestNumber, col.stats.longestText])]
+                        .filter((at) => at >= 0)
+                        .map((at) => (
+                          <div key={at} className={UNSEEN}>
+                            <InWidth col={col} value={null}>
+                              {split(col, c) ? (
+                                <Drawn
+                                  col={col}
+                                  row={rows[at] ?? []}
+                                  index={at}
+                                  context={context}
+                                  still
+                                />
+                              ) : (
+                                <CellContent
+                                  col={col}
+                                  row={rows[at] ?? []}
+                                  index={at}
+                                  context={context}
+                                  still
+                                />
+                              )}
+                            </InWidth>
+                          </div>
+                        ))}
+                      {c === 0 && groupView
+                        ? widestGroup(groupView.groups).map((group) => (
+                            <div key={group.key} className={UNSEEN}>
+                              <GroupToggle view={groupView} group={group} still />
+                            </div>
+                          ))
+                        : null}
+                    </>
+                  ),
+                },
+                () =>
+                  (changes.get(col.id) ?? []).map((at) => (
+                    <div key={at} className={UNSEEN}>
+                      <Beside
+                        col={col}
+                        value={rows[at]?.[col.at]}
+                        previous={col.previous?.(at)}
+                        context={context}
+                      />
                     </div>
-                  ))}
-                {c === 0 && groupView
-                  ? widestGroup(groupView.groups).map((group) => (
-                      <div
-                        key={group.key}
-                        className="invisible h-0 overflow-hidden whitespace-nowrap"
-                      >
-                        <GroupToggle view={groupView} group={group} still />
-                      </div>
-                    ))
-                  : null}
-              </TableCell>
-            ))}
+                  )),
+              ),
+            )}
           </tr>
         </TableHead>
         <TableBody>
@@ -602,6 +702,12 @@ function Touchable({
     </button>
   );
 }
+
+/** What only fixes the width of its column. */
+const UNSEEN = "invisible h-0 overflow-hidden whitespace-nowrap";
+/** How far in the first column starts, for what goes before its text. */
+const stepOf = (chosen: boolean, grouped: boolean) =>
+  chosen ? (grouped ? "[&>div]:pl-12" : "[&>div]:pl-7") : grouped ? "[&>div]:pl-5" : "";
 
 /** The group with the longest name: its header fixes the width of the first column. */
 function widestGroup(groups: readonly Group[]): Group[] {

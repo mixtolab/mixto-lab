@@ -236,6 +236,23 @@ const CASES: readonly Case[] = [
       ],
     }),
   ),
+  ...(
+    [
+      ["a slot that does not exist", "goal", 1],
+      ["a slot of measures", "value", 1],
+    ] as const
+  ).map(
+    ([name, slot, fields]): Case => ({
+      rule: "bad_whole",
+      name: `a whole that is cut by ${name} (ADR 0403)`,
+      definition: () => {
+        const data = kpiCard.versions[1]?.data;
+        if (!data) throw new Error("kpi-card has data");
+        return patchVersion(kpiCard, 1, { data: { ...data, wholes: { all: { [slot]: fields } } } });
+      },
+      problems: [{ path: `/versions/1/data/wholes/all/${slot}`, reason: "bad_whole" }],
+    }),
+  ),
   {
     rule: "option_out_of_panel",
     name: "an option nobody would find on screen (ADR 0329)",
@@ -1586,6 +1603,15 @@ describe("suite de contrato de widget", () => {
       reason: "too_many",
       params: { maximum: 500 },
     });
+  });
+
+  it("admits a type that looks before the period chosen, by one period at least (ADR 0457)", () => {
+    const data = kpiCard.versions[1]?.data;
+    if (!data) throw new Error("kpi-card has data");
+    const looking = (before: number) =>
+      checkWidgetDefinition(patchVersion(kpiCard, 1, { data: { ...data, before } }));
+    expect(looking(24)).toEqual([]);
+    expect(looking(0).map(({ path }) => path)).toEqual(["/versions/1/data/before"]);
   });
 
   it("la copia congelada que falta viene en el problema, lista para escribir", async () => {

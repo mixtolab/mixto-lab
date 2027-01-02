@@ -68,7 +68,12 @@ export async function modelFigures(
     calculate: async () =>
       dataModelPreviewDto.parse(
         dataModelPreviewDtoOf(
-          await askDataModel(deps, actor, workspaceId, { ...request, origin: "editor" }),
+          await askDataModel(deps, actor, workspaceId, {
+            ...request,
+            // All of history, for a figure beside a name: the chart being built goes first.
+            beside: request.unasked === true,
+            origin: "editor",
+          }),
         ),
       ),
     read: (kept) => dataModelPreviewDto.safeParse(kept).data ?? null,

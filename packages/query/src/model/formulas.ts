@@ -23,6 +23,7 @@ import {
   type FormulaColumnNode,
   type FormulaKind,
   type FormulaMagnitude,
+  type FormulaMeasureNode,
   type FormulaNode,
   type FormulaSummaryReader,
   isCut,
@@ -43,12 +44,17 @@ import {
   type Unavailable,
 } from "./fact";
 import { outputType } from "./fact-query";
+import { joinSets } from "./sets";
 import { spotKey } from "./source";
 
 /** What the source summarizes for a formula. */
-export type Leaf =
+export type Leaf = (
   | { readonly kind: "measure"; readonly table: string; readonly name: string }
-  | { readonly kind: "summary"; readonly table: string; readonly summary: ModelSummary };
+  | { readonly kind: "summary"; readonly table: string; readonly summary: ModelSummary }
+) & {
+  /** The sets it looks at only, of the measures it goes in through. */
+  readonly sets: readonly string[];
+};
 
 /** A total the formula asks for: which one and by which cuts of the question. */
 export interface NeededTotal {
@@ -66,6 +72,8 @@ export interface NeededTotal {
 /** A formula ready to ask for its totals. */
 export interface FormulaRequest {
   readonly name: string;
+  /** How its definition is named among those that go in. */
+  readonly tag: string;
   /** The whole formula, with one measure per total. */
   readonly formula: FormulaNode;
   readonly leaves: ReadonlyMap<string, Leaf>;
@@ -86,9 +94,12 @@ const unavailable = (reason: DataModelErrorCode, name: string | null = null) =>
   ({ kind: "unavailable", unavailable: { reason, name } }) as const;
 
 // A name of the model never has quotes: these do not clash with any, or among themselves.
-const formulaTag = (name: string) => JSON.stringify(["formula", name]);
-export const measureTag = (name: string) => JSON.stringify(["measure", name]);
-const named = (name: string): FormulaNode => ({ kind: "measure", name });
+// The same measure inside a set is another total.
+const formulaTag = (name: string, sets: readonly string[]) =>
+  JSON.stringify(["formula", name, ...sets]);
+export const measureTag = (name: string, sets: readonly string[] = []) =>
+  JSON.stringify(["measure", name, ...sets]);
+const named = (name: string): FormulaMeasureNode => ({ kind: "measure", name });
 
 /** The cuts of the question, as a formula names them. */
 export const questionCuts = (engine: Engine): FormulaColumnNode[] =>
@@ -100,6 +111,9 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
   if (prepared.brokenMeasures.has(name)) return unavailable("unknown_name");
   const leaves = new Map<string, Leaf>();
   const definitions = new Map<string, FormulaNode>();
+  const owners = new Map<string, string>();
+  /** In which sets each measure by formula goes in. */
+  const inside = new Map<string, readonly string[]>();
   let unreachable = false;
   const calendar = model.time?.calendar?.table;
   // The calendar is reached through the date of the table.
@@ -108,10 +122,20 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
     (to === calendar && factDate(engine, from) !== null) ||
     prepared.route(from, to).kind !== "none";
 
+  /** A measure by formula, with the sets of the ones that use it and its own. */
+  const enter = (owner: string, outer: readonly string[]): FormulaMeasureNode => {
+    const sets = joinSets(outer, model.measures[owner]?.sets);
+    const tag = formulaTag(owner, sets);
+    owners.set(tag, owner);
+    inside.set(tag, sets);
+    return named(tag);
+  };
+
   /** Each summary and each measure, by the name of its total. */
-  const define = (owner: string): FormulaNode => {
-    const known = definitions.get(formulaTag(owner));
+  const define = (own: string, owner: string): FormulaNode => {
+    const known = definitions.get(own);
     if (known !== undefined) return known;
+    const sets = inside.get(own) ?? [];
     const measure = model.measures[owner];
     const kinds = prepared.formulas.get(owner);
     if (measure === undefined || !isFormulaMeasure(measure) || kinds === undefined) {
@@ -121,9 +145,10 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
       if (node.kind === "measure") {
         const used = model.measures[node.name];
         if (used === undefined) throw modelError("unknown_name", { name: node.name });
-        if (isFormulaMeasure(used)) return named(formulaTag(node.name));
-        const tag = measureTag(node.name);
-        leaves.set(tag, { kind: "measure", table: used.table, name: node.name });
+        if (isFormulaMeasure(used)) return enter(node.name, sets);
+        const all = joinSets(sets, used.sets);
+        const tag = measureTag(node.name, all);
+        leaves.set(tag, { kind: "measure", table: used.table, name: node.name, sets: all });
         return named(tag);
       }
       if (node.kind !== "call") return node;
@@ -147,20 +172,23 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
         printFormula(node),
         overTime ?? null,
         currency ?? null,
+        ...sets,
       ]);
-      leaves.set(tag, { kind: "summary", table, summary: { node, kinds, currency, overTime } });
+      const made = { node, kinds, currency, overTime };
+      leaves.set(tag, { kind: "summary", table, summary: made, sets });
       return named(tag);
     };
     const written = replace(measure.value.formula);
-    definitions.set(formulaTag(owner), written);
+    definitions.set(own, written);
     return written;
   };
 
-  const owners = new Map(Object.keys(model.measures).map((one) => [formulaTag(one), one]));
-  const expanded = expandFormula(named(formulaTag(name)), (node) => {
+  const whole = enter(name, []);
+  const expanded = expandFormula(whole, (node) => {
     if (node.kind !== "measure" || leaves.has(node.name)) return null;
     const owner = owners.get(node.name);
-    return owner === undefined ? null : { key: node.name, name: owner, formula: define(owner) };
+    if (owner === undefined) return null;
+    return { key: node.name, name: owner, formula: define(node.name, owner) };
   });
   if (unreachable) return unavailable("grain_not_available");
   if (!expanded.ok) return unavailable("formula_too_large");
@@ -183,7 +211,7 @@ export function readFormula(engine: Engine, name: string): FormulaRead {
   collect(formula, false);
   return {
     kind: "ok",
-    request: { name, formula, leaves, totals, accumulated, definitions, owners },
+    request: { name, tag: whole.name, formula, leaves, totals, accumulated, definitions, owners },
   };
 }
 
@@ -346,7 +374,7 @@ export function finishFormula(
   };
   // The types and levels were already checked against the datasets: the only thing that can fail is the
   // currency.
-  const kind = kindOf(formulaTag(name), name);
+  const kind = kindOf(request.tag, name);
   if (kind === null || separation.kind === "mixed") return { reason: "mixed_units", name: null };
   const split = separation.kind === "by";
 

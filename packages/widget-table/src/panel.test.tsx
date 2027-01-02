@@ -204,15 +204,19 @@ interface Tried {
 const OF_A_COLUMN: Readonly<Record<string, Tried>> = {
   label: { to: ["Written"] },
   format: { to: ["percent"], with: [{}, { against: 0 }] },
-  decimals: { to: [2], with: [{}, { against: 0 }] },
+  // The column already goes with two, which are those of its figures (ADR 0455).
+  decimals: { to: [0], with: [{}, { against: 0 }] },
   align: { to: ["start", "end"] },
   width: { to: ["wide"] },
+  group: { to: ["Written"] },
+  shows: { to: ["value", "change"] },
+  changeAs: { to: ["difference", "percent"], with: [{}, { against: 0 }, { shows: "change" }] },
   against: { to: [0] },
-  goodWhen: { to: ["down"], with: [{}, { against: 0 }] },
+  goodWhen: { to: ["down"], with: [{}, { against: 0 }, { shows: "value" }] },
   full: { to: [9_000_000] },
   upTo: { to: [2], with: [{ against: 0 }] },
   accent: { to: ["chart4"] },
-  signed: { to: [true] },
+  signed: { to: [true], with: [{}, { shows: "change" }] },
   total: { to: [false] },
   hidden: { to: [true] },
   toneBy: { to: [3], with: [{ rules: [{ ...RULE, value: 500 }] }] },
@@ -236,7 +240,15 @@ const OF_A_COLUMN: Readonly<Record<string, Tried>> = {
 };
 /** And for each one of the table. */
 const LOOSE: Readonly<Record<string, Tried>> = {
-  look: { to: ["plain"] },
+  look: { to: ["plain", "lines"] },
+  touch: { to: ["nothing"] },
+  initials: { to: [false] },
+  initialsOf: { to: [1], with: [{}, { initials: false }] },
+  silhouette: { to: [false] },
+  silhouetteColor: { to: ["chart4"], with: [{}, { silhouette: false }] },
+  sortOf: { to: ["change"], with: [{}, { sortBy: 2 }] },
+  showCard: { to: [false] },
+  facts: { to: [[]] },
   rowSpace: { to: ["tight", "loose"] },
   striped: { to: [true] },
   showHeader: { to: [false, true] },
@@ -255,12 +267,12 @@ const LOOSE: Readonly<Record<string, Tried>> = {
   groupCount: { to: [false] },
   showTotals: { to: [false, true] },
   totalsName: { to: ["Written"] },
-  totalsPlace: { to: ["start"] },
-  search: { to: [false] },
+  totalsPlace: { to: ["start", "end"] },
+  search: { to: ["never"] },
   sortable: { to: [false] },
   columnFilters: { to: [false] },
   chooseColumns: { to: [false] },
-  selectable: { to: [false] },
+  selectable: { to: [true, false] },
   showChange: { to: [false] },
   views: { to: [[{ label: "Some", column: 2, when: "above", value: 2_000_000 }]] },
 };
@@ -279,6 +291,10 @@ const CHOSEN_FIRST = ["auto: accent"];
  * that is there also without the names of the columns. `tablas-telefono.spec.ts` walks both.
  */
 const ON_A_PHONE = ["phone", "sortable"];
+/** What is seen on pointing at a figure or on opening a row: `about.test.ts` and the walks try it. */
+const ON_POINTING = ["showCard", "facts"];
+/** Each look has its own controls: everything is tried with both. */
+const LOOKS = ["compact", "lines"] as const;
 
 it("every control of the panel is tried here", () => {
   const schema = Object.keys(factory.columns[0]).filter((key) => key !== "display");
@@ -293,11 +309,15 @@ it("every control of the panel is tried here", () => {
 });
 
 const COLUMNS = { "a name": 0, "a figure": 2 } as const;
-const placed = (at: number, column: Options): Options => ({
+const placed = (at: number, column: Options, look = "compact"): Options => ({
+  look,
   columns: Array.from({ length: at + 1 }, (_, place) => (place === at ? column : {})),
 });
 
-describe.each(Object.entries(WORLDS))("the panel of a table %s", (_, world) => {
+const WORLDS_BY_LOOK = LOOKS.flatMap((look) =>
+  Object.entries(WORLDS).map(([name, world]) => [look, name, world] as const),
+);
+describe.each(WORLDS_BY_LOOK)("the panel of a %s table %s", (look, _, world) => {
   it.each(Object.entries(COLUMNS))(
     "offers what does something of %s, and all of it",
     (__, at) => {
@@ -306,11 +326,12 @@ describe.each(Object.entries(WORLDS))("the panel of a table %s", (_, world) => {
       for (const display of DISPLAYS.filter((one) => drawable(one, world, at))) {
         for (const [key, needed, to] of cases(OF_A_COLUMN)) {
           const base = { display, ...needed };
-          const shown = offered(`columns.*.${key}`, placed(at, base), world, at);
-          const before = draw(world, placed(at, base));
+          const shown = offered(`columns.*.${key}`, placed(at, base, look), world, at);
+          const before = draw(world, placed(at, base, look));
           const changes = to.some(
             (value) =>
-              draw(world, placed(at, { ...base, [key.split(".")[0] ?? ""]: value })) !== before,
+              draw(world, placed(at, { ...base, [key.split(".")[0] ?? ""]: value }, look)) !==
+              before,
           );
           const what = `${display}: ${key}`;
           if (shown && !changes) idle.push(what);
@@ -333,11 +354,12 @@ describe.each(Object.entries(WORLDS))("the panel of a table %s", (_, world) => {
     ] as const) {
       if (form === "with a line" && world.extra.trend === undefined) continue;
       for (const [key, needed, to] of cases(LOOSE)) {
-        const base = { ...given, ...needed };
+        const base = { ...given, ...needed, look };
         const shown = offered(key, base, world, 2);
         const before = draw(world, base);
         const changes = to.some((value) => draw(world, { ...base, [key]: value }) !== before);
-        if (shown && !changes && !ON_A_PHONE.includes(key)) idle.push(`${form}: ${key}`);
+        if (shown && !changes && ![...ON_A_PHONE, ...ON_POINTING].includes(key))
+          idle.push(`${form}: ${key}`);
         if (!shown && changes) hidden.push(`${form}: ${key}`);
       }
     }

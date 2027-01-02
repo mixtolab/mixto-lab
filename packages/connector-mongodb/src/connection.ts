@@ -16,6 +16,7 @@ import {
   type ConnectorContext,
   type NetworkEndpoint,
   type NetworkTarget,
+  NOT_ENCRYPTED_HELP,
   SourceError,
 } from "@mixto/connectors";
 import { type Document, MongoClient, type MongoClientOptions } from "mongodb";
@@ -111,12 +112,7 @@ function cutWhileEncrypting(error: unknown): SourceError {
     "The server closed the connection instead of encrypting it",
     {
       sourceMessage: toSourceError(error).sourceMessage ?? "the connection was closed",
-      help: {
-        text: {
-          en: "Most often the server does not encrypt. Turn encryption on in the server or, if you trust the network between both, choose not to encrypt in the connection's options.",
-          es: "Casi siempre es porque el servidor no cifra. Actívale el cifrado o, si confías en la red entre ambos, elige no cifrar en las opciones de la conexión.",
-        },
-      },
+      help: NOT_ENCRYPTED_HELP,
     },
   );
 }

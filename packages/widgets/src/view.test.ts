@@ -7,6 +7,7 @@ import {
   type WidgetDefinition,
   type WidgetRegistry,
   type WidgetUpgrade,
+  type WidgetVersion,
 } from "./index";
 import { bar, MOCK_WIDGETS, mockRegistry, tabs } from "./testing";
 
@@ -130,6 +131,29 @@ describe("preparar una página para dibujarla", () => {
     expect(tables.length).toBeGreaterThan(0);
     for (const w of tables) expect(w.status === "unavailable" && w.reason).toBe("check_failed");
     expect(result.widgets.filter((w) => w.status === "ready").length).toBe(5 - tables.length);
+  });
+
+  it("a title asks for the wholes its type says, and for all of them if it could not tell", () => {
+    const needed = (says: NonNullable<WidgetVersion["says"]> | undefined) => {
+      const [version = 0] = Object.keys(bar.versions).map(Number).sort().slice(-1);
+      const current = bar.versions[version];
+      if (!current?.data) throw new Error("bar has data");
+      const wholes = { all: {}, each: {} };
+      const own = { ...current, data: { ...current.data, wholes }, ...(says ? { says } : {}) };
+      const registry = registryWith({ ...bar, versions: { ...bar.versions, [version]: own } });
+      const result = preparePageWidgets(page(), registry);
+      if (!result.ok) throw new Error("no");
+      const found = result.widgets.find((one) => one.widget.type === "bar");
+      return found?.status === "ready" ? found.wholes : null;
+    };
+    expect(needed(() => ["all", "none"])).toEqual({ all: { cuts: {}, said: true } });
+    expect(needed(() => [])).toBeUndefined();
+    const failing = () => {
+      throw new TypeError("it could not tell");
+    };
+    expect(Object.keys(needed(failing) ?? {})).toEqual(["all", "each"]);
+    // The parts of something: always the same ones.
+    expect(needed(undefined)).toEqual({ all: { cuts: {} }, each: { cuts: {} } });
   });
 
   it("un contenedor entrega sus áreas", () => {

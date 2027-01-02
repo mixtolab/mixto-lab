@@ -3,7 +3,12 @@
  * validate input and output) and the screens, so it imports nothing from the server. Dates travel
  * as ISO text.
  */
-import { DATASET_COLUMN_FORMATS, DATASET_COLUMN_TYPES, questionFormulasSchema } from "@mixto/core";
+import {
+  AGGREGATIONS,
+  DATASET_COLUMN_FORMATS,
+  DATASET_COLUMN_TYPES,
+  questionFormulasSchema,
+} from "@mixto/core";
 import {
   DATA_MODEL_MAX_BYTES,
   dataModelQuestionSchema,
@@ -235,6 +240,8 @@ export const dataModelPreviewDto = dataModelAnswerDto.omit({ summaries: true }).
       currency: z.string().nullable().optional(),
       unit: z.string().nullable().optional(),
       divided: z.literal(true).optional(),
+      agg: z.enum(["value", ...AGGREGATIONS]).optional(),
+      perDate: z.enum(AGGREGATIONS).optional(),
     }),
   ),
   /** How many rows there were before the limit, without that of the rest. */

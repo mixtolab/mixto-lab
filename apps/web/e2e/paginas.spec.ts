@@ -71,7 +71,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   const previa = page.getByRole("region", { name: es.pages.editor.previewLabel });
   const tabla = previa.getByRole("region", { name: "Detalle" });
   await tabla.scrollIntoViewIfNeeded();
-  await expect(tabla.getByRole("cell", { name: "Norte" })).toBeVisible();
+  await expect(tabla.getByRole("rowheader", { name: "Norte" })).toBeVisible();
   await expect(tabla.getByRole("cell", { name: "20" })).toBeVisible();
 
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
@@ -80,7 +80,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await expect(page).toHaveURL(`${RAIZ}/p/ventas-inventadas`);
   const publicada = page.getByRole("region", { name: "Detalle" });
   await publicada.scrollIntoViewIfNeeded();
-  await expect(publicada.getByRole("cell", { name: "Sur" })).toBeVisible();
+  await expect(publicada.getByRole("rowheader", { name: "Sur" })).toBeVisible();
 
   // From the page one goes back to its editor, the list shows it published and the home page counts
   // it as done.

@@ -12,8 +12,8 @@
  * 4. Key: the fingerprint of the values, of the context variables the query uses and of the access
  *    of whoever asks, signed with a server key. It goes to the history; the cache (task 10) reuses
  *    it.
- * 5. Cache (task 10, ADR 0041): only the published version of a dataset, with the ruling policy. A
- *    current result is delivered without touching the source; if there is none, a single instance
+ * 5. Cache (task 10, ADR 0041): only the published version of a dataset, or a statement of a model
+ *    over several (ADR 0476), with the ruling policy. A current result is delivered without touching the source; if there is none, a single instance
  *    calculates it and the rest wait (`query-run-cache.ts`). Everything else runs as before. 6-8.
  *    Estimate, run with limits and normalize (`executeQuery` of `@mixto/query`), over a session the
  *    vault opens (`openConnectionSession`) with the wrapped connector.
@@ -48,7 +48,7 @@ import {
   type ConnectorRegistry,
   type ConnectorSession,
   type JobTicket,
-  quoteIdentifier,
+  type JsonValue,
   type Row,
   type SqlDialect,
   sourceErrorClass,
@@ -81,6 +81,14 @@ import {
   uuidv7,
 } from "@mixto/core";
 import {
+  type Calculation,
+  calculateRows,
+  calculatesWithToday,
+  dividingColumns,
+  hasCalculated,
+  queriedColumns,
+} from "@mixto/core/formula";
+import {
   connection,
   type Database,
   dataset,
@@ -93,21 +101,19 @@ import {
   queryRun,
   recordAudit,
 } from "@mixto/db";
-import {
-  isStoreMissingTable,
-  keepsInstants,
-  type MaterializationStore,
-  type SessionOwner,
-} from "@mixto/platform";
+import { isStoreMissingTable, type MaterializationStore, type SessionOwner } from "@mixto/platform";
 import {
   assertConfirmedColumns,
   assertReadOnly,
+  type CalculatedSource,
   CLOSE_GRACE_MS,
   type CompiledQuery,
+  calculatedAmong,
   closeWithin,
   compileShapeQuery,
   type DatetimeKind,
   executeQuery,
+  kindsOverCalculated,
   type LowerLimits,
   lookedRows,
   narrowLimits,
@@ -131,6 +137,7 @@ import {
   type TruncatedBy,
   type TypedParameter,
   typedParameters,
+  withCalculatedColumns,
   withinTime,
   withoutSeparator,
 } from "@mixto/query";
@@ -156,8 +163,8 @@ import { runWithDateReview } from "./dataset-dates";
 import { observeResultSchema } from "./dataset-schema";
 import { resolveDataset } from "./datasets";
 import { versionDeclaresModel } from "./page-models";
-import { type QueryCacheDeps, readEpochs, storeStamp } from "./query-cache";
-import { currentConnectionStamp, queryContextOf } from "./query-context";
+import { type CachedReading, type QueryCacheDeps, readEpochs, storeStamp } from "./query-cache";
+import { calculationIn, currentConnectionStamp, queryContextOf } from "./query-context";
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 import {
   type CachePlan,
@@ -171,8 +178,10 @@ import {
 } from "./query-run-cache";
 import { acquireSlot, type Slot, type SlotPolicy, slotPolicyFor } from "./query-slots";
 import {
+  calculatedInCopy,
   copyBlockers,
   copyContext,
+  copyDatetimes,
   copyFingerprint,
   copyStatement,
   copyTableOf,
@@ -232,7 +241,8 @@ export { currentConnectionStamp, QueryRefreshSkipped, queryContextOf };
  * datasets it reads (ADR 0272), which may be of different connections.
  */
 export type ModelPlaceTarget =
-  | { kind: "connection"; connectionId: string }
+  /** `datasets`: those the statement reads, which say how long its answer is kept (ADR 0476). */
+  | { kind: "connection"; connectionId: string; datasets: readonly string[] }
   | { kind: "copies"; copies: readonly { id: string; connectionId: string }[] };
 
 /** What is run: a dataset, or a loose query over a connection. */
@@ -271,6 +281,11 @@ export interface StoredTarget {
   connectionId: string | null;
   text: string;
   parameters: readonly QueryParameter[];
+  /**
+   * All its columns, if some are calculated with a formula (ADR 0520): the query does not bring those, and
+   * whoever runs it adds them.
+   */
+  columns?: readonly DatasetColumn[] | undefined;
   dataset: {
     id: string;
     version: number | null;
@@ -455,6 +470,12 @@ export interface QueryRunRequest {
    */
   unasked?: boolean | undefined;
   /**
+   * Its answer goes beside what the person is doing, and nobody waits for it to go on (ADR 0458): it
+   * takes its turn with the background, at most half of the connection, and does not count for the caps
+   * of the person. It is only for whoever calls inside the server: no route takes it from a request.
+   */
+  beside?: boolean | undefined;
+  /**
    * Only with `cache: "refresh"` (ADR 0111): the limits whoever received the expired ran with,
    * which are those of the key to refresh. What is saved falls under that key only if the content
    * limits of this run (rows, bytes of the result and bytes read) are the same; if the installation
@@ -483,6 +504,11 @@ export interface QueryRunRequest {
    */
   pushdownColumns?: QueryRunResponse["columns"] | undefined;
   /**
+   * What the date and time columns of that query bring, seen in the rows it delivered: a calculated column needs
+   * it to be worked out in the source (ADR 0520), also for the rows that are looked for.
+   */
+  pushdownKinds?: Readonly<Record<string, DatetimeKind>> | undefined;
+  /**
    * Only the rows that say this, in the source and over all of them (ADR 0392): the same query, with
    * its same columns, and the same access gate over what it brings. It does not hold with `pushdown`,
    * `background` or `driver`.
@@ -497,8 +523,11 @@ export interface QueryRunRequest {
 export interface QueryRunResponse {
   dateSuggestions?: DateSuggestion[];
   runId: string;
-  /** `masked` goes only on the columns that arrive empty because of their class (ADR 0032). */
-  columns: { name: string; type: CommonType; masked?: true }[];
+  /**
+   * `masked` goes only on the columns that arrive empty because of their class (ADR 0032), and `calculated` on those
+   * that the table calculates with a formula (ADR 0520): its query does not bring them.
+   */
+  columns: { name: string; type: CommonType; masked?: true; calculated?: true }[];
   rows: readonly Row[];
   truncated: boolean;
   truncatedBy: TruncatedBy | null;
@@ -575,6 +604,8 @@ export interface ColumnSettings {
   readonly decimals: DatasetColumn["decimals"];
   readonly currency: DatasetColumn["currency"];
   readonly unit: DatasetColumn["unit"];
+  /** It is calculated with a division (ADR 0261 and 0520): it has no decimals of its own. */
+  readonly divided?: true;
 }
 
 /**
@@ -589,9 +620,12 @@ function columnSettingsOf(
   if (target.kind !== "dataset" || target.source !== "published") return [];
   const declared = resolved?.dataset?.published?.columns ?? [];
   const present = new Set(columns.map((column) => column.name));
+  const dividing = dividingColumns(declared);
   return declared
     .filter(
-      (c) => present.has(c.name) && (c.label !== null || c.format !== null || c.decimals !== null),
+      (c) =>
+        present.has(c.name) &&
+        (c.label !== null || c.format !== null || c.decimals !== null || dividing.has(c.name)),
     )
     .map((c) => ({
       name: c.name,
@@ -600,6 +634,7 @@ function columnSettingsOf(
       decimals: c.decimals,
       currency: c.currency,
       unit: c.unit,
+      ...(dividing.has(c.name) ? { divided: true as const } : {}),
     }));
 }
 
@@ -620,6 +655,62 @@ function pushdownColumnsOf(
     ...seen,
     ...saved.filter(({ name }) => hidden.has(name)).map(({ name, type }) => ({ name, type })),
   ];
+}
+
+/** What adds its calculated columns to the rows as they arrive (ADR 0520). */
+const calculateWith = (calculation: Calculation | null): ExecuteOptions["calculate"] =>
+  calculation === null ? undefined : (columns) => calculateRows(columns, calculation);
+
+/**
+ * What the source works out its calculated columns from: with the type it said of each column and what its dates
+ * and times are, if its rows were already read.
+ */
+function calculatedSourceOf(
+  calculation: Calculation,
+  types: QueryRunResponse["columns"],
+  { pushdownKinds = {} }: Pick<QueryRunRequest, "pushdownKinds">,
+): CalculatedSource {
+  return {
+    ...calculation,
+    types: types.map(({ name, type }) => ({ name, type })),
+    datetimes: pushdownKinds,
+  };
+}
+
+/**
+ * The query with the calculated columns among `names`, for whoever chooses its rows by them: its other columns
+ * stay as they are.
+ */
+function withChosenColumns(
+  query: PreparedQuery,
+  own: CalculatedSource,
+  names: readonly string[],
+  dialect: SqlDialect,
+): PreparedQuery {
+  const chosen = calculatedAmong(own.columns, new Set(names));
+  if (chosen.length === 0) return query;
+  const all = new Set([...queriedColumns(own.columns).map(({ name }) => name), ...chosen]);
+  return { ...query, ...withCalculatedColumns(query, own, all, dialect, { keepOrder: true }) };
+}
+
+/**
+ * The policy over the rows, in the source. By a calculated column that the source cannot work out, the access
+ * gate filters, over the rows the app completes.
+ */
+function prefilterOf(
+  query: PreparedQuery,
+  dialect: SqlDialect,
+  access: AccessDecision,
+  own: CalculatedSource | null,
+): ReturnType<typeof rowPrefilter> {
+  if (own === null || access.rows.kind !== "filtered") return rowPrefilter(query, dialect, access);
+  const named = access.rows.filters.map(({ column }) => column);
+  try {
+    return rowPrefilter(withChosenColumns(query, own, named, dialect), dialect, access);
+  } catch (error) {
+    if (!isAppError(error) || error.status >= 500) throw error;
+    return null;
+  }
 }
 
 /** What is added to the time of a query to decide how long its slot in the connection lives. */
@@ -653,9 +744,15 @@ export function isBackgroundRun(origin: string, cache?: string): boolean {
 }
 
 /** The fingerprint of a run that only brings some of its rows: what it chooses them by goes in it. */
-function looksFingerprint(key: Uint8Array, hash: string, looks: readonly RowLook[]): string {
+function looksFingerprint(
+  key: Uint8Array,
+  hash: string,
+  looks: readonly RowLook[],
+  own: QueryRunRequest["pushdownKinds"] | null,
+): string {
+  const kinds = own === null ? "" : `:${JSON.stringify(own ?? {})}`;
   return createHmac("sha256", key)
-    .update(`looks/v1:${hash}:${JSON.stringify(looks)}`, "utf8")
+    .update(`looks/v1:${hash}:${JSON.stringify(looks)}${kinds}`, "utf8")
     .digest("hex");
 }
 
@@ -665,6 +762,17 @@ const copyStampOf = (copy: SavedCopy) => () => Promise.resolve(copy.id);
 /** The fingerprint key, derived from the installation secret. */
 export function fingerprintKey(authSecret: string): Uint8Array {
   return new Uint8Array(createHash("sha256").update(`mixto/query-run/v1:${authSecret}`).digest());
+}
+
+/** What makes a calculation give something else. The day, only if some formula asks for it. */
+function calculationKey({ columns, settings }: Calculation): JsonValue {
+  const { timezone, weekStart, today } = settings;
+  return [
+    columns.flatMap(({ name, formula }) => (formula === undefined ? [] : [[name, formula]])),
+    timezone,
+    weekStart,
+    calculatesWithToday(columns) ? today : null,
+  ] as unknown as JsonValue;
 }
 
 /**
@@ -684,11 +792,13 @@ export function queryFingerprint(
   key: Uint8Array,
   prepared: Pick<PreparedQuery, "normalized" | "context">,
   access: AccessDecision | null,
+  calculation: Calculation | null = null,
 ): string {
   const stable = JSON.stringify({
     params: prepared.normalized,
     context: prepared.context,
     ...(access === null ? {} : { access: accessKey(access) }),
+    ...(calculation === null ? {} : { calculated: calculationKey(calculation) }),
   });
   return createHmac("sha256", key).update(stable, "utf8").digest("hex");
 }
@@ -702,10 +812,14 @@ function pushdownFingerprint(
   hash: string,
   pushdown: PushdownQuery,
   columns: QueryRunRequest["pushdownColumns"],
+  /** What its dates and times bring, if some of its columns are calculated. */
+  own: QueryRunRequest["pushdownKinds"] | null,
 ): string {
-  const typed = pushdown.formulas === undefined ? "" : `:${JSON.stringify(columns ?? [])}`;
+  const typed =
+    pushdown.formulas === undefined && own === null ? "" : `:${JSON.stringify(columns ?? [])}`;
+  const kinds = own === null ? "" : `:${JSON.stringify(own ?? {})}`;
   return createHmac("sha256", key)
-    .update(`pushdown/v1:${hash}:${JSON.stringify(pushdown)}${typed}`, "utf8")
+    .update(`pushdown/v1:${hash}:${JSON.stringify(pushdown)}${typed}${kinds}`, "utf8")
     .digest("hex");
 }
 
@@ -749,6 +863,7 @@ async function resolve(
       // The engine and the long query save the parameter as the engine reads it: without the range
       // column, which belongs to the definition (ADR 0176) and does not change what is run.
       parameters: found.definition.parameters.map(queryParameterOf),
+      ...(hasCalculated(found.definition.columns) ? { columns: found.definition.columns } : {}),
       dataset: {
         id: found.datasetId,
         version: found.number,
@@ -1205,15 +1320,22 @@ async function noteResultSchema(
   const dataset = resolved?.dataset;
   const published = dataset?.published;
   if (!dataset || !published || dataset.version === null) return;
+  const queried = queriedColumns(published.columns);
+  const calculated = new Set(
+    published.columns.flatMap(({ name, formula }) => (formula === undefined ? [] : [name])),
+  );
   try {
     await observeResultSchema(deps, actor, {
       workspaceId,
       datasetId: dataset.id,
       // The whole version: what is hidden is decided by `observeResultSchema`, and a baseline left
-      // empty by hiding is not a version without saved columns.
-      version: { id: published.versionId, number: dataset.version, columns: published.columns },
+      // empty by hiding is not a version without saved columns. Without what the app calculates over them (ADR
+      // 0520): it is not the source who brings it.
+      version: { id: published.versionId, number: dataset.version, columns: queried },
       hidden: access?.hidden ?? [],
-      measured: result.columns.map((column) => ({ name: column.name, type: column.type })),
+      measured: result.columns
+        .filter((column) => !calculated.has(column.name))
+        .map((column) => ({ name: column.name, type: column.type })),
     });
   } catch (error) {
     deps.logger.error("dataset.schema_check_failed", { datasetId: dataset.id, error });
@@ -1333,6 +1455,8 @@ export interface Prepared {
   };
   querySource: QuerySource;
   prepared: PreparedQuery;
+  /** What its calculated columns are worked out with: `prepared` does not bring them. */
+  calculation: Calculation | null;
   /** The access decision of whoever asks. `null`: the query runs without a policy. */
   access: AccessDecision | null;
   governed: boolean;
@@ -1384,10 +1508,11 @@ async function decideRunAccess(
       ? await assertSeesSources(deps.db, current, workspaceId, target?.references ?? [], reader)
       : null;
   if (target !== null && target.source === "published") {
+    const columns = resolved.columns ?? [];
     const access = await datasetAccessDecision(
       deps.db,
       current,
-      { workspaceId, datasetId: target.id },
+      { workspaceId, datasetId: target.id, columns },
       reader,
     );
     // Here and not only in the gate: what the source groups does not pass through it.
@@ -1473,7 +1598,8 @@ function assertAgentOutput(
 }
 
 /**
- * An already built statement, with the shape of a prepared query: without variables or parameters.
+ * An already built statement, with the shape of a prepared query: without variables or parameters. Its
+ * text and its values are all that tells it apart, so its fingerprint carries both whole.
  */
 function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): PreparedQuery {
   return {
@@ -1481,7 +1607,8 @@ function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): Pre
     values: new Map(),
     sql: statement.sql,
     params: statement.params,
-    normalized: [statement.sql, statement.params.map(String)],
+    ...(statement.whole === true ? { whole: true } : {}),
+    normalized: [statement.sql, statement.params.map(({ type, value }) => [type, value])],
     context: {},
     skeleton: statement.sql,
     applied: new Set(),
@@ -1541,17 +1668,23 @@ async function prepareRun(
   progress.governed = governed;
   const literal = querySource.kind === "connector" ? querySource.connector.literal : undefined;
   const { target } = request;
-  let prepared =
-    target.kind === "model"
-      ? statementAsPrepared(target.statement, dialect)
-      : prepareQuery({
-          text: resolved.text,
-          declarations: resolved.parameters,
-          input: request.params,
-          context: await queryContextOf(deps, current, workspaceId),
-          dialect,
-          literal: literal === undefined ? undefined : (param) => literal(param),
-        });
+  let prepared: PreparedQuery;
+  // What a statement of a model reads already brings them.
+  let calculation: Calculation | null = null;
+  if (target.kind === "model") {
+    prepared = statementAsPrepared(target.statement, dialect);
+  } else {
+    const context = await queryContextOf(deps, current, workspaceId);
+    calculation = calculationIn(context, resolved.columns ?? []);
+    prepared = prepareQuery({
+      text: resolved.text,
+      declarations: resolved.parameters,
+      input: request.params,
+      context,
+      dialect,
+      literal: literal === undefined ? undefined : (param) => literal(param),
+    });
+  }
   const missing = (request.requireParameters ?? []).filter((name) => !prepared.applied.has(name));
   if (missing.length > 0) {
     // Before the cache key: what was saved of this query did not apply that value either.
@@ -1569,10 +1702,7 @@ async function prepareRun(
       : await savedCopyOf(deps, current, workspaceId, resolved, prepared, saved.avoid);
   if (chosen !== null) {
     const { store, copy } = chosen;
-    const reading = statementAsPrepared(
-      copyStatement(copy, (name) => quoteIdentifier(store.dialect, name)),
-      store.dialect,
-    );
+    const reading = statementAsPrepared(copyStatement(copy, store.dialect), store.dialect);
     return {
       resolved,
       row,
@@ -1583,10 +1713,11 @@ async function prepareRun(
         owner: savedPlaceOf(workspaceId),
       },
       prepared: reading,
+      calculation,
       access,
       governed,
       stamp,
-      hash: queryFingerprint(deps.fingerprintKey, reading, access),
+      hash: queryFingerprint(deps.fingerprintKey, reading, access, calculation),
       copy,
       sources: [],
       sourcesStamp: null,
@@ -1612,24 +1743,22 @@ async function prepareRun(
     sources = reading.sources;
     sourcesStamp = reading.stamp;
     from = { ...querySource, owner: reading.owner };
-    prepared = {
-      ...prepared,
-      sql: chainStatement(withoutSeparator(prepared.sql, dialect), sources, (name) =>
-        quoteIdentifier(dialect, name),
-      ),
-    };
+    const own = { sql: withoutSeparator(prepared.sql, dialect), params: prepared.params };
+    prepared = { ...prepared, ...chainStatement(own, sources, dialect) };
   }
   progress.typed = typedParameters(prepared, resolved.parameters, dialect);
   const hash = queryFingerprint(
     deps.fingerprintKey,
     prepared,
     target.kind === "model" ? target.access : access,
+    calculation,
   );
   return {
     resolved,
     row,
     querySource: from,
     prepared,
+    calculation,
     access,
     governed,
     stamp,
@@ -1982,7 +2111,7 @@ interface Execution {
 function execute(
   source: DrivenSession & { elapsedMs?: number },
   { query, access, policy }: Execution,
-  options: Pick<ExecuteOptions, "prefilter" | "readConfirmation" | "signal">,
+  options: Pick<ExecuteOptions, "prefilter" | "calculate" | "readConfirmation" | "signal">,
 ): Promise<QueryResult> {
   return executeQuery({
     ...options,
@@ -2106,24 +2235,37 @@ async function runOnCopies(
 }
 
 /**
- * How a run goes through the cache (ADR 0041), or `null` if it does not: only the published version
- * of a dataset, with a policy that saves.
+ * What a run reads that can be kept, or `null`: the published version of a dataset, or the statement
+ * of a model, which only goes over published versions. A draft and free SQL are always asked.
+ */
+function keptReadingOf(target: QueryRunTarget, { dataset }: Resolved): CachedReading | null {
+  if (target.kind === "model") {
+    const { place } = target;
+    return place.kind === "connection" ? { kind: "model", ids: [...place.datasets].sort() } : null;
+  }
+  if (dataset === null || dataset.source !== "published" || dataset.version === null) return null;
+  return { kind: "dataset", id: dataset.id, version: dataset.version };
+}
+
+/**
+ * How a run goes through the cache (ADR 0041), or `null` if it does not: what can be kept, with a
+ * policy that saves.
  */
 async function cachePlanOf(
   deps: QueryRunDeps,
   workspaceId: string,
+  target: QueryRunTarget,
   { resolved, querySource, copy }: Pick<Prepared, "resolved" | "querySource" | "copy">,
   run: { fingerprint: string; limits: QueryLimits; staleAllowed: boolean },
 ): Promise<CachePlan | null> {
-  const { connectionId, dataset: target } = resolved;
+  const { connectionId } = resolved;
+  const of = keptReadingOf(target, resolved);
   // A chained dataset does not save in the cache: what it reads changes with each copy of its
   // origins.
-  if (connectionId === null || target === null) return null;
-  if (target.source !== "published" || target.version === null) return null;
+  if (connectionId === null || of === null) return null;
   return planCache(deps, workspaceId, {
     ...run,
-    datasetId: target.id,
-    version: target.version,
+    of,
     connectionId,
     // The source that launches jobs and runs in serverless does not save what the queue refreshes
     // (ADR 0041): the expired is not delivered there. Nor that of a saved copy: reading it again
@@ -2239,7 +2381,7 @@ async function runOnce(
   let sources: readonly ChainSource[] = [];
   try {
     const ready = await prepareRun(deps, current, workspaceId, request, progress, saved);
-    const { resolved, row, querySource, prepared, access, stamp, hash } = ready;
+    const { resolved, row, querySource, prepared, access, stamp, hash, calculation } = ready;
     copy = ready.copy;
     sources = ready.sources;
     // A saved copy launches no jobs in the source: it is read like any table of the store.
@@ -2264,11 +2406,21 @@ async function runOnce(
     ) {
       throw new AppError("internal", "A grouped query only runs within the request");
     }
+    const { dialect } = querySource;
+    const types = pushdownColumnsOf(request, resolved, access);
+    const own =
+      calculation === null
+        ? null
+        : copy === null
+          ? calculatedSourceOf(calculation, types, request)
+          : calculatedInCopy(copy, calculation);
     // It is still the author's query, with its columns: what follows treats it as such.
-    const query: PreparedQuery =
-      looks === undefined
-        ? prepared
-        : { ...prepared, ...lookedRows(prepared, querySource.dialect, access, looks) };
+    let query: PreparedQuery = prepared;
+    if (looks !== undefined) {
+      const named = looks.map(({ column }) => column);
+      const chosen = own === null ? prepared : withChosenColumns(prepared, own, named, dialect);
+      query = { ...prepared, ...lookedRows(chosen, dialect, access, looks) };
+    }
     // With the decision of this same call: a column that became hidden or empty is not read, even
     // if whoever builds the query saw it before.
     const { target } = request;
@@ -2279,14 +2431,8 @@ async function runOnce(
         ? target.statement
         : pushdown === undefined
           ? null
-          : compileShapeQuery(
-              pushdown,
-              prepared,
-              querySource.dialect,
-              access,
-              pushdownColumnsOf(request, resolved, access),
-            );
-    request.onDialect?.(querySource.dialect);
+          : compileShapeQuery(pushdown, prepared, dialect, access, types, own ?? undefined);
+    request.onDialect?.(dialect);
     const appliedAccess = target.kind === "model" ? target.access : access;
     const limits = runLimits(deps, row, background, request.limits, access);
     const sourceId = resolved.connectionId;
@@ -2351,8 +2497,10 @@ async function runOnce(
             // same. A source that launches jobs delivers what whoever drives it ran.
             prefilter:
               pushed === null && access !== null && driver === undefined
-                ? rowPrefilter(query, querySource.dialect, access)
+                ? prefilterOf(query, dialect, access, own)
                 : null,
+            // What the source built already brings them.
+            calculate: pushed === null ? calculateWith(calculation) : undefined,
             readConfirmation: confirmation,
             signal,
           },
@@ -2386,7 +2534,9 @@ async function runOnce(
             userId: current.userId,
             holdMs: limits.timeoutMs + SLOT_MARGIN_MS,
             wait: true,
-            background: isBackgroundRun(request.origin, request.cache),
+            background: request.beside === true || isBackgroundRun(request.origin, request.cache),
+            // A page launches its queries by turns, and each one of its requests counts its own.
+            patient: request.page !== undefined,
             signal,
             logger: deps.logger,
             afterRelease: deps.afterSlotRelease,
@@ -2405,26 +2555,37 @@ async function runOnce(
       }
     };
 
-    // Step 5: the cache (ADR 0041). Only the published version of a dataset, with a policy that
-    // saves. The access decision is already taken (`prepareRun`) and enters the key through the
+    // Step 5: the cache (ADR 0041). Only the published version of a dataset, or a statement of a
+    // model over several (ADR 0476), with a policy that saves. The access decision is already taken (`prepareRun`) and enters the key through the
     // fingerprint. It goes the same for what runs directly and for what runs through the queue,
     // which decides again on running.
     const plan =
       request.cache === "off"
         ? null
-        : await cachePlanOf(deps, workspaceId, ready, {
+        : await cachePlanOf(deps, workspaceId, target, ready, {
             // Another query over the same values is another key.
             fingerprint:
               pushdown !== undefined
-                ? pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns)
+                ? pushdownFingerprint(
+                    deps.fingerprintKey,
+                    hash,
+                    pushdown,
+                    request.pushdownColumns,
+                    calculation === null ? null : request.pushdownKinds,
+                  )
                 : looks !== undefined
-                  ? looksFingerprint(deps.fingerprintKey, hash, looks)
+                  ? looksFingerprint(
+                      deps.fingerprintKey,
+                      hash,
+                      looks,
+                      calculation === null ? null : request.pushdownKinds,
+                    )
                   : hash,
             // The refresh of what expired saves under the key of whoever received it: their limits.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
             // The grouped is not delivered expired: the background refresh runs the dataset query
             // again, not this one.
-            staleAllowed: pushdown === undefined && looks === undefined,
+            staleAllowed: target.kind !== "model" && pushdown === undefined && looks === undefined,
           });
     if (
       request.unasked === true &&
@@ -2589,7 +2750,13 @@ async function runOnce(
   }
   request.onColumnSettings?.(columnSettingsOf(request.target, progress.resolved, result.columns));
   return {
-    ...answerOf(runId, result, outcome, durationMs),
+    ...answerOf(
+      runId,
+      result,
+      outcome,
+      durationMs,
+      request.pushdown === undefined ? progress.resolved?.columns : undefined,
+    ),
     saved: savedNote(copy, sources, deps.now?.() ?? new Date()),
   };
 }
@@ -2600,10 +2767,11 @@ function answerOf(
   result: QueryResult,
   { cached, stale }: Pick<Outcome, "cached" | "stale">,
   durationMs: number,
+  declared?: StoredTarget["columns"],
 ): Omit<QueryRunResponse, "saved"> {
   return {
     runId,
-    columns: answeredColumns(result.columns),
+    columns: answeredColumns(result.columns, declared),
     rows: result.rows,
     truncated: result.truncated,
     truncatedBy: result.truncatedBy,
@@ -2616,12 +2784,21 @@ function answerOf(
   };
 }
 
-const answeredColumns = (columns: QueryResult["columns"]): QueryRunResponse["columns"] =>
-  columns.map(({ name, type, masked }) => ({
+/** `declared`: the columns of the table, if what is answered is its rows. */
+function answeredColumns(
+  columns: QueryResult["columns"],
+  declared: StoredTarget["columns"] = [],
+): QueryRunResponse["columns"] {
+  const calculated = new Set(
+    declared.flatMap(({ name, formula }) => (formula === undefined ? [] : [name])),
+  );
+  return columns.map(({ name, type, masked }) => ({
     name,
     type,
     ...(masked === true ? { masked } : {}),
+    ...(calculated.has(name) ? { calculated: true as const } : {}),
   }));
+}
 
 /** What is asked of the saved copy of a dataset (`withSavedCopy`). */
 export interface CopyReadRequest
@@ -2728,15 +2905,18 @@ async function readCopyOnce<T>(
     const asked = { target, params, origin };
     const chosen = { mode: "copy", avoid: gone } as const;
     const ready = await prepareRun(deps, current, workspaceId, asked, progress, chosen);
-    const { copy, access, hash, row, resolved } = ready;
+    const { copy, access, hash, row, resolved, calculation } = ready;
     if (copy === null) return null;
     assertAgentOutput(deps, row, request);
     const limits = runLimits(deps, row, false, request.limits, access);
     // What the source would say of its columns, the copy already knows.
-    const { described } = copy;
+    const described =
+      (calculation === null ? null : calculateRows(copy.described, calculation)?.columns) ??
+      copy.described;
     const seen = access === null ? described : openAccessGate(access, described).columns;
     const columns = answeredColumns(seen);
     const names = new Set(columns.map(({ name }) => name));
+    const kinds = copyDatetimes(copy.described);
     return {
       ...ready,
       copy,
@@ -2744,14 +2924,12 @@ async function readCopyOnce<T>(
       columns,
       columnSettings: columnSettingsOf(target, resolved, seen),
       datetimeKinds: Object.fromEntries(
-        described.flatMap((column): [string, DatetimeKind][] =>
-          column.type === "datetime" && names.has(column.name)
-            ? [[column.name, keepsInstants(column) ? "instant" : "wall"]]
-            : [],
-        ),
+        Object.entries(
+          calculation === null ? kinds : kindsOverCalculated(kinds, calculation.columns),
+        ).filter(([name]) => names.has(name)),
       ),
       /** `null`: what is read from this dataset is not saved. */
-      cache: await cachePlanOf(deps, workspaceId, ready, {
+      cache: await cachePlanOf(deps, workspaceId, target, ready, {
         fingerprint: hash,
         limits,
         staleAllowed: false,
@@ -2767,13 +2945,14 @@ async function readCopyOnce<T>(
   }
   if (opened === null) return null;
 
-  const { copy, limits, access, querySource, prepared, hash, columns } = opened;
+  const { copy, limits, access, querySource, prepared, hash, columns, calculation } = opened;
+  const own = calculation === null ? null : calculatedInCopy(copy, calculation);
   const saved = savedNote(copy, [], deps.now?.() ?? new Date());
   const { connectionId } = opened.resolved;
   const bring = async (
     since: number,
     execution: Execution,
-    prefilter: ExecuteOptions["prefilter"],
+    { prefilter, calculate }: Pick<ExecuteOptions, "prefilter" | "calculate">,
   ): Promise<QueryResult> => {
     const { session, capabilities } = await openSource(
       deps,
@@ -2785,6 +2964,7 @@ async function readCopyOnce<T>(
       const elapsedMs = performance.now() - since;
       return await execute({ session, capabilities, limits, elapsedMs }, execution, {
         prefilter,
+        calculate,
         signal,
       });
     } finally {
@@ -2864,25 +3044,40 @@ async function readCopyOnce<T>(
     group: (pushdown) =>
       guarded(async () => {
         const seen = pushdownColumnsOf({ pushdownColumns: columns }, opened.resolved, access);
-        const query = compileShapeQuery(pushdown, prepared, querySource.dialect, access, seen);
+        const { dialect } = querySource;
+        const query = compileShapeQuery(
+          pushdown,
+          prepared,
+          dialect,
+          access,
+          seen,
+          own ?? undefined,
+        );
         const plan =
           opened.cache === null
             ? null
-            : await cachePlanOf(deps, workspaceId, opened, {
-                fingerprint: pushdownFingerprint(deps.fingerprintKey, hash, pushdown, columns),
+            : await cachePlanOf(deps, workspaceId, target, opened, {
+                fingerprint: pushdownFingerprint(
+                  deps.fingerprintKey,
+                  hash,
+                  pushdown,
+                  columns,
+                  calculation === null ? null : opened.datetimeKinds,
+                ),
                 limits,
                 staleAllowed: false,
               });
-        return statement(plan, (since) =>
-          bring(since, { query, access, policy: "statement" }, null),
-        );
+        return statement(plan, (since) => bring(since, { query, access, policy: "statement" }, {}));
       }),
     rows: () =>
       guarded(async () => {
-        const prefilter =
-          access === null ? null : rowPrefilter(prepared, querySource.dialect, access);
+        const how = {
+          prefilter:
+            access === null ? null : prefilterOf(prepared, querySource.dialect, access, own),
+          calculate: calculateWith(calculation),
+        };
         const all = await statement(opened.cache, (since) =>
-          bring(since, { query: prepared, access, policy: "engine" }, prefilter),
+          bring(since, { query: prepared, access, policy: "engine" }, how),
         );
         brought.truncatedBy = all.truncatedBy;
         // Whoever asks for all the rows no longer needs what the copy could not group.
@@ -3413,6 +3608,7 @@ export async function sameAccessToday(
   const today = await datasetAccessDecision(deps.db, actor, {
     workspaceId,
     datasetId: stamp.datasetId,
+    columns: "published",
   });
   // It is looked at after deciding, as on running: if the dataset is still there, the decision was
   // taken with its policy.

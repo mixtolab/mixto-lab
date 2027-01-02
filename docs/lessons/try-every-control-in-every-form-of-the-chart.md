@@ -19,6 +19,12 @@ tried on 2027-01-01, after its panel had been looked at by hand: seven ways of d
 rules, which measure nothing of a name, and a name could say which change is good. The line chart has not been
 tried this way.
 
+The 100 % bars were tried on 2027-01-02, and what a control does there depends on which data is given, not only on
+another control: the order of the bars does nothing with a single one. A panel can say it now (`filled` and
+`orFilled`). The same test found one that did nothing at all: the decimals of a change never reached the one that is in
+points, in any widget that says its parts.
+
 **Guarded by.** `packages/widget-bar-chart/src/panel.test.tsx`,
-`packages/widget-combo-chart/src/panel.test.tsx` and `packages/widget-table/src/panel.test.tsx`, that fail with
+`packages/widget-combo-chart/src/panel.test.tsx`, `packages/widget-table/src/panel.test.tsx`,
+`packages/widget-percent-bars/src/panel.test.tsx` and `packages/widgets-kit/src/parts/writers.test.ts`, that fail with
 each of those mistakes.

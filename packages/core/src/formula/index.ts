@@ -5,6 +5,7 @@
  */
 export * from "./catalog";
 export * from "./check";
+export * from "./columns";
 export * from "./dates";
 export * from "./divides";
 export * from "./empties";
@@ -17,6 +18,7 @@ export * from "./nodes";
 export * from "./numbers";
 export * from "./plan";
 export * from "./print";
+export * from "./rows";
 export * from "./running";
 export * from "./schema";
 export * from "./text";

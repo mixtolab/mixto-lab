@@ -22,6 +22,11 @@ describe("the names of the columns, in English with the format of Chile", () => 
       "December 2026",
     ]);
     expect(plain(spanIn(months, { from: 0, to: 2 }, write, environment))).toBe("Oct – Dec 2026");
+    const year = axis(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-01`),
+    );
+    expect(spanIn(year, { from: 0, to: 11 }, write, environment)).toBe("2026");
+    expect(spanIn(year, { from: 1, to: 1 }, write, environment)).toBe("Feb 2026");
   });
 
   it("days", () => {

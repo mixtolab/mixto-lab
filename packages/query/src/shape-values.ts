@@ -6,7 +6,7 @@
  * A `decimal` travels as text and a large `integer` too (`@mixto/connectors`).
  */
 import type { CommonType, CommonValue, JsonValue } from "@mixto/connectors";
-import { AppError } from "@mixto/core";
+import { AppError, withoutPadding } from "@mixto/core";
 import { compareExact, type Exact } from "@mixto/core/exact";
 
 export * from "@mixto/core/exact";
@@ -65,7 +65,7 @@ export function valueKey(type: CommonType, value: CommonValue): string | null {
   if (type === "json") return stableJson(value);
   if (type === "decimal") {
     if (typeof value !== "string") throw badValue(type);
-    const trimmed = value.includes(".") ? value.replace(/\.?0+$/, "") : value;
+    const trimmed = withoutPadding(value);
     return trimmed === "-0" ? "0" : trimmed;
   }
   if (typeof value === "object") throw badValue(type);

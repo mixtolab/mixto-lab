@@ -23,6 +23,7 @@ import {
   type DatasetColumnType,
   type DocumentProblem,
   jsonPointer,
+  lookBackSchema,
   PAGE_BREAKPOINTS,
   PAGE_FIELD_ROLES,
   PAGE_GRID_COLUMNS,
@@ -117,6 +118,17 @@ export interface SlotDeclaration {
    * frozen copy: the document it admits is the same.
    */
   readonly alongside?: Alongside | undefined;
+  /**
+   * What goes here is told apart by its name (what is ranked, the parts of a whole): a new widget is
+   * proposed with a name and, only without any, with a date. Any other column still goes here. It does
+   * not go in the frozen copy: the document it admits is the same.
+   */
+  readonly named?: true | undefined;
+  /**
+   * It may be missing, but a new widget starts with it: without it there is little to draw (ADR 0411).
+   * It does not go in the frozen copy: the document it admits is the same.
+   */
+  readonly proposed?: true | undefined;
 }
 
 export interface Alongside {
@@ -164,7 +176,31 @@ export interface DataDeclaration {
   readonly compare: boolean;
   readonly slots: Readonly<Record<string, SlotDeclaration>>;
   readonly extra: Readonly<Record<string, ExtraDeclaration>>;
+  /**
+   * The wholes the rows of the widget are parts of (ADR 0403), by their name: how many fields of each
+   * slot still cut them. `{}` is the whole of everything. The server asks for them when adding up the
+   * rows may not give them, and they arrive in `WidgetData.wholes`. It does not go in the frozen
+   * copy: the document it admits is the same.
+   */
+  readonly wholes?: WholesDeclaration | undefined;
+  /**
+   * How many periods before the one chosen it starts looking at, over a model (ADR 0457): only a type
+   * that tells them apart from the chosen one (`WidgetResult.before`) says it. Like `wholes`, it does not
+   * go in the frozen copy.
+   */
+  readonly before?: number | undefined;
 }
+
+export type WholesDeclaration = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+/** A whole a widget needs as its options are. */
+export interface NeededWhole {
+  /** How many fields of each slot still cut it; `{}`, the whole of everything. */
+  readonly cuts: Readonly<Record<string, number>>;
+  /** It is a figure of the title, and not the whole of some parts (`WidgetVersion.says`). */
+  readonly said?: true | undefined;
+}
+export type NeededWholes = Readonly<Record<string, NeededWhole>>;
 
 /** An event the widget emits: `interactions[].on` names it. */
 export interface EventDeclaration {
@@ -238,10 +274,22 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    */
   readonly starts?: StartDeclaration | undefined;
   /**
+   * A figure alone does not say if it is a lot (ADR 0424): a new widget of this type is compared
+   * from the start, if its data has a period to do it with. It is turned off in its panel. It does
+   * not go in the frozen copy: it does not change what the document may say.
+   */
+  readonly startsCompared?: true | undefined;
+  /**
    * With which value of a closed list the cell goes without a card (ADR 0311): a sentence over the
    * page, for example. It is about how it looks, so it does not go in the frozen copy.
    */
   readonly plainWhen?: { readonly option: string; readonly is: string } | undefined;
+  /**
+   * A container with a bar of its own where the controls set right over it fit (ADR 0421): the
+   * viewer lends them to it instead of giving them a row. It is about how it looks, so it does not
+   * go in the frozen copy.
+   */
+  readonly controlsBeside?: true | undefined;
   /**
    * How what is configured on screen is laid out (ADR 0329). Without it, the type is configured in
    * the code of the page. It says nothing new about the options, so it does not go in the frozen
@@ -256,6 +304,13 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    * while that holds. The viewer does not run it: the component says in its cell what fails.
    */
   readonly check?: ((input: WidgetRuleInput) => readonly WidgetRuleProblem[]) | undefined;
+  /**
+   * The wholes (`data.wholes`) its title says, with those options and those fields (ADR 0426). The
+   * title is one figure and not the whole of some parts: each one is asked for only while it is said,
+   * and only when the rows cannot give it. Without this, its wholes are those of its parts. It does
+   * not go in the frozen copy: the document it admits is the same.
+   */
+  readonly says?: ((input: WidgetRuleInput) => readonly string[]) | undefined;
 }
 
 export interface WidgetRuleInput {
@@ -442,6 +497,8 @@ const slotSchema = z.strictObject({
       places: z.array(optionPathSchema).max(MAX_ALONGSIDE).optional(),
     })
     .optional(),
+  named: z.literal(true).optional(),
+  proposed: z.literal(true).optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 
@@ -452,6 +509,17 @@ const boxSize = z.strictObject({
 const breakpointSize = z.strictObject({ min: boxSize, recommended: boxSize });
 
 const conditionValueSchema = z.union([z.string().max(1000), z.boolean(), z.null()]);
+const fillCountSchema = z.number().int().min(0).max(PAGE_SLOT_MAX_FIELDS).optional();
+/** Ways of filling the slots: one of them is enough (ADR 0441). */
+const filledSchema = z
+  .array(
+    z
+      .array(z.strictObject({ slot: nameSchema, from: fillCountSchema, upTo: fillCountSchema }))
+      .min(1)
+      .max(PAGE_MAX_SLOTS),
+  )
+  .min(1)
+  .max(PAGE_MAX_SLOTS);
 const oneConditionSchema = z.strictObject({
   option: optionPathSchema,
   is: z.union([
@@ -461,6 +529,7 @@ const oneConditionSchema = z.strictObject({
   not: z.boolean().optional(),
   orCompared: z.boolean().optional(),
   orOf: z.enum(["numbers", "names"]).optional(),
+  orFilled: filledSchema.optional(),
 });
 /** A condition, or another that is enough in its place: only one, so that it always ends. */
 const conditionSchema = oneConditionSchema.extend({ or: oneConditionSchema.optional() });
@@ -490,6 +559,7 @@ const panelSchema = z.strictObject({
   add: z.record(optionPathSchema, localizedSchema).optional(),
   code: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   compared: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+  filled: z.record(optionPathSchema, filledSchema).optional(),
   when: z
     .record(
       optionPathSchema,
@@ -498,6 +568,7 @@ const panelSchema = z.strictObject({
     .optional(),
   gray: z.record(optionPathSchema, conditionSchema.nullable()).optional(),
   empty: z.record(optionPathSchema, localizedSchema).optional(),
+  picks: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   ordered: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   multiline: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
@@ -544,6 +615,10 @@ const versionSchema = z.strictObject({
           slots: slotsSchema,
         }),
       ),
+      wholes: z
+        .record(nameSchema, z.record(nameSchema, z.number().int().min(1).max(PAGE_SLOT_MAX_FIELDS)))
+        .optional(),
+      before: lookBackSchema.shape.amount.optional(),
     })
     .nullable(),
   events: z.record(
@@ -585,10 +660,15 @@ const versionSchema = z.strictObject({
         .optional(),
     })
     .optional(),
+  startsCompared: z.literal(true).optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
+  controlsBeside: z.literal(true).optional(),
   panel: panelSchema.optional(),
   check: z
     .custom<NonNullable<WidgetVersion["check"]>>((value) => typeof value === "function")
+    .optional(),
+  says: z
+    .custom<NonNullable<WidgetVersion["says"]>>((value) => typeof value === "function")
     .optional(),
 });
 
@@ -680,6 +760,11 @@ export const WIDGET_DEFINITION_REASONS = [
    * type, an option that is not a list or a place that does not exist (ADR 0388).
    */
   "bad_alongside",
+  /**
+   * What cuts a whole (`wholes`) is not a slot of dimensions of the type, or asks for more fields
+   * than it takes (ADR 0403).
+   */
+  "bad_whole",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];
 export type DefinitionProblem = DocumentProblem<string>;
@@ -1820,6 +1905,7 @@ function optionSchemaProblems(
     }
   }
   out.push(...alongsideProblems(version.data, frozen, tree.paths, [...at, "data", "slots"]));
+  out.push(...wholesProblems(version.data, [...at, "data", "wholes"]));
   for (const [path, list] of Object.entries(values)) {
     const declared = Object.hasOwn(valueLabels, path) ? valueLabels[path] : undefined;
     for (const value of list) {
@@ -1874,6 +1960,20 @@ function alongsideProblems(
       ...wrong("places", (path) => paths.has(path)),
     ];
   });
+}
+
+/** What cuts each whole and does not fit the type. */
+function wholesProblems(data: unknown, at: readonly PropertyKey[]): DefinitionProblem[] {
+  const declared = versionSchema.shape.data.safeParse(data);
+  if (!declared.success || !declared.data?.wholes) return [];
+  const { slots, wholes } = declared.data;
+  return Object.entries(wholes).flatMap(([name, cuts]) =>
+    Object.entries(cuts).flatMap(([slot, fields]) => {
+      const cut = Object.hasOwn(slots, slot) ? slots[slot] : undefined;
+      const fits = cut !== undefined && !cut.roles.includes("measure") && fields <= cut.max;
+      return fits ? [] : [problem([...at, name, slot], "bad_whole")];
+    }),
+  );
 }
 
 /** A type that proposes itself has to be able to answer with what its question brings (ADR 0369). */
@@ -2228,12 +2328,13 @@ export function copyWidgetDefinition<Component>(
   for (const [n, { declaration, optionRules }] of reviewed.versions) {
     const rules = deepFreeze(jsonCopy(optionRules));
     validators.set(n, optionSchemaFromRules(rules));
-    // `check` is code, like the conversions: it is kept as it is.
-    const { check, ...declared } = declaration;
+    // `check` and `says` are code, like the conversions: they are kept as they are.
+    const { check, says, ...declared } = declaration;
     const data = deepFreeze(structuredClone(declared));
     versions[n] = Object.freeze({
       ...data,
       ...(check ? { check } : {}),
+      ...(says ? { says } : {}),
       get options() {
         return optionSchemaFromRules(rules);
       },

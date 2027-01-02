@@ -14,6 +14,8 @@ export function chartAfterModules(
   open: (settings: ChartSettings) => ChartHandle,
   load: (modules: readonly ChartModule[]) => Promise<void> = loadModules,
   registered: () => ReadonlySet<ChartModule> = registeredModules,
+  /** Whether what was opened was made for another screen: it is made again (`on-screen.ts`). */
+  outdated: () => boolean = () => false,
 ): ChartHandle {
   let latest = settings;
   let chart: ChartHandle | null = null;
@@ -72,6 +74,10 @@ export function chartAfterModules(
       chart?.setTheme(theme);
     },
     resize: () => chart?.resize(),
+    repaint() {
+      if (chart && serves(known) && outdated()) paint();
+      else chart?.repaint();
+    },
     point: (index) => chart?.point(index),
     heightOf: (value) => current()?.heightOf(value) ?? null,
     valueAt: (height) => current()?.valueAt(height) ?? null,

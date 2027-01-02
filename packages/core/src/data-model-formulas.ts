@@ -34,6 +34,10 @@ export type DataModelAggregateMeasure = Exclude<DataModelMeasure, DataModelFormu
 export const isFormulaMeasure = (measure: DataModelMeasure): measure is DataModelFormulaMeasure =>
   measure.value.kind === "formula";
 
+/** The table of the column that a measure puts together. */
+export const dataModelColumnTable = (measure: DataModelAggregateMeasure): string =>
+  ("columnTable" in measure.value ? measure.value.columnTable : undefined) ?? measure.table;
+
 /** Whether the measure, or any of those it uses, calls one of those functions. */
 function calls(model: DataModel, name: string, functions: ReadonlySet<string>): boolean {
   const seen = new Set<string>();
@@ -59,6 +63,29 @@ export const usesRunning = (model: DataModel, name: string): boolean => calls(mo
 /** Whether the measure already looks at the period the question compares with. */
 export const usesComparison = (model: DataModel, name: string): boolean =>
   calls(model, name, COMPARISON);
+
+/** The sets a measure looks at, its own and those of the measures it uses. */
+export function measureSets(model: DataModel, name: string): string[] {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (one: string): void => {
+    const measure = Object.hasOwn(model.measures, one) ? model.measures[one] : undefined;
+    if (measure === undefined || seen.has(one)) return;
+    seen.add(one);
+    for (const set of measure.sets ?? []) found.add(set);
+    if (isFormulaMeasure(measure)) {
+      for (const used of namesIn(measure.value.formula).measures) visit(used.name);
+    }
+  };
+  visit(name);
+  return [...found];
+}
+
+/** Whether a measure says by itself which values have it: no set, no other period and no running total. */
+export const isPlainMeasure = (model: DataModel, name: string): boolean =>
+  measureSets(model, name).length === 0 &&
+  !usesComparison(model, name) &&
+  !usesRunning(model, name);
 
 /** Where the currency of the amounts that do not name their own comes from. */
 type CurrencySource = NonNullable<DataModelFormulaMeasure["value"]["currency"]>;
@@ -210,13 +237,44 @@ export function baseOf(summary: FormulaCallNode, reaches: Reaches): string | nul
   return candidates.find((from) => all.every((to) => reaches(from, to))) ?? null;
 }
 
+/** The tables whose rows a measure puts together, also through the measures it uses. */
+export function measureBases(model: DataModel, name: string, reaches: Reaches): string[] {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const inside = (node: FormulaNode): void => {
+    if (node.kind === "measure") visit(node.name);
+    if (node.kind !== "call") return;
+    if (FORMULA_FUNCTIONS.get(node.fn)?.use === "summary") {
+      const base = baseOf(node, reaches);
+      if (base !== null) found.add(base);
+    } else for (const arg of node.args) inside(arg);
+  };
+  const visit = (one: string): void => {
+    const measure = Object.hasOwn(model.measures, one) ? model.measures[one] : undefined;
+    if (measure === undefined || seen.has(one)) return;
+    seen.add(one);
+    if (isFormulaMeasure(measure)) inside(measure.value.formula);
+    else found.add(measure.table);
+  };
+  visit(name);
+  return [...found];
+}
+
 // ── What is divided ────────────────────────────────────────────────────────────────────
+
+/** What is still a division after summarizing a column that already is one. */
+const KEEPS_DIVISION: ReadonlySet<string> = new Set(["sum", "min", "max"]);
 
 /**
  * Whether a measure's figure comes out of a division (`WidgetColumn.divided`, ADR 0261): an
  * average, also that of a snapshot's dates, a ratio, a change, and whatever is computed with them.
+ * `columnDivides`: a calculated column of a table that already is one (ADR 0520).
  */
-export function measureDivides(model: DataModel, name: string): boolean {
+export function measureDivides(
+  model: DataModel,
+  name: string,
+  columnDivides: (table: string, column: string) => boolean = () => false,
+): boolean {
   const seen = new Set<string>();
   const byMeasure = (name: string): boolean => {
     const measure = Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
@@ -225,8 +283,20 @@ export function measureDivides(model: DataModel, name: string): boolean {
     if (measure === undefined || seen.has(name)) return false;
     seen.add(name);
     if ("overTime" in measure && measure.overTime === "average") return true;
-    if (isFormulaMeasure(measure)) return formulaDivides(measure.value.formula, byMeasure);
-    return measure.value.kind === "aggregate" && measure.value.agg === "avg";
+    if (isFormulaMeasure(measure)) {
+      return formulaDivides(
+        measure.value.formula,
+        byMeasure,
+        ({ table, name }) => table !== undefined && columnDivides(table, name),
+      );
+    }
+    if (measure.value.kind !== "aggregate") return false;
+    if (measure.value.agg === "avg") return true;
+    return (
+      "column" in measure.value &&
+      KEEPS_DIVISION.has(measure.value.agg) &&
+      columnDivides(dataModelColumnTable(measure), measure.value.column)
+    );
   };
   return byMeasure(name);
 }
@@ -467,14 +537,16 @@ function checkFormat(
   const shown = shownMagnitude(kind.magnitude);
   if (format.kind === "currency") {
     if (shown?.kind === "currency") return kind;
-    // A calculation that does not give an amount is not shown with the sign of a currency.
-    bad(at, "mixed_units", { expected: shown?.name ?? null, actual: format.kind });
+    // A calculation that does not give an amount is not shown with the sign of a currency. With nothing
+    // that says what it is in, what is missing is somewhere else: the column it adds up is not marked.
+    if (shown === null) bad(at, "not_an_amount");
+    else bad(at, "shown_in_another_unit", { expected: shown.name, actual: format.kind });
     return null;
   }
   const unit = format.kind === "number" ? format.unit : undefined;
   const clash = format.kind === "percent" || unit !== undefined ? shown : null;
   if (clash && !(clash.kind === "unit" && clash.name === unit)) {
-    bad(at, "mixed_units", { expected: clash.name, actual: unit ?? null });
+    bad(at, "shown_in_another_unit", { expected: clash.name, actual: unit ?? null });
     return null;
   }
   return withOwnUnit(measure, kind);

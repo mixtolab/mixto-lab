@@ -155,6 +155,19 @@ export const canGather = (column: WidgetColumn | undefined): boolean =>
 export const canTotal = (column: WidgetColumn | undefined): boolean =>
   column?.agg !== undefined && GATHER[column.agg] === add;
 
+/**
+ * The column a stack is written with: that of its first part, which says the currency and the decimals.
+ * If one of its parts is not added up over several rows, neither is the stack, whatever the first is.
+ */
+export function stackColumn(
+  columns: readonly (WidgetColumn | undefined)[],
+): WidgetColumn | undefined {
+  const [first] = columns;
+  if (first === undefined || columns.every(canTotal)) return first;
+  const { agg: _agg, ...alone } = first;
+  return alone;
+}
+
 const within = <T>(values: readonly T[], { from, to }: ColumnGroup) => values.slice(from, to + 1);
 
 /**
@@ -173,13 +186,26 @@ export function gather(
   return how ? how(known.map((value) => toNumber(value) ?? 0)) : null;
 }
 
-/** The two figures of some rows, only of those that have both: a day that is not over is not less. */
+/**
+ * The two figures of some rows, only of those that have both: a day that is not over is not less. With
+ * both sides `settled` they are those of all the rows, and one without rows adds up to zero (ADR 0471):
+ * a day it was closed sold nothing.
+ */
 export function gatherPair(
   column: WidgetColumn | undefined,
   values: readonly unknown[],
   base: readonly unknown[],
   group: ColumnGroup,
+  settled = false,
 ): { readonly value: unknown; readonly base: unknown } {
+  if (settled) {
+    const [one, other] = [gather(column, values, group), gather(column, base, group)];
+    // A side without a single figure in any row is not one that had nothing: nobody knows.
+    const nothing = (side: readonly unknown[]) =>
+      canTotal(column) && side.some((value) => toNumber(value) !== null) ? 0 : null;
+    if (one === null && other === null) return { value: null, base: null };
+    return { value: one ?? nothing(values), base: other ?? nothing(base) };
+  }
   const both = values.map((value, row) => toNumber(value) !== null && toNumber(base[row]) !== null);
   const only = (given: readonly unknown[]) => given.map((value, row) => (both[row] ? value : null));
   return { value: gather(column, only(values), group), base: gather(column, only(base), group) };

@@ -18,6 +18,7 @@ import {
 } from "@mixto/core/format";
 import type { WidgetColumn, WidgetFormat, WidgetResult } from "@mixto/widgets";
 import type { ValueForm } from "./choices";
+import { type PeriodText, periodText } from "./period";
 
 // With the point and the figures that follow it in a separate group: with `\d+\.?\d*` a long text
 // that is not a number jams the page (ADR 0231).
@@ -54,6 +55,26 @@ export function comparedValue(result: WidgetResult, row: number, name: string): 
   if (comparison === undefined || "failed" in comparison) return undefined;
   const at = comparison.measures.indexOf(name);
   return at < 0 ? undefined : (comparison.values[row]?.[at] ?? null);
+}
+
+/**
+ * Whether each side of the comparison is all there is to look at, and so is in the rows (ADR 0471):
+ * then a row with no figure on one side had nothing, and is not a datum still to come. Not so while
+ * the period goes on and is compared with a whole one, nor if a part of the other is in no row.
+ */
+export function isSettled(result: WidgetResult): boolean {
+  const comparison = result.comparison;
+  if (comparison === undefined || "failed" in comparison) return false;
+  const { periods, complete } = comparison;
+  return (
+    complete === true && periods !== null && (!periods.inProgress || periods.samePoint === true)
+  );
+}
+
+/** Whether a part of the other period is in no row: what the rows add up to is not its total. */
+export function isShortOfThen(result: WidgetResult): boolean {
+  const comparison = result.comparison;
+  return comparison !== undefined && !("failed" in comparison) && comparison.complete === false;
 }
 
 /** The shape asked to be compared and it could not be: the widget says so. */
@@ -153,6 +174,8 @@ export interface Writers {
   readonly list: (items: readonly string[]) => string;
   /** A short period of two calendar days, as the workspace writes its dates: «14–20 dic». */
   readonly range: (from: string, to: string, withYear?: boolean) => string;
+  /** A period on its own, as short as it can be said: «2025», «ene–mar 2025» (`period.ts`). */
+  readonly period: (from: string, to: string) => PeriodText;
   /** Writes a value of this column, with its shape (the dataset setting, and the change on top). */
   readonly of: (
     column: WidgetColumn | undefined,
@@ -255,6 +278,7 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
     comparable,
     list: (items) => formatter.list(items),
     range: (from, to, withYear) => formatter.dateRange(from, to, withYear),
+    period: (from, to) => periodText({ from, to }, environment),
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",

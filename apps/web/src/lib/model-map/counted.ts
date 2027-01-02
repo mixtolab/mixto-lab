@@ -1,6 +1,6 @@
 /**
- * The joins the map of a model offers, by the rows that are found (ADR 0391). Only the tables that
- * nothing leads to yet are asked about: once all of them are joined, nothing is read.
+ * The joins the map of a model offers, by the rows that are found (ADR 0391). Only what is not joined
+ * yet is asked about: once all of it is, nothing is read.
  */
 import type { DataModel, DataModelRelation } from "@mixto/core/data-model";
 import { type JoinProposals, TABLES_COMPARED } from "@/lib/bring/api";
@@ -31,14 +31,31 @@ function groupsOf(model: DataModel): ReadonlyMap<string, number> {
 const datasetIn = (model: DataModel, table: string): string =>
   (model.tables[table]?.datasetId ?? "").toLowerCase();
 
-/** The tables one could be joined with: those nothing leads to from it, without the calendar. */
+/**
+ * The tables that others look up and this one does not, being of those nobody looks up. To be together
+ * is not enough for these: with two tables of facts that share the brands, one leads to the other, and
+ * still the stores of one say nothing of the figures of the other.
+ */
+function notLookedUp(model: DataModel, table: string): ReadonlySet<string> {
+  const relations = Object.values(model.relations);
+  const lookups = new Set(relations.map(({ to }) => to));
+  if (lookups.has(table) || !relations.some(({ from }) => from === table)) return new Set();
+  const reached = new Set([table]);
+  for (const one of reached) {
+    for (const { from, to } of relations) if (from === one) reached.add(to);
+  }
+  return new Set([...lookups].filter((one) => !reached.has(one)));
+}
+
+/** The tables one could be joined with, without the calendar. */
 function apartFrom(model: DataModel, table: string): readonly string[] {
   const group = groupsOf(model);
   const calendar = model.time?.calendar?.table;
+  const missing = notLookedUp(model, table);
   return Object.keys(model.tables).filter(
     (one) =>
       one !== calendar &&
-      group.get(one) !== group.get(table) &&
+      (group.get(one) !== group.get(table) || missing.has(one)) &&
       datasetIn(model, one) !== datasetIn(model, table),
   );
 }
@@ -54,8 +71,9 @@ export function joinQuestions(model: DataModel): readonly JoinQuestion[] {
   const largest = Math.max(0, ...names.map(sizeOf));
   // Of what is already together, the others say how they join it.
   const main = names.find((one) => sizeOf(one) === largest);
-  return names
-    .filter((one) => main === undefined || group.get(one) !== group.get(main))
+  const isApart = (one: string) => main === undefined || group.get(one) !== group.get(main);
+  const isShort = (one: string) => notLookedUp(model, one).size > 0;
+  return [...names.filter(isApart), ...names.filter((one) => !isApart(one) && isShort(one))]
     .slice(0, TABLES_ASKED)
     .flatMap((table) => {
       const among = [...new Set(apartFrom(model, table).map((one) => datasetIn(model, one)))]

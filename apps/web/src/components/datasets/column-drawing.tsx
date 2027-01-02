@@ -52,7 +52,14 @@ export function ColumnCaption({
 }
 
 /** The bars of a column, only to be seen. */
-export function ColumnDrawing({ sketched }: { sketched: SketchedColumn | null }) {
+export function ColumnDrawing({
+  sketched,
+  arrives = false,
+}: {
+  sketched: SketchedColumn | null;
+  /** Its values are coming in: its bars grow with them. */
+  arrives?: boolean;
+}) {
   const counts = sketched === null ? null : countsOf(sketched.sketch);
   const top = Math.max(...(counts ?? []));
   return (
@@ -61,7 +68,7 @@ export function ColumnDrawing({ sketched }: { sketched: SketchedColumn | null })
         <span
           // biome-ignore lint/suspicious/noArrayIndexKey: each bar is its place
           key={at}
-          className="min-w-0 flex-1 rounded-t-[1px] bg-primary/30"
+          className={`min-w-0 flex-1 rounded-t-[1px] bg-primary/30 ${arrives ? "grow-bar" : ""}`}
           // What has some row is seen, however few they are.
           style={{ height: count === 0 ? 0 : `max(2px, ${(count / top) * 100}%)` }}
         />

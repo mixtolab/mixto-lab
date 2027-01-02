@@ -14,5 +14,10 @@ almost 4 s on a busy developer's machine.
 that do need more time. The five seconds of the others stay: they warn when something hangs. A test whose work
 grows with what is installed is given one when it is written. Only the tests of that file were measured.
 
+On 2027-01-02 it happened again with the panel of the bridge: one test drew it some 700 times, once for
+each control, data and size, and took 5.6 seconds on a busy machine. What can be told apart is not given
+more time: it is now one test for each control, which also says which one fails. The time limit is for what
+has to be seen all together.
+
 **Guarded by.** `apps/web/src/server/page-editor.test.ts`, where the limit is. Nothing yet finds another test
 that goes over the catalog with the default limit.

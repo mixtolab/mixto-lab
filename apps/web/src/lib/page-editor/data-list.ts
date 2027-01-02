@@ -28,6 +28,8 @@ export interface DataRow {
   readonly role: "measure" | "dimension";
   readonly unit: string | null;
   readonly note: RowNote | null;
+  /** It is calculated in each row with a formula (ADR 0520). */
+  readonly calculated?: boolean;
   /** What is put in a chart on touching it; `null` if there is nothing to put. */
   readonly datum: Datum | null;
   /** The measures of the model that already calculate it. */
@@ -38,9 +40,9 @@ export interface DataRow {
 
 export interface DataGroup {
   readonly key: string;
-  /** The measures of a model, or a table with its columns. */
-  readonly kind: "measures" | "table";
-  /** `null` in the measures: whoever draws it names them. */
+  /** The measures of a model, its sets, or a table with its columns. */
+  readonly kind: "measures" | "sets" | "table";
+  /** `null` in the measures and the sets: whoever draws it names them. */
   readonly label: string | null;
   readonly description: string | null;
   /** The dataset its rows are; `null` in the measures or if the person does not see it. */
@@ -65,6 +67,7 @@ const columnRow = (
     role: roleOf(datum),
     unit: column.unit ?? null,
     note: column.hidden === true ? "hidden" : null,
+    ...(column.calculated === true ? { calculated: true } : {}),
     datum: column.hidden === true ? null : datum,
   };
 };
@@ -132,7 +135,10 @@ export function modelGroups(
       const key = `t:${table.name}:${column.name}`;
       const own = byColumn.get(at(table.name, column.name)) ?? [];
       if (own.length > 0) {
-        return own.map((field) => fieldRow(field, `${key}:${field.name}`, column.name));
+        return own.map((field) => ({
+          ...fieldRow(field, `${key}:${field.name}`, column.name),
+          ...(column.calculated === true ? { calculated: true } : {}),
+        }));
       }
       const datum: Datum = { kind: "loose", model, table: from, column };
       const hidden = column.hidden === true;
@@ -150,6 +156,7 @@ export function modelGroups(
           role: roleOf(datum),
           unit: column.unit ?? null,
           note: hidden ? "hidden" : isJoin(model, datum) ? "joins" : null,
+          ...(column.calculated === true ? { calculated: true } : {}),
           datum: hidden ? null : datum,
           ...(hidden || adding.length === 0 ? {} : { measures: adding }),
         },

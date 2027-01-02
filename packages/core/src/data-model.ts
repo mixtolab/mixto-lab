@@ -24,8 +24,11 @@ import {
   checkModelFormulaKinds,
   checkModelFormulas,
   type DataModelAggregateMeasure,
+  dataModelColumnTable,
   isFormulaMeasure,
+  isPlainMeasure,
   type ModelFormulaKinds,
+  measureBases,
 } from "./data-model-formulas";
 import {
   DATASET_COLUMN_LABEL_MAX_LENGTH,
@@ -68,6 +71,11 @@ export const DATA_MODEL_MAX_RELATIONS = 300;
 export const DATA_MODEL_MAX_DIMENSIONS = 1000;
 export const DATA_MODEL_MAX_HIERARCHIES = 100;
 export const DATA_MODEL_MAX_MEASURES = 1000;
+export const DATA_MODEL_MAX_SETS = 50;
+/** Sets that go together on a measure or on a question. */
+export const DATA_MODEL_MAX_SETS_TOGETHER = 5;
+/** The longest stretch a set can look back. */
+export const DATA_MODEL_SET_MAX_DAYS = 366;
 /** Columns of a key, or column pairs of a relationship. */
 export const DATA_MODEL_MAX_KEY_COLUMNS = 8;
 /** Dates of a table besides its own. */
@@ -227,6 +235,16 @@ const dimensionSchema = z.strictObject({
   date: z.enum(DATA_MODEL_DATE_KINDS).optional(),
 });
 
+/** Version 3: a cut can go by what another column of its table says. */
+const dimensionV3Schema = dimensionSchema.extend({
+  /**
+   * The column its values go by, when their own order says nothing: the days of the week by their number,
+   * the sizes by their place (ADR 0462). It is of the same table. It is not for a date, which already has
+   * its order.
+   */
+  orderBy: column.optional(),
+});
+
 const hierarchySchema = z.strictObject({
   ...described,
   /** Dimensions, from the most general to the most detailed. */
@@ -337,6 +355,29 @@ const formulaMeasureSchema = z.strictObject({
   overTime: z.enum(DATA_MODEL_OVER_TIME).optional(),
 });
 
+// ── Sets ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Some of the values of a dimension: those that have a figure in the period that is looked at and, if
+ * the question compares, also in the other one (ADR 0430). «The stores that sold in both» is one. Which
+ * ones they are is known on asking: it depends on the period, and not on what else is filtered.
+ */
+const setSchema = z.strictObject({
+  ...described,
+  /** Whose values they are: the store, the customer. */
+  dimension: nameSchema,
+  /** The measure each of them has to have. A zero is not having it. */
+  has: nameSchema,
+  /**
+   * A shorter period is looked at from this many days back to its end: on a holiday almost no store
+   * sells, and that does not make it a closed one.
+   */
+  atLeastDays: z.number().int().min(2).max(DATA_MODEL_SET_MAX_DAYS).optional(),
+});
+
+/** Only with the rows of those sets. All of them hold. */
+const withinSets = z.array(nameSchema).min(1).max(DATA_MODEL_MAX_SETS_TOGETHER).optional();
+
 // ── Time, rates and open tables ────────────────────────────────────────────────────────
 
 const timeSchema = z.strictObject({
@@ -418,23 +459,38 @@ export const dataModelV2Schema = z.strictObject({
   rates: ratesV2Schema.optional(),
 });
 
+/** Version 3 adds the sets, a measure that looks only at them, and the order of a cut. */
+export const dataModelV3Schema = z.strictObject({
+  ...dataModelV2Schema.shape,
+  dimensions: z.record(nameSchema, dimensionV3Schema),
+  measures: z.record(
+    nameSchema,
+    z.union([
+      measureSchema.extend({ sets: withinSets }),
+      formulaMeasureSchema.extend({ sets: withinSets }),
+    ]),
+  ),
+  sets: z.record(nameSchema, setSchema).optional(),
+});
+
 /**
  * Today's shape: the one `dataModelDocument.parse` returns and the one that travels to the screens.
  */
-export const dataModelSchema = dataModelV2Schema;
+export const dataModelSchema = dataModelV3Schema;
 
 export type DataModel = z.output<typeof dataModelSchema>;
 export type DataModelTable = DataModel["tables"][string];
 export type DataModelRelation = DataModel["relations"][string];
 export type DataModelDimension = DataModel["dimensions"][string];
 export type DataModelMeasure = DataModel["measures"][string];
+export type DataModelSet = NonNullable<DataModel["sets"]>[string];
 
 export const dataModelDocument = defineDocument({
   kind: "data-model",
-  versions: { 1: dataModelV1Schema, 2: dataModelV2Schema },
+  versions: { 1: dataModelV1Schema, 2: dataModelV2Schema, 3: dataModelV3Schema },
   current: dataModelSchema,
-  // What is new is optional: a version 1 model says exactly the same in version 2.
-  upgrades: { 1: (previous) => previous },
+  // What is new is optional: an earlier model says exactly the same in the next version.
+  upgrades: { 1: (previous) => previous, 2: (previous) => previous },
 });
 
 /** A newly created model: nothing declared. */
@@ -502,6 +558,10 @@ export const DATA_MODEL_PROBLEM_REASONS = [
   "date_in_key",
   /** A snapshot table as calendar or as rates. */
   "wrong_table_kind",
+  /** A date that says by which column it goes: it goes by itself. */
+  "order_of_dates",
+  /** A cut that goes by its own column. */
+  "order_by_itself",
   /**
    * A measure over snapshots that does not say how it is put together over time, or one over
    * movements that does.
@@ -519,6 +579,16 @@ export const DATA_MODEL_PROBLEM_REASONS = [
    * two of them.
    */
   "ambiguous_path",
+  // Of a set.
+  /** A measure looks at a set the model does not have. `params.name`. */
+  "unknown_set",
+  /** A set of dates, or of what the calendar says of them: the period is already what is looked at. */
+  "set_of_dates",
+  /**
+   * The measure a set asks for looks at a set itself, at the other period or at the rows before: which
+   * values the set has would depend on itself or on the order. `params.name`.
+   */
+  "set_measure_not_plain",
   // Of a measure by formula. The other reasons are those of the language
   // (`FORMULA_PROBLEM_REASONS`).
   /** No table reaches all those that a summary names. `params.tables`. */
@@ -533,6 +603,14 @@ export const DATA_MODEL_PROBLEM_REASONS = [
    * as if they were one number.
    */
   "currency_not_used",
+  /**
+   * It is shown as an amount and nothing of what it reads is one: it divides two counts, or the column it adds
+   * up is not marked as an amount in its dataset.
+   */
+  "not_an_amount",
+  /** It is shown in something other than what it gives: kilos as boxes, an amount as a percentage.
+   * `params.expected`, `params.actual`. */
+  "shown_in_another_unit",
   // Against the datasets (`checkDataModelDatasets`).
   /** The dataset is not there, has no published version or whoever is checking does not see it. */
   "unknown_dataset",
@@ -957,6 +1035,11 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
     useTable(dimension.table, ["dimensions", name, "table"]);
     readable(dimension.date, ["dimensions", name, "date"]);
     if (time?.dimension === name) bad(["dimensions", name], "duplicate_name", { name });
+    if (dimension.orderBy !== undefined) {
+      const at = ["dimensions", name, "orderBy"];
+      if (dimension.date !== undefined) bad(at, "order_of_dates", { name });
+      else if (dimension.orderBy === dimension.column) bad(at, "order_by_itself", { name });
+    }
   }
   for (const [name, hierarchy] of Object.entries(model.hierarchies)) {
     const at = ["hierarchies", name, "levels"];
@@ -995,6 +1078,44 @@ export function checkDataModel(model: DataModel): DataModelProblem[] {
   }
 
   checkModelFormulas(model, { bad, ...routes });
+
+  // Sets, and the measures that look only at them.
+  for (const [name, { dimension, has }] of Object.entries(model.sets ?? {})) {
+    const at = ["sets", name];
+    const found = own(dimensions, dimension);
+    const common = time?.dimension === dimension;
+    if (!found && !common) bad([...at, "dimension"], "unknown_dimension", { name: dimension });
+    else if (common || found?.table === calendar?.table) {
+      bad([...at, "dimension"], "set_of_dates", { name: dimension });
+    }
+    if (!Object.hasOwn(measures, has)) {
+      bad([...at, "has"], "unknown_name", { name: has, table: null });
+      continue;
+    }
+    if (!isPlainMeasure(model, has)) bad([...at, "has"], "set_measure_not_plain", { name: has });
+    else if (found) {
+      for (const base of measureBases(model, has, routes.reaches)) {
+        reach(base, found.table, [...at, "dimension"]);
+      }
+    }
+  }
+  for (const [name, { sets }] of Object.entries(measures)) {
+    if (sets === undefined) continue;
+    const at = ["measures", name, "sets"];
+    noRepeats(sets, at);
+    sets.forEach((one, i) => {
+      const set = own(model.sets, one);
+      if (!set) {
+        bad([...at, i], "unknown_set", { name: one });
+        return;
+      }
+      const dimension = own(dimensions, set.dimension);
+      if (!dimension) return;
+      for (const base of measureBases(model, name, routes.reaches)) {
+        reach(base, dimension.table, [...at, i]);
+      }
+    });
+  }
 
   // Time, rates and open tables. Not an offset: there are engines that read its sign backwards, and
   // it knows nothing about daylight saving changes.
@@ -1063,6 +1184,7 @@ function mapSizeProblems(raw: unknown): DataModelProblem[] {
   cap(raw.relations, ["relations"], DATA_MODEL_MAX_RELATIONS);
   cap(raw.dimensions, ["dimensions"], DATA_MODEL_MAX_DIMENSIONS);
   cap(raw.hierarchies, ["hierarchies"], DATA_MODEL_MAX_HIERARCHIES);
+  cap(raw.sets, ["sets"], DATA_MODEL_MAX_SETS);
   for (const [name, measure] of cap(raw.measures, ["measures"], DATA_MODEL_MAX_MEASURES)) {
     const formula = isMap(measure) && isMap(measure.value) ? measure.value.formula : undefined;
     if (!fitsFormulaLimits(formula)) {
@@ -1175,10 +1297,6 @@ function aggregable(agg: ColumnAggregation, asNumber: boolean): readonly Dataset
 const IN_FORMULA: readonly DatasetColumnType[] = DATASET_COLUMN_TYPES.filter(
   (type) => type !== "binary",
 );
-
-/** The table of the column that a measure puts together. */
-export const dataModelColumnTable = (measure: DataModelAggregateMeasure): string =>
-  ("columnTable" in measure.value ? measure.value.columnTable : undefined) ?? measure.table;
 
 /**
  * What a measure that puts together a column delivers: its type, and what it is in according to the
@@ -1375,6 +1493,9 @@ export function checkDataModelDatasets(
     const at = ["dimensions", name];
     const found = use(dimension.table, dimension.column, [...at, "column"], expected);
     declared(dimension.table, found, [...at, "date"]);
+    const { orderBy } = dimension;
+    // A date is fine as it comes: two are only told which goes first.
+    if (orderBy !== undefined) use(dimension.table, orderBy, [...at, "orderBy"], ORDERED);
   }
   for (const [name, measure] of Object.entries(model.measures)) {
     if (isFormulaMeasure(measure)) continue;

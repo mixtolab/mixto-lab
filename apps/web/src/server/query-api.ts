@@ -10,7 +10,7 @@ import {
 } from "@mixto/core";
 import { z } from "zod";
 import { dateSuggestionDto } from "@/lib/dataset-api";
-import { rowLooks } from "@/lib/dataset-table/looks-api";
+import { rowLooks, seenDatetimes } from "@/lib/dataset-table/looks-api";
 import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
@@ -59,6 +59,11 @@ export const runBodySchema = z.union([
     unasked: z.boolean().optional(),
     /** Only the rows that say this, looked for in all of them (ADR 0392). */
     looks: rowLooks.optional(),
+    /**
+     * What the date and time columns of the rows being seen bring: those of a calculated column are only known from
+     * them (ADR 0520).
+     */
+    datetimes: seenDatetimes.optional(),
   }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);
@@ -88,7 +93,8 @@ export function targetOf(
 /**
  * What comes out: the rows by position, each value already in its common form, and where they came
  * from. Nothing else (neither the built text nor the parameter values). A sensitive column that
- * arrives empty to whoever asks says so with `masked` (ADR 0032).
+ * arrives empty to whoever asks says so with `masked` (ADR 0032), and one that the table calculates with a formula,
+ * with `calculated` (ADR 0520).
  */
 export const runResultSchema = z.strictObject({
   /** Only direct previews can carry an unconfirmed review. */
@@ -99,6 +105,7 @@ export const runResultSchema = z.strictObject({
       name: z.string(),
       type: z.enum(DATASET_COLUMN_TYPES),
       masked: z.literal(true).optional(),
+      calculated: z.literal(true).optional(),
     }),
   ),
   rows: z.array(z.array(z.unknown()).readonly()).readonly(),

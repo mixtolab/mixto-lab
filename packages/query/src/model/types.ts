@@ -34,8 +34,15 @@ export interface ModelPlace {
    * The query that delivers its rows there, with the fixed values the model gives its parameters,
    * built with its first placeholder at `firstParameter` (`compileQuery`). Two tables of the model
    * can read the same dataset with different values: `table` says for which it is built.
+   *
+   * `columns`: every column that is going to be read of it. Those the dataset calculates (ADR 0520) come only if
+   * they are there; with one of them, the others that are not there may not come.
    */
-  readonly compile: (firstParameter: number, table: string) => CompiledQuery;
+  readonly compile: (
+    firstParameter: number,
+    table: string,
+    columns: ReadonlySet<string>,
+  ) => CompiledQuery;
 }
 
 /**
@@ -131,5 +138,9 @@ export interface ModelEngineInput {
    * there is none with that name. The caller reads the own calendar with the permissions of whoever asks.
    */
   readonly comparisonRule: (name: string, range: DateRange) => Promise<ModelComparisonRule | null>;
+  /**
+   * Runs a statement. What does not depend on each other is asked at once (ADR 0437): whoever gives it
+   * decides how many run at a time.
+   */
   readonly run: (statement: ModelStatement) => Promise<ModelStatementResult>;
 }

@@ -174,6 +174,9 @@ export function beginRead(schema: string, timeoutMs: number): string {
     // A cursor is planned, by default, to deliver the first rows fast. Here all the requested ones
     // are read: it is planned like any query.
     "set local cursor_tuple_fraction = 1",
+    // The server compiles to machine code what it believes expensive, and here that is almost everything: what it
+    // spends compiling is not won back even reading millions of rows (ADR 0479).
+    "set local jit = off",
     "select 1",
   ].join("; ");
 }

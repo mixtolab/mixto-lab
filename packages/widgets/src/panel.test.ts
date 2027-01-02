@@ -1,13 +1,16 @@
 /** What is configured on screen (ADR 0329): each option with the control its schema asks for. */
+import { PAGE_NAME_PATTERN } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   conditionHolds,
+  isFilled,
   optionFieldRef,
   optionPaths,
   type PanelSeries,
   panelControl,
   panelMisfits,
+  placedControl,
   seriesLists,
   type WidgetPanel,
 } from "./index";
@@ -172,10 +175,77 @@ describe("the control of an option", () => {
     expect(goals?.kind === "items" && goals.fields.label).toMatchObject({ required: false });
   });
 
+  it("does not ask for what identifies each one: the editor writes it (ADR 0436)", () => {
+    const named = (key: object) =>
+      z.toJSONSchema(
+        z.strictObject({
+          rooms: z.array(z.strictObject({ key, label: z.string().min(1).max(40) } as never)).max(9),
+        }),
+        { io: "input", target: "draft-2020-12" },
+      );
+    const control = panelControl(named(z.string().regex(PAGE_NAME_PATTERN)), "rooms");
+    expect(control).toMatchObject({ kind: "items", identity: "key" });
+    expect(control?.kind === "items" ? Object.keys(control.fields) : []).toEqual(["label"]);
+    // One that may be left out, or with a form of its own, somebody has to write.
+    const loose = z.string().regex(PAGE_NAME_PATTERN).default("a");
+    expect(panelControl(named(loose), "rooms")).toBeNull();
+    expect(panelControl(named(z.string().regex(/^#/)), "rooms")).toBeNull();
+  });
+
   it("is none for what cannot be changed with one: a reference, or what does not exist", () => {
     expect(panelControl(options, "source")).toBeNull();
     expect(panelControl(options, "color")).toBeNull();
     expect(panelControl(null, "legend")).toBeNull();
+  });
+});
+
+describe("a list that says which ones there are (ADR 0466)", () => {
+  const offering = z.toJSONSchema(
+    z.strictObject({
+      offers: z
+        .array(z.enum(["day", "week", "month"]))
+        .min(1)
+        .max(3)
+        .default(["week", "day"]),
+      names: z.array(z.string()).default([]),
+      on: z.boolean().default(true),
+    }),
+    { io: "input", target: "draft-2020-12" },
+  );
+  const of = (options: readonly string[], picks: readonly string[]): WidgetPanel => ({
+    sections: [{ label, options }],
+    picks,
+  });
+  const wrong = (options: readonly string[], picks: readonly string[], elsewhere: string[]) =>
+    panelMisfits(of(options, picks), {
+      slots: {},
+      extra: {},
+      options: offering,
+      paths: new Set(optionPaths(offering)),
+      compares: false,
+      elsewhere,
+    }).map(({ path, kind }) => `${kind} ${path.join("/")}`);
+
+  it("is one yes or no for each, in the order of its values and with the fewest it admits", () => {
+    expect(placedControl(of(["offers"], ["offers"]), offering, "offers")).toEqual({
+      kind: "set",
+      values: ["day", "week", "month"],
+      minimum: 1,
+      maximum: 3,
+      fallback: ["day", "week"],
+    });
+    // Without saying it, it goes by place with the fields of a slot.
+    expect(placedControl(of([], []), offering, "offers")).toMatchObject({ kind: "values" });
+  });
+
+  it("goes in a section, and is a list of a few values", () => {
+    expect(wrong(["offers"], ["offers"], ["names", "on"])).toEqual([]);
+    expect(wrong(["offers"], [], ["names", "on"])).toEqual(["misfit sections/0/options/0"]);
+    expect(wrong(["names", "on"], ["names", "on"], ["offers"])).toEqual([
+      "misfit sections/0/options/0",
+      "misfit sections/0/options/1",
+    ]);
+    expect(wrong([], ["offers"], ["offers", "names", "on"])).toEqual(["misfit picks/0"]);
   });
 });
 
@@ -338,6 +408,55 @@ describe("a panel and its type", () => {
     expect(misfits({ gray: { names: { option: "strokes", is: "dotted" } } })).toEqual([
       "misfit gray/names",
     ]);
+  });
+});
+
+describe("what only does something with the slots filled in a way (ADR 0441)", () => {
+  const split = [[{ slot: "projection", from: 1 }], [{ slot: "values", from: 2 }]] as const;
+  const filled =
+    (counts: Readonly<Record<string, number>>) =>
+    (slot: string): number =>
+      counts[slot] ?? 0;
+
+  it("is enough with one of the ways, and of each one everything has to hold", () => {
+    expect(isFilled(split, filled({ values: 1 }))).toBe(false);
+    expect(isFilled(split, filled({ values: 2 }))).toBe(true);
+    expect(isFilled(split, filled({ values: 1, projection: 1 }))).toBe(true);
+    const alone = [
+      [
+        { slot: "values", from: 1, upTo: 1 },
+        { slot: "projection", upTo: 0 },
+      ],
+    ] as const;
+    expect(isFilled(alone, filled({ values: 1 }))).toBe(true);
+    expect(isFilled(alone, filled({ values: 1, projection: 1 }))).toBe(false);
+    expect(isFilled(alone, filled({ values: 2 }))).toBe(false);
+    expect(isFilled(alone, filled({}))).toBe(false);
+  });
+
+  it("a condition may also hold by it", () => {
+    const either = { option: "fill", is: "soft", orFilled: split } as const;
+    const holds = (fill: string, counts?: Readonly<Record<string, number>>) =>
+      conditionHolds(either, () => fill, counts ? { fieldsIn: filled(counts) } : {});
+    expect(holds("none", { values: 1 })).toBe(false);
+    expect(holds("none", { values: 3 })).toBe(true);
+    expect(holds("soft", { values: 1 })).toBe(true);
+    // Nobody says how they are filled: only the option counts.
+    expect(holds("none")).toBe(false);
+  });
+
+  it("fits only with the slots and the options of the type, and with something to ask", () => {
+    expect(misfits({ filled: { fill: split } })).toEqual([]);
+    expect(misfits({ filled: { logo: split } })).toEqual(["misfit filled/logo"]);
+    for (const fill of [
+      { slot: "gone", from: 1 },
+      { slot: "values" },
+      { slot: "values", from: 2, upTo: 1 },
+    ]) {
+      expect(misfits({ filled: { fill: [[fill]] } })).toEqual(["misfit filled/fill"]);
+      const condition = { option: "legend", is: true, orFilled: [[fill]] };
+      expect(misfits({ when: { fill: condition } })).toEqual(["misfit when/fill"]);
+    }
   });
 });
 

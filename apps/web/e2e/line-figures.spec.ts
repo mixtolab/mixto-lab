@@ -44,7 +44,8 @@ test("each day has its figure, and a comparison and a measure are chosen", async
   await expect(against(versus("Goal"))).toBeVisible();
   // The goal stops on the ninth day: from there on there is nothing to say, and it is said.
   await expect(row(versus("Goal")).getByRole("cell").last()).toHaveText("–");
-  await expect(cell.getByText(es.widgets.figures.partial)).toBeVisible();
+  const [partial = ""] = es.widgets.figures.partial.split(":");
+  await expect(cell.getByText(partial)).toBeVisible();
 
   const withGoal = await painted(cell);
   await cell.getByRole("button", { name: versus("Other") }).press("Enter");

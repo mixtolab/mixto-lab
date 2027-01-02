@@ -138,6 +138,17 @@ export interface DrawnPiece {
 /** The drawing of a chart, to put a loose point on it. */
 const drawingOf = (chart: ReturnType<typeof init>): Drawing => chart.getZr() as unknown as Drawing;
 
+/**
+ * Puts everything on its canvases again, also what did not change: the library takes for painted what it
+ * already painted once.
+ */
+function repaintAll(chart: ReturnType<typeof init>): void {
+  const { painter } = chart.getZr() as unknown as {
+    readonly painter: { refresh(what: { paintAll: boolean }): void };
+  };
+  painter.refresh({ paintAll: true });
+}
+
 /** A curve written as in CSS: the library reads it, although its types only name its own. */
 const cssEasing = (easing: string) => easing as NonNullable<NonNullable<Moves>["easing"]>;
 
@@ -206,4 +217,18 @@ const words = (
     z: 9,
   });
 
-export { block, cssEasing, dot, drawingOf, env, init, level, stem, textWidth, under, use, words };
+export {
+  block,
+  cssEasing,
+  dot,
+  drawingOf,
+  env,
+  init,
+  level,
+  repaintAll,
+  stem,
+  textWidth,
+  under,
+  use,
+  words,
+};

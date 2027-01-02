@@ -47,7 +47,7 @@ export function Told({
       </span>
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span
-          className={`numeric line-clamp-2 min-w-0 break-words font-figure text-foreground ${said.figure.length > LONG ? "text-heading" : small ? "text-body-large" : "text-display-small"}`}
+          className={`numeric line-clamp-2 min-w-0 break-words font-figure text-foreground ${small || said.figure.length > LONG ? "text-body-large" : "text-display-small"}`}
         >
           {said.figure}
         </span>

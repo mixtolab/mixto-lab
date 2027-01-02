@@ -19,6 +19,7 @@ import { type Database, page, workspace } from "@mixto/db";
 import { calendarDateIn } from "@mixto/query";
 import { type PreparedWidget, preparePageWidgets } from "@mixto/widgets";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { lendControls } from "@/lib/viewer/beside-controls";
 import type {
   ViewFrame,
   ViewInteraction,
@@ -29,7 +30,7 @@ import type {
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { resolveVariables, type VariableResolution } from "@/lib/viewer/variables-resolve";
 import { defaultValues, visibleWidgets } from "@/lib/viewer/visibility";
-import { dataFingerprint, pagePeriodDates } from "./page-data";
+import { dataFingerprint, pagePeriodDates, type WidgetWholes } from "./page-data";
 import { getPage, getPageVersion, openPageDraft, type PageDeps, type PageTarget } from "./pages";
 
 const notFound = () => new AppError("not_found", "Page not found");
@@ -46,6 +47,8 @@ export interface PublishedPage {
    * the image route reads the address the author wrote (ADR 0212).
    */
   readonly shownWidgets: readonly PageWidget[];
+  /** The wholes each widget may need from its source, by its id (ADR 0403). */
+  readonly wholes?: WidgetWholes | undefined;
   /** The value of each page variable it is drawn with, already checked against its type. */
   readonly variables: PageVariableValues;
   /** What the check of some widget threw, for the log. */
@@ -210,7 +213,9 @@ export function viewVariables(
       choices:
         variable.type === "field"
           ? variable.choices.map((c) => ({ field: c.field, label: c.label ?? c.field }))
-          : [],
+          : variable.type === "choice"
+            ? (variable.choices ?? []).map((c) => ({ field: c.value, label: c.label ?? c.value }))
+            : [],
     }));
 }
 
@@ -308,6 +313,9 @@ async function drawn(
   );
   const period = await periodOf(deps.db, target.workspaceId, declared, values);
   const written = new Map(editing ? versionsIn(document) : []);
+  const fits = new Set(
+    shown.flatMap((w) => (w.status === "ready" && w.controlsBeside ? [w.widget.id] : [])),
+  );
   return {
     kind: "published",
     name,
@@ -323,17 +331,20 @@ async function drawn(
       title: prepared.page.title,
       description: prepared.page.description ?? null,
       maxWidth: prepared.page.settings?.maxWidth ?? "full",
-      widgets: shown.map((w) => {
-        const view = viewWidget(w, slugs);
-        if (!editing || w.status !== "ready") return view;
-        return {
-          ...view,
-          ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget) } : {}),
-          ...(written.get(w.widget.id) === w.widget.typeVersion
-            ? {}
-            : { converted: convertedParts(w.widget) }),
-        };
-      }),
+      widgets: lendControls(
+        shown.map((w) => {
+          const view = viewWidget(w, slugs);
+          if (!editing || w.status !== "ready") return view;
+          return {
+            ...view,
+            ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget, w.wholes) } : {}),
+            ...(written.get(w.widget.id) === w.widget.typeVersion
+              ? {}
+              : { converted: convertedParts(w.widget) }),
+          };
+        }),
+        fits,
+      ),
       variables: viewVariables(declared, values),
       period,
       rejected: [...rejected].sort().map((name) => declared[name]?.label ?? name),
@@ -343,6 +354,11 @@ async function drawn(
       w.status === "ready" && hasData(w.widget) ? [w.widget] : [],
     ),
     shownWidgets: shown.flatMap((w) => (w.status === "ready" ? [w.widget] : [])),
+    wholes: new Map(
+      shown.flatMap((w) =>
+        w.status === "ready" && w.wholes ? [[w.widget.id, w.wholes] as const] : [],
+      ),
+    ),
     variables: values,
     errors: prepared.errors,
   };

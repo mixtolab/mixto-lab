@@ -468,9 +468,8 @@ export function TableTest({
       {rows.kind === "ready" ? (
         <div className="mt-2 h-50 overflow-hidden rounded-theme-large border">
           <ResultsGrid
-            columns={rows.answer.columns}
+            table={rows.answer}
             shown={shownColumns(rows.answer.columns, columns)}
-            rows={rows.answer.rows}
             environment={environment}
             onSelect={onColumn}
           />

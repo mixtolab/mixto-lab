@@ -3,6 +3,7 @@
  * columns the dataset says serve it. No widget type is named: a type takes part by the category it
  * declares and the slots it has, and its columns are the ones the gallery would start with.
  */
+import type { StartingQuestion } from "@mixto/widgets";
 import { emptyPageDocument } from "./document";
 import {
   addWidget,
@@ -37,6 +38,16 @@ export interface ProposedPiece {
 
 /** One figure, or all of them, is the same question: these kinds prefer the type that takes several. */
 const TAKES_ALL: readonly ProposedKind[] = ["indicators", "tables"];
+
+/**
+ * What is asked first of a kind with several types (`starts`, ADR 0369). Without it, the first would be the one whose
+ * name comes first, and a type that is installed later would change what is proposed.
+ */
+const ASKED_FIRST: Partial<Record<ProposedKind, StartingQuestion>> = {
+  // With dates, how it moves: a type that starts with names leaves it unsaid.
+  series: "over_time",
+  composition: "share",
+};
 
 const isDate = (column: EditorDataset["columns"][number]) =>
   column.type === "date" || column.type === "datetime";
@@ -118,6 +129,14 @@ export function proposePage(
     const several = (o: ProposedOption) => (o.type.data?.slots[0]?.max ?? 0) > 1;
     if (TAKES_ALL.includes(kind)) {
       found.sort((a, b) => Number(several(b)) - Number(several(a)));
+    }
+    const question = ASKED_FIRST[kind];
+    if (question !== undefined) {
+      const dates = new Set(dataset.columns.filter(isDate).map(({ name }) => name));
+      const asked = (o: ProposedOption) =>
+        o.type.starts?.question === question &&
+        (question !== "over_time" || dates.has(splitBy(o) ?? ""));
+      found.sort((a, b) => Number(asked(b)) - Number(asked(a)));
     }
     const [head, ...rest] = found;
     if (head === undefined) continue;

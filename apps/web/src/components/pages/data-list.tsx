@@ -161,7 +161,7 @@ function Written({ desk: { space }, writing: { model } }: { desk: DataDesk; writ
   const here = space.kind === "model" && space.model.id === model.id;
   return (
     <p
-      className={`flex h-8 items-center rounded-theme px-2.5 text-caption ${here ? "bg-primary/10 text-primary" : "border text-muted-foreground"}`}
+      className={`flex h-8 items-center md:h-7 rounded-theme px-2.5 text-caption ${here ? "bg-primary/10 text-primary" : "border text-muted-foreground"}`}
     >
       <span className="truncate">{here ? t("touch") : t("other", { model: model.name })}</span>
     </p>
@@ -175,14 +175,14 @@ function Where({ desk }: { desk: DataDesk }) {
   const button = "shrink-0 font-emphasis underline-offset-4 hover:underline";
   if (chart === null) {
     return (
-      <p className="flex h-8 items-center px-2 text-caption text-muted-foreground">
+      <p className="flex h-8 items-center md:h-7 px-2 text-caption text-muted-foreground">
         <span className="truncate">{t.rich("addedToNew", { b: strong })}</span>
       </p>
     );
   }
   return (
     <p
-      className={`flex h-8 items-center justify-between gap-3 rounded-theme px-2.5 text-caption ${here || waiting ? "bg-primary/10 text-primary" : "border text-muted-foreground"}`}
+      className={`flex h-8 items-center md:h-7 justify-between gap-3 rounded-theme px-2.5 text-caption ${here || waiting ? "bg-primary/10 text-primary" : "border text-muted-foreground"}`}
     >
       <span className="min-w-0 truncate">
         {waiting !== null

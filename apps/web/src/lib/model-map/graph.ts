@@ -59,18 +59,30 @@ export interface MapMeasure {
   readonly reads: readonly MapEnd[];
 }
 
+/** Who is in the period and in the one it is compared with (ADR 0430). */
+export interface MapSet {
+  readonly name: string;
+  readonly title: string;
+  /** Whose values they are; `null` if the model no longer has it. */
+  readonly of: MapEnd | null;
+  /** The measure each of them has to have. */
+  readonly has: string;
+}
+
 export interface ModelMap {
   /** The tables others look things up in, and those whose rows are counted. */
   readonly lookups: readonly MapTable[];
   readonly facts: readonly MapTable[];
   readonly joins: readonly MapJoin[];
   readonly measures: readonly MapMeasure[];
+  readonly sets: readonly MapSet[];
   readonly pages: readonly ModelPage[];
 }
 
 /** What is chosen on the map. */
 export type MapChoice =
   | { readonly kind: "measure"; readonly name: string }
+  | { readonly kind: "set"; readonly name: string }
   | { readonly kind: "table"; readonly name: string }
   | { readonly kind: "column"; readonly table: string; readonly column: string }
   | { readonly kind: "join"; readonly key: string }
@@ -142,7 +154,10 @@ function namedColumns(
       add(from, validity.at.column);
     }
   }
-  for (const { table, column } of Object.values(model.dimensions)) add(table, column);
+  for (const { table, column, orderBy } of Object.values(model.dimensions)) {
+    add(table, column);
+    if (orderBy !== undefined) add(table, orderBy);
+  }
   for (const { table, column } of pages.flatMap((one) => one.reads ?? [])) {
     if (column !== null && model.tables[table] !== undefined) add(table, column);
   }
@@ -288,6 +303,15 @@ export function modelMap(
         reads: readsOf(model, name),
       }))
       .sort((a, b) => order.compare(a.title, b.title) || order.compare(a.name, b.name)),
+    sets: Object.entries(model.sets ?? {}).map(([name, { label, dimension, has }]): MapSet => {
+      const cut = model.dimensions[dimension];
+      return {
+        name,
+        title: label ?? name,
+        of: cut === undefined ? null : { table: cut.table, column: cut.column },
+        has,
+      };
+    }),
     pages,
   };
 }
@@ -348,6 +372,13 @@ export function litBy(map: ModelMap, choice: MapChoice | null): ReadonlySet<stri
         pagesOf(one.name);
       }
       break;
+    case "set": {
+      const set = map.sets.find((one) => one.name === choice.name);
+      const has = map.measures.find((one) => one.name === set?.has);
+      if (set?.of) end(set.of);
+      if (has !== undefined) measure(has, has.reads);
+      break;
+    }
     case "table":
       table(choice.name);
       // Of what only counts its rows, the table is what is asked for.
@@ -387,6 +418,8 @@ export function stillThere(map: ModelMap, choice: MapChoice): boolean {
   switch (choice.kind) {
     case "measure":
       return map.measures.some((one) => one.name === choice.name);
+    case "set":
+      return map.sets.some((one) => one.name === choice.name);
     case "table":
       return tables.some((one) => one.name === choice.name);
     case "column":

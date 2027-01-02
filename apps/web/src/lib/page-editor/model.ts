@@ -17,6 +17,7 @@ import type {
   AskedOption,
   PanelConditionValue,
   PanelControl,
+  PanelFilled,
   PanelValueControl,
   StartDeclaration,
 } from "@mixto/widgets";
@@ -33,10 +34,16 @@ export interface EditorSlot {
   readonly max: number;
   readonly roles: readonly PageFieldRole[];
   readonly types: readonly DatasetColumnType[];
+  /** Its type draws what its figures are compared with. */
+  readonly compares?: true;
   /** Its fields are goals of those of another slot (ADR 0324). */
   readonly goalOf?: { readonly slot: string } | undefined;
   /** What goes by place with its fields (ADR 0388); absent, nothing does. */
   readonly alongside?: EditorAlongside;
+  /** What goes in it is told apart by its name: it is proposed before a date. */
+  readonly named?: true | undefined;
+  /** It may be missing, but a new widget starts with it. */
+  readonly proposed?: true | undefined;
 }
 
 export interface EditorAlongside {
@@ -97,6 +104,8 @@ export interface EditorCondition {
   readonly orCompared?: boolean | undefined;
   /** It also holds for a column of numbers, or for one that is not. */
   readonly orOf?: "numbers" | "names" | undefined;
+  /** It also holds with the slots of the widget filled in one of these ways. */
+  readonly orFilled?: PanelFilled | undefined;
   /** Another one that is enough when this one does not hold. */
   readonly or?: Omit<EditorCondition, "or"> | undefined;
 }
@@ -107,6 +116,8 @@ interface EditorPanelNames {
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
   /** It only does something while all of these hold. */
   readonly when: readonly EditorCondition[];
+  /** And with the slots of the widget filled in one of these ways; absent, with any of them. */
+  readonly filled?: PanelFilled | null;
   /** A color that, left on its own, is a gray: always, while this holds, or never (`null`). */
   readonly gray: EditorCondition | "always" | null;
   /** What a text left empty says it is worth; `null`, that the type decides it. */
@@ -150,6 +161,8 @@ export type EditorPanelOption = EditorPanelNames &
     readonly multiline?: boolean;
     /** A list whose order is seen: each one can be moved. */
     readonly ordered?: boolean;
+    /** Each one is an area of the container, with widgets inside: there is always one. */
+    readonly areas?: boolean;
   };
 
 /** A slot whose fields are configured one by one: the lines of a chart, or its bars. */
@@ -203,6 +216,13 @@ export interface EditorPanel {
   readonly asks?: readonly EditorAsk[];
 }
 
+/** The option with the areas of a container: what identifies each one and what it is called. */
+export interface EditorNamedAreas {
+  readonly option: string;
+  readonly key: string;
+  readonly label: string;
+}
+
 /** An installed widget type, with what is needed to add it to a page. */
 export interface EditorWidgetType {
   readonly type: string;
@@ -214,6 +234,8 @@ export interface EditorWidgetType {
   readonly icon?: string;
   /** The fixed areas of a container, where other widgets go; `null` for what is not one. */
   readonly areas?: readonly string[] | null;
+  /** A container whose areas are in an option, and whoever builds the page names them: the tabs. */
+  readonly areasFrom?: EditorNamedAreas | null;
   /** `null`: the type carries no data. */
   readonly data: {
     readonly required: boolean;
@@ -222,10 +244,14 @@ export interface EditorWidgetType {
     readonly model: boolean;
     /** It knows how to show the comparison with another period (ADR 0264). */
     readonly compare: boolean;
+    /** How many periods before the one chosen it starts looking at (ADR 0457); without it, none. */
+    readonly before?: number;
     /** The additional shape that draws how a measure is going over time, if it has one. */
     readonly trend: EditorTrend | null;
     /** The additional shape with the total of the measures, if it has one. */
     readonly totals: EditorTotals | null;
+    /** The wholes the source is asked for when it is over a model, by their name (ADR 0403). */
+    readonly wholes?: readonly string[];
     /** What is asked on choosing a comparison and on choosing a sparkline. */
     readonly asked: {
       readonly compare: readonly EditorAsked[];
@@ -239,10 +265,17 @@ export interface EditorWidgetType {
   readonly writes: readonly PageVariableType[];
   /** What of it is configured on screen; `null` if so far only in the code. */
   readonly panel?: EditorPanel | null;
-  /** Its events, and whether each one says which point was touched. */
-  readonly events?: Readonly<Record<string, { readonly point: boolean }>>;
+  /** Its events: what each one is called, whether it says which point was touched, and which field. */
+  readonly events?: Readonly<
+    Record<
+      string,
+      { readonly point: boolean; readonly fields?: boolean; readonly label?: LocalizedName }
+    >
+  >;
   /** The question it answers for whoever has chosen nothing yet (ADR 0369). */
   readonly starts?: StartDeclaration;
+  /** A new one is compared from the start, if its data has a period to do it with (ADR 0424). */
+  readonly startsCompared?: true;
   /** A control that returns variables to the page value (its `clear` event). */
   readonly clears?: boolean;
   /** The JSON schema of its options: to autocomplete and for their starting values. */
@@ -280,6 +313,8 @@ export interface EditorDataset {
     readonly unit?: string | null;
     readonly currency?: string | null;
     readonly dateUnit?: DatasetColumn["dateUnit"];
+    /** It is calculated in each row with a formula (ADR 0520). */
+    readonly calculated?: boolean;
     /** It is kept from everyone (ADR 0032): it is named, and nothing can be made with it. */
     readonly hidden?: boolean;
   }[];
@@ -358,6 +393,17 @@ export interface EditorModelField {
   readonly page?: true;
   /** One of its columns is kept from everyone: it is named, and nothing can be made with it. */
   readonly hidden?: boolean;
+  /** Of a metric: it looks at the other period, so it only says something in a chart that compares. */
+  readonly compares?: true;
+  /** Of a metric: it is only of who is in some set, by itself or by those it is made of. */
+  readonly within?: true;
+}
+
+/** A set of a model (ADR 0430): who is in the period and in the one it is compared with. */
+export interface EditorModelSet {
+  readonly name: string;
+  readonly label: string;
+  readonly description: string | null;
 }
 
 /** A table of a model: which dataset it is and what it is called there. */
@@ -371,6 +417,8 @@ export interface EditorModelTable {
   readonly reaches?: readonly string[];
   /** Its date, the one the common date cuts by. */
   readonly date?: string | null;
+  /** What its date is joined to: the day of a calendar is the day of each of its rows. */
+  readonly sameDate?: readonly EditorModelColumn[];
   /** Each date has all its rows again: they are not added up over time. */
   readonly snapshot?: boolean;
   /** Those of its dataset; absent if the person does not see it. */
@@ -387,6 +435,8 @@ export interface EditorModel {
   readonly tables?: readonly EditorModelTable[];
   /** The columns that only join one table with another. */
   readonly joins?: readonly EditorModelColumn[];
+  /** Its sets, in the order the model declares them. */
+  readonly sets?: readonly EditorModelSet[];
 }
 
 /** A page document as a plain object: it may not be valid yet. */

@@ -9,7 +9,8 @@
 import { iconButtonClass } from "@mixto/ui";
 import { ArrowLeft, ChevronUp } from "lucide-react";
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { FOOT_LOOK, FootPlace } from "./foot";
 
 export function Workbench({
   bar,
@@ -39,7 +40,7 @@ export function Workbench({
   /** What is being made with the data: it floats over the strip and what is being looked at. */
   over?: ReactNode;
   side: ReactNode;
-  /** The middle goes edge to edge, and scrolls on its own. */
+  /** The middle goes edge to edge, and scrolls on its own: it takes all the room that is left. */
   flush?: boolean;
   /** Another one is open over it: it stays as it was, without being seen. */
   hidden?: boolean;
@@ -47,36 +48,50 @@ export function Workbench({
   dropping?: Pick<ComponentProps<"div">, "onDragOver" | "onDragLeave" | "onDrop">;
   children: ReactNode;
 }) {
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  // Without room for the three parts it is the screen that scrolls, and what is left of it is for the middle.
+  const fills = flush ? "max-lg:flex max-lg:flex-1 max-lg:flex-col" : "";
+  const below = flush
+    ? "max-lg:pb-[calc(var(--spacing)*11+env(safe-area-inset-bottom))]"
+    : "max-lg:pb-14";
   return (
     // `data-workbench`: the frame of the app gives it the whole screen.
     <div
       data-workbench
       hidden={hidden}
-      className="flex flex-col lg:h-dvh lg:overflow-hidden [&[hidden]]:hidden"
+      className={`flex flex-col lg:h-dvh lg:overflow-hidden [&[hidden]]:hidden ${flush ? "max-md:min-h-[calc(100dvh-var(--spacing)*12)] md:max-lg:min-h-dvh" : ""}`}
       {...dropping}
     >
       {bar}
-      <div className="min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[19rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)]">
+      <div
+        className={`min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)] ${fills}`}
+      >
         <div
-          className={`min-h-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r ${listed ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:overflow-hidden max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-16" : "max-lg:hidden"}`}
+          className={`min-h-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r ${listed ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:overflow-hidden max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-13" : "max-lg:hidden"}`}
         >
           {list}
         </div>
-        <div className="sticky top-14 layer-sticky min-w-0 md:top-0 lg:relative lg:col-span-2 lg:col-start-2 lg:row-start-1">
+        <div className="sticky top-12 layer-sticky min-w-0 md:top-0 lg:relative lg:col-span-2 lg:col-start-2 lg:row-start-1">
           {strip}
           {over}
         </div>
         <div
-          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*28)] md:[--mx-sticky-top:calc(var(--spacing)*14)] lg:col-start-2 lg:row-start-2 lg:overscroll-contain lg:[--mx-sticky-top:0px] ${flush ? "lg:min-h-0" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
+          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:flex lg:min-h-0 lg:flex-col lg:[--mx-sticky-top:0px] lg:[--mx-sticky-bottom:0px] ${covered ? "max-lg:[--mx-sticky-bottom:52dvh]" : "max-lg:[--mx-sticky-bottom:calc(var(--spacing)*11+env(safe-area-inset-bottom))]"} ${fills}`}
         >
-          {children}
+          <div
+            className={`min-w-0 lg:min-h-0 lg:flex-1 lg:overscroll-contain ${flush ? "" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : below} ${fills}`}
+          >
+            <FootPlace value={foot}>{children}</FootPlace>
+          </div>
+          {/* What the screen has to say: it takes its room from below, so nothing above it moves. */}
+          <div ref={setFoot} data-mx-foot="" className={`${FOOT_LOOK} lg:static lg:shrink-0`} />
         </div>
         {side}
       </div>
       {listed || covered ? null : (
         <button
           type="button"
-          className="fixed inset-x-0 bottom-0 layer-nav flex h-[calc(var(--spacing)*11+env(safe-area-inset-bottom))] items-center justify-center gap-2 border-t bg-surface text-body font-emphasis text-surface-foreground pb-[env(safe-area-inset-bottom)] md:left-16 lg:hidden"
+          className="fixed inset-x-0 bottom-0 layer-nav flex h-[calc(var(--spacing)*11+env(safe-area-inset-bottom))] items-center justify-center gap-2 border-t bg-surface text-body font-emphasis text-surface-foreground pb-[env(safe-area-inset-bottom)] md:left-13 lg:hidden"
           onClick={onList}
         >
           {listName}
@@ -93,6 +108,7 @@ export function WorkbenchBar({
   backLabel,
   title,
   state,
+  said = null,
   tools,
   views,
   children,
@@ -103,6 +119,11 @@ export function WorkbenchBar({
   title: ReactNode;
   /** In a few words, how what is seen stands. */
   state: ReactNode;
+  /**
+   * What was just done and the state already shows: it is only heard. Its place is always there, or
+   * a screen reader would not say what arrives in it.
+   */
+  said?: string | null;
   /** Its small buttons; on a phone they go beside the title, where there is room. */
   tools: ReactNode;
   views: ReactNode;
@@ -110,8 +131,8 @@ export function WorkbenchBar({
   children: ReactNode;
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:h-13 lg:flex-nowrap lg:py-0">
-      <div className="flex min-w-0 grow basis-full items-center gap-1 lg:basis-0">
+    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:h-11 lg:flex-nowrap lg:py-0">
+      <div className="@container/bar flex min-w-0 grow basis-full items-center gap-1 lg:basis-0">
         {typeof back === "string" ? (
           <Link
             href={back}
@@ -133,10 +154,14 @@ export function WorkbenchBar({
           </button>
         )}
         {title}
-        <p className="ml-1.5 flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
+        {/* What it is called goes first: when they do not fit, this is what gives way. */}
+        <p className="ml-1.5 flex min-w-0 shrink-[99] items-center gap-1.5 overflow-hidden whitespace-nowrap text-caption text-muted-foreground">
           {state}
         </p>
-        <span className="ml-auto lg:hidden">{tools}</span>
+        <p role="status" className="sr-only">
+          {said}
+        </p>
+        <span className="ml-auto shrink-0 lg:hidden">{tools}</span>
       </div>
       {views}
       <div className="flex flex-1 items-center justify-end gap-1.5 lg:basis-0">

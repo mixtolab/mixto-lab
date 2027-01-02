@@ -22,6 +22,7 @@ import {
   errorKey,
   type ReadConfirmationAsk,
 } from "@/lib/dataset-client";
+import { datetimesSeen } from "@/lib/dataset-table/looking";
 import { shownColumns } from "@/lib/dataset-table/table-data";
 import { exampleOf } from "@/lib/dataset-table/write-value";
 import { workspaceHref } from "@/lib/nav";
@@ -146,6 +147,7 @@ export function DatasetView({
               source: "published",
               params: read.params,
               looks,
+              datetimes: answer === null ? {} : datetimesSeen(answer),
               skipDateReview: true,
               ...(confirmRead === undefined ? {} : { confirmRead }),
             },
@@ -317,7 +319,7 @@ export function DatasetView({
       }
       side={null}
     >
-      <div className="flex min-w-0 flex-col lg:h-full">
+      <div className="flex min-w-0 flex-col max-lg:flex-1 lg:h-full">
         <div className="flex shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 empty:hidden lg:max-h-2/5">
           {problem === null ? null : problem.kind === "confirm" ? (
             <ReadConfirmNotice
@@ -376,14 +378,13 @@ export function DatasetView({
             </button>
           </form>
         )}
-        <div className="relative min-h-0 max-lg:h-[70dvh] lg:flex-1">
+        <div className="relative min-h-0 flex-1 max-lg:min-h-60">
           {answer !== null && looks.base !== null ? (
-            <div className={`h-full ${reading || looks.seeking ? "opacity-50" : ""}`}>
+            <div className={`absolute inset-0 ${reading || looks.seeking ? "opacity-50" : ""}`}>
               <ResultsGrid
-                columns={looks.base.columns}
+                table={looks.base}
                 shown={shown}
-                rows={looks.base.rows}
-                sample={answer.rows}
+                sample={answer}
                 looks={looks}
                 environment={environment}
                 selected={selected}
@@ -413,7 +414,11 @@ function SeenColumn({ column, example }: { column: DatasetColumn; example: strin
   return (
     <StripLine>
       <div className="flex shrink-0 items-center gap-2">
-        <DataGlyph type={column.type} className="size-4 text-primary" />
+        <DataGlyph
+          type={column.type}
+          calculated={column.formula !== undefined}
+          className="size-4 text-primary"
+        />
         <span className="max-w-60 truncate font-strong">{column.label ?? column.name}</span>
         {column.label === null || column.label === column.name ? null : (
           <span className="max-w-40 truncate font-mono text-caption text-muted-foreground">

@@ -302,15 +302,29 @@ export function inTheModel(
       return [[name, { ...read.data, formula }]];
     }),
   );
+  /** The variables that choose among the measures of a model (ADR 0438). */
+  const choosing = new Set<string>();
   for (const widget of list(next.widgets)) {
     const { modelData } = record(widget);
     if (!isRecord(modelData)) continue;
+    for (const field of Object.values(record(modelData.slots)).flatMap(list)) {
+      if (isRecord(field)) choosing.add(String(field.name));
+    }
     if (Array.isArray(modelData.measures)) modelData.measures = modelData.measures.map(to);
     for (const one of list(modelData.sort)) if (isRecord(one)) one.field = to(one.field);
     if (!isRecord(modelData.slots)) continue;
     modelData.slots = Object.fromEntries(
       Object.entries(modelData.slots).map(([slot, fields]) => [slot, list(fields).map(to)]),
     );
+  }
+  for (const name of choosing) {
+    const variable = record(record(next.variables)[name]);
+    if (!Array.isArray(variable.choices)) continue;
+    variable.default = to(variable.default);
+    variable.choices = variable.choices.map((one) => ({
+      ...record(one),
+      field: to(record(one).field),
+    }));
   }
   return next;
 }

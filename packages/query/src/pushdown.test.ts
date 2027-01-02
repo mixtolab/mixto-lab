@@ -566,3 +566,47 @@ describe("una fuente que no acepta cualquier consulta dentro de otra (ADR 0288)"
     );
   });
 });
+
+describe("counting distinct values in two steps (ADR 0479)", () => {
+  const ORDERS = { ...NUMBERED, grouping: { ...GROUPING, ordersToCountDistinct: true as const } };
+  const source = { sql: "select * from t", params: [] };
+  const column = (name: string, type: "text" | "decimal" | "float" = "text") => ({ name, type });
+  const distinct = { agg: "count_distinct" as const, column: column("boleta") };
+  const added = { agg: "sum" as const, column: column("monto", "decimal") };
+  const zone = [column("zona")];
+  const written = (
+    keys: readonly ReturnType<typeof column>[],
+    measures: Extract<PushdownQuery["select"], { kind: "groups" }>["measures"],
+    extra: Partial<PushdownQuery> = {},
+    dialect: typeof DIALECT = ORDERS,
+  ) =>
+    compilePushdown(
+      { filters: [], select: { kind: "groups", keys, measures }, keepOrder: false, ...extra },
+      source,
+      dialect,
+      null,
+    ).sql;
+  const inSteps = (sql: string) => !sql.includes("COUNT(DISTINCT");
+
+  it("groups by the value first, with the partial totals of the rest", () => {
+    const sql = written(zone, [distinct, added, { agg: "count_rows", column: null }]);
+    expect(inSteps(sql)).toBe(true);
+    expect(sql).toContain("GROUP BY k0, v0");
+    expect(sql).toContain(
+      "COUNT(u) AS m0, SUM(q0) AS m1, CAST(COALESCE(SUM(q1), 0) AS bigint) AS m2",
+    );
+  });
+
+  it("only where it is less work, and where it gives the same", () => {
+    const other = { agg: "count_distinct" as const, column: column("sku") };
+    const rough = { agg: "sum" as const, column: column("tasa", "float") };
+    expect(inSteps(written([], [distinct]))).toBe(true);
+    expect(inSteps(written([], [distinct, added]))).toBe(false);
+    expect(inSteps(written(zone, [distinct, other]))).toBe(false);
+    expect(inSteps(written(zone, [distinct, rough]))).toBe(false);
+    expect(
+      inSteps(written(zone, [distinct], { minimum: { rows: 2, values: [], whole: false } })),
+    ).toBe(false);
+    expect(inSteps(written(zone, [distinct], {}, DIALECT))).toBe(false);
+  });
+});

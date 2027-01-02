@@ -132,7 +132,7 @@ export function DataTree({
       aria-label={t("label")}
       className="flex h-full min-h-0 flex-col bg-background text-body text-foreground"
     >
-      <div className="flex flex-col gap-2 px-2.5 pt-2.5 pb-2">
+      <div className="flex flex-col gap-1.5 px-2 pt-2 pb-1.5">
         <div className="flex items-center gap-1">
           <SpaceMenu
             spaces={spaces}
@@ -260,30 +260,31 @@ function Group({
 }) {
   const t = useTranslations("pages.data");
   const id = useId();
-  const measures = group.kind === "measures";
+  // What the model says, and not a table of it.
+  const own = group.kind !== "table";
   const Icon = sourceIcon(group.source);
-  const name = group.label ?? t("measures");
+  const name = group.label ?? t(group.kind === "sets" ? "sets" : "measures");
   return (
     <section
       aria-labelledby={id}
       data-current={look.current || undefined}
       className={look.dim ? "opacity-40" : ""}
     >
-      <div className="sticky top-0 layer-sticky flex h-9 items-center gap-1 bg-background md:h-8">
+      <div className="sticky top-0 layer-sticky flex h-9 items-center gap-1 bg-background md:h-7">
         <h3 id={id} className="flex min-w-0 flex-1">
           <button
             type="button"
             aria-expanded={open}
             disabled={fixed}
             title={group.description ?? name}
-            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-theme px-2 enabled:hover:bg-accent enabled:hover:text-accent-foreground ${look.current ? "text-primary" : ""}`}
+            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-theme px-1.5 md:h-7 enabled:hover:bg-accent enabled:hover:text-accent-foreground ${look.current ? "text-primary" : ""}`}
             onClick={onToggle}
           >
             <ChevronRight
               aria-hidden
               className={`size-3.5 shrink-0 text-muted-foreground motion-colors ${open ? "rotate-90" : ""}`}
             />
-            {measures ? null : (
+            {own ? null : (
               <Icon
                 aria-hidden
                 className={`size-4 shrink-0 ${look.current ? "" : "text-muted-foreground"}`}
@@ -294,7 +295,7 @@ function Group({
               <span className="max-w-full truncate font-strong">{name}</span>
               <span className="numeric text-caption font-regular text-muted-foreground">
                 {look.note ??
-                  (measures || group.rows.length === 0
+                  (own || group.rows.length === 0
                     ? ""
                     : t("columns", { count: group.rows.filter((row) => !row.counts).length }))}
               </span>
@@ -305,10 +306,18 @@ function Group({
       </div>
       {!open ? null : group.rows.length === 0 ? (
         <p className="px-2 pb-2 text-caption text-muted-foreground">
-          {t(measures ? "noMeasures" : group.datasetId === null ? "unseen" : "unread")}
+          {t(
+            group.kind === "measures"
+              ? "noMeasures"
+              : group.kind === "sets"
+                ? "noSets"
+                : group.datasetId === null
+                  ? "unseen"
+                  : "unread",
+          )}
         </p>
       ) : (
-        <ul className="pb-1.5">{children}</ul>
+        <ul className="pb-1">{children}</ul>
       )}
     </section>
   );
@@ -318,6 +327,7 @@ function Group({
 export function TreeRow({
   row,
   measure,
+  set = false,
   pressed,
   lit = false,
   beside,
@@ -332,6 +342,7 @@ export function TreeRow({
 }: {
   row: DataRow;
   measure: boolean;
+  set?: boolean;
   /** `undefined`: it is not something that is chosen. */
   pressed: boolean | undefined;
   /** It is on the way of what is chosen. */
@@ -350,19 +361,21 @@ export function TreeRow({
   children?: ReactNode;
 }) {
   const inUse = pressed === true || lit;
-  const shape = `flex h-touch min-w-0 flex-1 items-center gap-2 rounded-theme px-2 text-left md:h-7 ${quiet ? "text-muted-foreground" : ""}`;
+  const shape = `flex h-touch min-w-0 flex-1 items-center gap-2 rounded-theme px-2 text-left md:h-6.5 ${quiet ? "text-muted-foreground" : ""}`;
   const inside = (
     <>
       <DataGlyph
         type={row.type}
         measure={measure}
+        set={set}
         note={row.note}
+        calculated={row.calculated === true}
         className={inUse ? "text-primary" : "text-muted-foreground"}
       />
       <span className="min-w-0 flex-1 truncate">{row.label}</span>
       {beside === null ? null : (
         <span
-          className={`numeric max-w-1/2 shrink-0 truncate text-caption ${children === null ? "" : "pointer-coarse:pr-8 md:group-focus-within/row:pr-6 md:group-hover/row:pr-6"} ${inUse ? "text-primary" : "text-muted-foreground"}`}
+          className={`numeric max-w-5/9 shrink-0 truncate text-caption ${children === null ? "" : "pointer-coarse:pr-8 md:group-focus-within/row:pr-6 md:group-hover/row:pr-6"} ${inUse ? "text-primary" : "text-muted-foreground"}`}
         >
           {beside}
         </span>

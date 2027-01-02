@@ -15,7 +15,9 @@
  *
  * `runTool` does not throw: everything ends in a response for the agent.
  */
+
 import { type Logger, problemsFromZod, uuidv7 } from "@mixto/core";
+import { closestNames } from "@mixto/core/close-names";
 import {
   scopeAllows,
   TOOL_MAX_ROWS,
@@ -23,7 +25,6 @@ import {
   type ToolSource,
   toolSourcesSchema,
 } from "./manifest";
-import { closestNames } from "./names";
 import {
   missingPermission,
   type RegisteredTool,

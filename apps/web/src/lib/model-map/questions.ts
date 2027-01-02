@@ -15,6 +15,7 @@ import {
   type DataModelMeasure,
   type DataModelRelation,
   dataModelDateKinds,
+  dataModelOrderOf,
   usesComparison,
 } from "@mixto/core/data-model";
 import { namesIn } from "@mixto/core/formula";
@@ -26,8 +27,11 @@ import {
   removeDimension,
   removeMeasure,
   removeRelation,
+  removeSet,
   removeTable,
   usesOfDimension,
+  usesOfMeasure,
+  usesOfSet,
   usesOfTable,
 } from "@/lib/model-editor/document";
 
@@ -63,8 +67,11 @@ const inParts = <T>(all: readonly T[], size: number): T[][] =>
     all.slice(at * size, (at + 1) * size),
   );
 
-/** The model with only what joins its tables: what is put in it to ask cannot clash with anything. */
-const onlyTables = (model: DataModel): DataModel => ({
+/**
+ * The model with only what joins its tables: what is put in it to ask cannot clash with anything. Its sets
+ * go too: each one names a field and measures, and here there are none.
+ */
+const onlyTables = ({ sets: _sets, ...model }: DataModel): DataModel => ({
   ...model,
   dimensions: {},
   hierarchies: {},
@@ -181,20 +188,29 @@ export const formulaByDate = (
 });
 
 /** How many bars are drawn: of names, the others go together; of dates, the last ones. */
-export const TEST_BARS = { names: 8, dates: 12 } as const;
+export const TEST_BARS = { names: 8, ordered: 12, dates: 12 } as const;
 
-/** A measure by a cut. Those of a date come from the last one back. */
+/**
+ * A measure by a cut. Those of a date come from the last one back, and those that go by another column,
+ * as it says (ADR 0462); the others, from the largest.
+ */
 export function measureBy(model: DataModel, measure: string, cut: AskedCut): Asked {
   const dated = cut.level !== undefined;
+  const ordered = model.dimensions[cut.dimension]?.orderBy !== undefined;
   return {
     document: model,
     question: {
       measures: [measure],
       by: [cut],
       sort: [
-        dated ? { field: cut.dimension, direction: "desc" } : { field: measure, direction: "desc" },
+        dated || ordered
+          ? { field: cut.dimension, direction: dated ? "desc" : "asc" }
+          : { field: measure, direction: "desc" },
       ],
-      limit: { count: dated ? TEST_BARS.dates : TEST_BARS.names, rest: !dated },
+      limit: {
+        count: TEST_BARS[dated ? "dates" : ordered ? "ordered" : "names"],
+        rest: !dated,
+      },
     },
   };
 }
@@ -335,13 +351,21 @@ export function columnAsked(
     };
   }
   const rows = "value_rows";
+  const orderBy = dataModelOrderOf(model, table, column.name);
   const dated = column.type === "date" || column.type === "datetime";
   const date: { date?: DataModelDateKind } = dated
     ? { date: dataModelDateKinds(model)(table, column.name) ?? "local" }
     : {};
   const document: DataModel = {
     ...base,
-    dimensions: { each_value: { table, column: column.name, ...date } },
+    dimensions: {
+      each_value: {
+        table,
+        column: column.name,
+        ...date,
+        ...(orderBy === undefined ? {} : { orderBy }),
+      },
+    },
     measures: { [rows]: countOf(model, table) },
   };
   return {
@@ -356,22 +380,43 @@ export function columnAsked(
 
 // ── What is broken ─────────────────────────────────────────────────────────────────────
 
+/** What would be left pointing at nothing: the measures that look at a set, and the sets of a measure. */
+const usesOf = (model: DataModel, section: "measures" | "sets", name: string) =>
+  section === "sets"
+    ? usesOfSet(model, name)
+    : usesOfMeasure(model, name).filter((use) => use.kind === "set");
+
 /** Takes out of the model what depends on a piece, and the piece. */
 function without(model: DataModel, section: ProblemSection, name: string): DataModel {
   if (section === "relations") return removeRelation(model, name);
-  if (section === "measures") return removeMeasure(model, name);
+  if (section === "measures" || section === "sets") {
+    return usesOf(model, section, name).reduce(
+      (left, use) => without(left, use.kind === "set" ? "sets" : "measures", use.name),
+      section === "sets" ? removeSet(model, name) : removeMeasure(model, name),
+    );
+  }
   if (section === "hierarchies") {
     const { [name]: _gone, ...hierarchies } = model.hierarchies;
     return { ...model, hierarchies };
   }
   if (section === "dimensions") {
     return usesOfDimension(model, name).reduce(
-      (left, use) => (use.kind === "hierarchy" ? without(left, "hierarchies", use.name) : left),
+      (left, use) =>
+        use.kind === "hierarchy"
+          ? without(left, "hierarchies", use.name)
+          : use.kind === "set"
+            ? without(left, "sets", use.name)
+            : left,
       removeDimension(model, name),
     );
   }
   if (section !== "tables") return model;
-  const places = { relation: "relations", dimension: "dimensions", measure: "measures" } as const;
+  const places = {
+    relation: "relations",
+    dimension: "dimensions",
+    measure: "measures",
+    set: "sets",
+  } as const;
   return usesOfTable(model, name).reduce(
     (left, { kind, name: used }) => {
       if (kind === "calendar" || kind === "rates") return without(left, "document", used);

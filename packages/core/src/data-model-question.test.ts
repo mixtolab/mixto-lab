@@ -28,11 +28,46 @@ describe("la pregunta a un modelo", () => {
         filters: [],
         relations: [],
         currency: null,
+        sets: [],
+        setsPeriod: null,
         compare: null,
+        until: null,
+        before: null,
         sort: [],
         limit: null,
       },
     });
+  });
+
+  it("names its sets once each, and only those of the model (ADR 0430)", () => {
+    const withSet = validateDataModel({
+      ...JSON.parse(readFileSync(url, "utf8")),
+      schemaVersion: 3,
+      sets: { con_venta: { dimension: "sucursal", has: "lineas" } },
+    });
+    if (!withSet.ok) throw new Error(JSON.stringify(withSet.problems));
+    const asking = (sets: string[]) => {
+      const question = { model: MODEL, measures: ["venta"], sets };
+      const result = validateDataModelQuestion(question, withSet.model);
+      return result.ok ? [] : result.problems.map((p) => `${p.path} ${p.reason}`);
+    };
+    expect(asking(["con_venta"])).toEqual([]);
+    expect(asking(["con_venta", "con_venta"])).toEqual(["/sets/1 repeated"]);
+    expect(asking(["sin_venta", "constructor"])).toEqual([
+      "/sets/0 unknown_name",
+      "/sets/1 unknown_name",
+    ]);
+  });
+
+  it("orders by the figure and by what it changed, each once", () => {
+    const sort = [
+      { field: "venta", direction: "desc", part: "change" },
+      { field: "venta", direction: "desc" },
+    ];
+    expect(problems({ measures: ["venta"], sort })).toEqual([]);
+    expect(problems({ measures: ["venta"], sort: [...sort, sort[0]] })).toEqual([
+      "/sort/2/field repeated",
+    ]);
   });
 
   it("acepta una con todas sus partes", () => {
@@ -174,5 +209,18 @@ describe("la pregunta a un modelo", () => {
     expect(result.ok ? [] : result.problems).toEqual([
       { path: "/compare", reason: "time_required", params: {} },
     ]);
+    // Its sets have no other period either (ADR 0467); without one, they need no date.
+    const sets = (against: unknown, during: unknown = null) =>
+      validateDataModelQuestion(
+        { ...asked, compare: null, setsPeriod: { against, during } },
+        timeless,
+      );
+    expect(sets(compare)).toMatchObject({
+      problems: [{ path: "/setsPeriod", reason: "time_required" }],
+    });
+    expect(sets(null, ["2026-09-01", "2026-09-30"])).toMatchObject({
+      problems: [{ path: "/setsPeriod", reason: "time_required" }],
+    });
+    expect(sets(null).ok).toBe(true);
   });
 });

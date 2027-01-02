@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 7,
+  "parameters": [
+    {
+      "name": "periodo",
+      "label": "Período de compra",
+      "required": true,
+      "type": "date_range",
+      "default": {
+        "kind": "relative",
+        "preset": "this_month",
+        "days": null,
+        "previous": false
+      },
+      "validation": {
+        "maxDays": 400
+      },
+      "column": "fecha_compra"
+    }
+  ],
+  "columns": [
+    {
+      "name": "fecha_compra",
+      "type": "date",
+      "label": "Compra",
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "fecha_alta",
+      "type": "date",
+      "label": "Alta",
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "venta",
+      "type": "decimal",
+      "label": null,
+      "format": "currency",
+      "decimals": 2,
+      "currency": null,
+      "unit": null,
+      "role": "measure"
+    }
+  ],
+  "references": [],
+  "summaryOf": null
+}

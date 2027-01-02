@@ -111,11 +111,37 @@ describe("cuándo una medida pasa a calcular otra cosa", () => {
     expect(basis(changed, "filas")).toEqual(basis(model, "filas"));
   });
 
-  it("pasar de la versión 1 a la 2 no la cambia", () => {
+  it("when one of its sets looks at something else (ADR 0430)", () => {
+    const within = (set: Record<string, unknown>) =>
+      read({
+        schemaVersion: 3,
+        measures: { ...BASE.measures, venta_zona: { ...BASE.measures.venta, sets: ["abiertas"] } },
+        sets: { abiertas: { dimension: "zona", has: "filas", ...set } },
+      });
+    const before = within({});
+    for (const change of [{ has: "venta" }, { atLeastDays: 7 }]) {
+      expect(basis(within(change), "venta_zona")).not.toEqual(basis(before, "venta_zona"));
+      expect(basis(within(change), "venta")).toEqual(basis(before, "venta"));
+    }
+    // What it is called does not change which rows go in.
+    expect(basis(within({ has: "arriendo" }), "venta_zona")).not.toEqual(
+      basis(before, "venta_zona"),
+    );
+    expect(dataModelMeasureTables(within({ has: "arriendo" }), "venta_zona")).toEqual([
+      "arriendos",
+      "locales",
+      "tasas",
+      "ventas",
+    ]);
+  });
+
+  it("pasar de una versión a otra no la cambia", () => {
     const { venta, arriendo, otra, filas } = BASE.measures;
     const measures = { venta, arriendo, otra, filas };
-    const [old, now] = [1, 2].map((schemaVersion) => read({ schemaVersion, measures }));
-    if (!old || !now) throw new Error("no models");
-    for (const name of Object.keys(measures)) expect(basis(old, name)).toEqual(basis(now, name));
+    const [now, ...old] = [3, 2, 1].map((schemaVersion) => read({ schemaVersion, measures }));
+    if (!now) throw new Error("no models");
+    for (const one of old) {
+      for (const name of Object.keys(measures)) expect(basis(one, name)).toEqual(basis(now, name));
+    }
   });
 });

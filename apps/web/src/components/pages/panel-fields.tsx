@@ -40,32 +40,42 @@ export const areTogether = (options: readonly { readonly label: string }[]): boo
 
 /** Two fields go side by side here: with less air inside, a date and a common name fit whole. */
 const fieldClass = `${inputClass} px-2!`;
+/** A name as long as this one is cut beside its label: it takes the whole width, under it. */
+const BESIDE_LETTERS = 20;
 /** A whole number with so few values is chosen, not written. */
 const FEW_VALUES = 11;
 
+/** One value: its name beside it where there is width for the two, and over it where there is not. */
 export function PanelField({
   label,
   htmlFor,
   hint,
   hintId,
+  over = false,
   children,
 }: {
   label: string;
   htmlFor?: string | undefined;
   hint?: string | null | undefined;
   hintId?: string | undefined;
+  /** What is written or chosen needs the whole width. */
+  over?: boolean | undefined;
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      {htmlFor === undefined ? (
-        <span className="text-caption text-muted-foreground">{label}</span>
-      ) : (
-        <label htmlFor={htmlFor} className="text-caption text-muted-foreground">
-          {label}
-        </label>
-      )}
-      {children}
+    <div className="@container/field flex min-w-0 flex-col gap-1">
+      <div
+        className={`flex min-w-0 flex-col gap-1 ${over ? "" : "@3xs/field:grid @3xs/field:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xs/field:items-center @3xs/field:gap-2"}`}
+      >
+        {htmlFor === undefined ? (
+          <span className="text-caption text-muted-foreground">{label}</span>
+        ) : (
+          <label htmlFor={htmlFor} className="text-caption text-muted-foreground">
+            {label}
+          </label>
+        )}
+        {children}
+      </div>
       {hint ? (
         <span id={hintId} className="text-caption text-danger">
           {hint}
@@ -88,9 +98,67 @@ export function PanelSwitch({
     <Switch
       label={label}
       checked={checked}
-      className="[&>label]:flex-row-reverse [&>label]:justify-between"
+      className="[&>label]:flex-row-reverse [&>label]:justify-between md:[&>label]:min-h-6.5"
       onChange={(event) => onChange(event.target.checked)}
     />
+  );
+}
+
+/** Which ones of some values there are: one box for each, in their order (ADR 0466). */
+export function PanelPicks({
+  label,
+  values,
+  chosen,
+  minimum,
+  maximum,
+  names,
+  onChange,
+}: {
+  label: string;
+  values: readonly string[];
+  chosen: readonly string[];
+  minimum: number;
+  maximum: number | null;
+  names: (value: string) => string;
+  onChange: (chosen: string[]) => void;
+}) {
+  const t = useTranslations("pages.panel");
+  const hint = useId();
+  const atLeast = chosen.length <= minimum;
+  const full = maximum !== null && chosen.length >= maximum;
+  return (
+    <fieldset className="@container/field flex min-w-0 flex-col" aria-describedby={hint}>
+      <legend className="mb-1 text-caption text-muted-foreground">{label}</legend>
+      <div className="grid gap-x-3 @3xs/field:grid-cols-2">
+        {values.map((value) => {
+          const on = chosen.includes(value);
+          return (
+            <label
+              key={value}
+              className="flex min-h-6.5 min-w-0 items-center gap-2 max-md:min-h-touch"
+            >
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 max-md:size-5"
+                checked={on}
+                disabled={on ? atLeast : full}
+                onChange={(event) =>
+                  onChange(
+                    values.filter((one) =>
+                      one === value ? event.target.checked : chosen.includes(one),
+                    ),
+                  )
+                }
+              />
+              <span className="min-w-0 break-words">{names(value)}</span>
+            </label>
+          );
+        })}
+      </div>
+      <p id={hint} className="text-caption text-muted-foreground empty:hidden">
+        {atLeast && minimum > 0 ? t("atLeast", { count: minimum }) : null}
+      </p>
+    </fieldset>
   );
 }
 
@@ -107,7 +175,11 @@ export function PanelSelect({
 }) {
   const id = useId();
   return (
-    <PanelField label={label} htmlFor={id}>
+    <PanelField
+      label={label}
+      htmlFor={id}
+      over={options.some((option) => option.label.length > BESIDE_LETTERS)}
+    >
       <select
         id={id}
         className={fieldClass}
@@ -144,7 +216,7 @@ export function PanelText({
 }) {
   const id = useId();
   return (
-    <PanelField label={label} htmlFor={id}>
+    <PanelField label={label} htmlFor={id} over={multiline}>
       {multiline ? (
         <textarea
           id={id}

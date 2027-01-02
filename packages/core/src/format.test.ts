@@ -23,6 +23,9 @@ import {
   sameMagnitude,
   VALUE_FORMAT_KINDS,
   type ValueFormat,
+  withoutEndingZeros,
+  withoutNoise,
+  withoutPadding,
   writtenNumbers,
 } from "./format";
 
@@ -181,7 +184,7 @@ const REGIONS: readonly { environment: FormatEnvironment; written: Written }[] =
       hugeInteger: "12'345'678'901'234'567'891",
       twoDecimals: "1'234'567.01",
       percent: "12.345%",
-      money: "CHF-1'234'567.50",
+      money: "-CHF\u00a01'234'567.50",
       moneyCompact: "CHF\u00a01.2\u00a0Mio.",
       compact: "1.2\u00a0Mio.",
       compactTwo: "1.23\u00a0Mio.",
@@ -534,6 +537,38 @@ describe("valores difíciles", () => {
     expect(write({ locale: "en" }, SECONDS, -0.0001)).toBe("0 sec");
   });
 
+  it("writes the sign of an amount before its currency, whole and short, in every language", () => {
+    // Nine of them write the whole amount the other way round, and the short one like this.
+    const signed = { kind: "currency", ...plain, decimals: 0, signed: true } as const;
+    const short = { kind: "currency", decimals: 1, compact: true, signed: true } as const;
+    const chile = { locale: "es-CL", currency: "CLP" };
+    expect(write(chile, signed, -175)).toBe("-$175");
+    expect(write(chile, signed, 7500)).toBe("+$7.500");
+    expect(write(chile, signed, 0)).toBe("$0");
+    expect(write(chile, signed, -0.2)).toBe("$0");
+    expect(write(chile, { ...signed, signed: false }, -1234567)).toBe("-$1.234.567");
+    expect(write(chile, short, -5_800_000)).toBe("-$5,8\u00a0M");
+    expect(write({ locale: "nl-NL", currency: "EUR" }, signed, -175)).toBe("-€\u00a0175");
+    expect(write({ locale: "de-CH", currency: "CHF" }, signed, -175)).toBe("-CHF\u00a0175");
+    for (const locale of [
+      "es-CL",
+      "es-VE",
+      "es-PY",
+      "nl-BE",
+      "it-CH",
+      "en-CH",
+      "es",
+      "en",
+      "ar-EG",
+    ]) {
+      for (const format of [signed, short]) {
+        const text = write({ locale, currency: "EUR" }, format, -5_800_000);
+        // The direction marks of a language written from right to left come with its sign.
+        expect(text, locale).toMatch(/^[\u200e\u200f\u061c]*[-\u2212]/);
+      }
+    }
+  });
+
   it("una variación lleva su signo, y el cero no", () => {
     const delta: ValueFormat = { kind: "percent", decimals: null, compact: false, signed: true };
     const es = { locale: "es" };
@@ -811,6 +846,13 @@ describe("el número como queda escrito (ADR 0184)", () => {
     expect(roundAsWritten(0.25, 101)).toBe(0.25);
     expect(roundAsWritten(0.25, 1.5)).toBe(0.25);
   });
+
+  it("takes the noise of its arithmetic off a number, and nothing that it brings", () => {
+    expect(withoutNoise(0.1 + 0.2)).toBe(0.3);
+    expect(withoutNoise(1.005 * 100)).toBe(100.5);
+    expect(withoutNoise(-1234567.891)).toBe(-1234567.891);
+    expect(withoutNoise(0)).toBe(0);
+  });
 });
 
 describe("the marks of a time axis", () => {
@@ -1022,4 +1064,66 @@ it("the sign of a currency is said on its own as its language writes it", () => 
   );
   // What is not a currency, or not a language, is still said.
   expect([currencySign("no", "en"), currencySign("EUR", "no es un idioma")]).toEqual(["no", "EUR"]);
+});
+
+describe("the short form of thousands of millions", () => {
+  const short = (locale: string, value: unknown, more: Partial<ValueFormat> = {}) =>
+    say(
+      createFormatter({ locale, timeZone: "UTC", currency: "CLP" }).of({
+        ...COMPACT,
+        ...more,
+      } as ValueFormat)(value),
+    );
+
+  it("goes on in millions where the language counts them that way, and keeps its figures", () => {
+    const money = { kind: "currency" } as const;
+    expect(short("es-CL", "10982239099", money)).toBe("$10.982\u00a0M");
+    expect(short("es-CL", -10_982_239_099, money)).toBe("-$10.982\u00a0M");
+    expect(short("es-CL", 1_657_100_000)).toBe("1.657\u00a0M");
+    expect(short("es", 151_268_178_564)).toBe("151.268\u00a0M");
+    expect(short("ca", 10_982_239_099)).toBe("10.982\u00a0M");
+    // With the decimals someone chose.
+    expect(short("es", 10_982_239_099, { decimals: 2 })).toBe("10.982,24\u00a0M");
+  });
+
+  it("leaves as they were the smaller ones, the larger ones, and the languages with a word for it", () => {
+    expect(short("es", 936_700_000)).toBe("936,7\u00a0M");
+    expect(short("es", 1_200_000_000_000)).toBe("1,2\u00a0B");
+    for (const [locale, text] of [
+      ["en-US", "11B"],
+      ["pt-BR", "11\u00a0bi"],
+      ["fr", "11\u00a0Md"],
+      ["ja", "109.8億"],
+    ] as const) {
+      expect(short(locale, 10_982_239_099), locale).toBe(text);
+    }
+  });
+
+  it("does not jump on rounding at either end", () => {
+    expect(short("es", 999_940_000)).toBe("999,9\u00a0M");
+    expect(short("es", 999_960_000)).toBe("1.000\u00a0M");
+    expect(short("es", 999_999_400_000)).toBe("999.999\u00a0M");
+    expect(short("es", 999_999_600_000)).toBe("1\u00a0B");
+  });
+});
+
+describe("the zeros that end a number", () => {
+  it("are taken out, and only those", () => {
+    const cases = ["", "0", "000", "5", "50", "0500", "5001"];
+    expect(cases.map(withoutEndingZeros)).toEqual(["", "", "", "5", "5", "05", "5001"]);
+  });
+
+  it("of a decimal leave it without its point if nothing is left after it", () => {
+    const cases = ["1.50", "2.00", "100", "-0.0", "0.10", ".0", "10.01"];
+    expect(cases.map(withoutPadding)).toEqual(["1.5", "2", "100", "-0", "0.1", "", "10.01"]);
+  });
+
+  // With an expression that looks for them from each zero, this figure takes more than a minute.
+  it("are looked at once, also in a figure with very many before another digit", () => {
+    const long = `${"0".repeat(200_000)}1`;
+    const start = performance.now();
+    expect(withoutEndingZeros(long)).toBe(long);
+    expect(withoutPadding(`0.${long}`)).toBe(`0.${long}`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });

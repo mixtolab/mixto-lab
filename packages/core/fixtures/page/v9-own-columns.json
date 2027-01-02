@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 9,
+  "title": "Columnas que el modelo no declara",
+  "datasets": {},
+  "variables": {
+    "region": {
+      "type": "text",
+      "default": null
+    }
+  },
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "ventas",
+        "measures": [
+          "venta",
+          "_altura_max",
+          "_cuantas"
+        ],
+        "by": [
+          {
+            "dimension": "_instalada",
+            "level": "year"
+          }
+        ],
+        "filters": [
+          {
+            "field": "_zona",
+            "op": "eq",
+            "value": {
+              "kind": "variable",
+              "name": "region"
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": "_altura_max",
+            "direction": "desc"
+          }
+        ],
+        "slots": {
+          "columns": [
+            "_instalada",
+            "venta",
+            "_altura_max",
+            "_cuantas"
+          ]
+        },
+        "columns": {
+          "_altura_max": {
+            "kind": "measure",
+            "table": "estaciones",
+            "column": "Altura (m)",
+            "agg": "max",
+            "overTime": "last"
+          },
+          "_instalada": {
+            "kind": "dimension",
+            "table": "estaciones",
+            "column": "instalada_el",
+            "date": true
+          },
+          "_zona": {
+            "kind": "dimension",
+            "table": "estaciones",
+            "column": "zona"
+          },
+          "_cuantas": {
+            "kind": "rows",
+            "label": "Estaciones",
+            "table": "estaciones",
+            "overTime": "last"
+          }
+        }
+      }
+    }
+  ],
+  "models": {
+    "ventas": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  },
+  "measures": {}
+}

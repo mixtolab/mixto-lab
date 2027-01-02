@@ -16,6 +16,7 @@ import {
   type LucideIcon,
   Plus,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +44,7 @@ import {
   typesFor,
   usesIn,
 } from "@/lib/page-editor/place-field";
+import { takeFocus } from "@/lib/take-focus";
 import { type DataDesk, type DeskChart, nameOfDatum } from "./data-desk";
 import { DatumOrigin } from "./datum-card";
 import { sourcesIn, useFieldDetail, useFieldNames } from "./field-names";
@@ -91,7 +93,7 @@ export function ChartStrip({
   // Whoever chooses a chart with the keyboard goes on from here.
   const id = chart?.id ?? null;
   useEffect(() => {
-    if (id !== null) bar.current?.focus({ preventScroll: true });
+    if (id !== null) takeFocus(bar.current);
   }, [id]);
   const ICONS: Readonly<Record<string, LucideIcon>> = { formulas: Calculator, versions: History };
   return (
@@ -99,7 +101,7 @@ export function ChartStrip({
       ref={bar}
       tabIndex={-1}
       aria-label={chart === null ? side("label") : t("label", { name: chart.name })}
-      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 items-center gap-2 border-b bg-background px-3 text-body outline-none"
+      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 md:h-10 items-center gap-2 border-b bg-background px-3 text-body outline-none"
     >
       {/* `relative`: what is only heard goes inside what scrolls, and does not widen the screen. */}
       <div className="relative flex h-full min-w-0 flex-1 items-center gap-4 overflow-x-auto overscroll-x-contain pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] [scrollbar-width:none]">
@@ -154,6 +156,19 @@ export function ChartStrip({
           >
             <SlidersHorizontal aria-hidden className="size-4" />
             <span className="max-lg:sr-only">{t("look")}</span>
+          </button>
+          <button
+            type="button"
+            title={t("removeChart")}
+            className={tool}
+            onClick={() => {
+              desk.removeChosen();
+              // What was chosen is no longer there: whoever uses the keyboard goes on from the bar.
+              bar.current?.focus({ preventScroll: true });
+            }}
+          >
+            <Trash2 aria-hidden className="size-4" />
+            <span className="sr-only">{t("removeChart")}</span>
           </button>
           <button
             type="button"
@@ -293,7 +308,7 @@ function Shown({
       </>
     );
   }
-  if (source.kind === "model" && modelChoiceOf(widget, source.model) === null) {
+  if (source.kind === "model" && modelChoiceOf(desk.document, widget, source.model) === null) {
     return (
       <>
         <TypeButton desk={desk} chart={chart} />
@@ -651,7 +666,7 @@ function FieldSettings({
     <div className="flex w-64 flex-col gap-3">
       <div className="flex flex-col gap-0.5 text-caption text-muted-foreground">
         <p className="text-body font-strong text-foreground">{name}</p>
-        {field.kind === "fixed" ? <p>{t("fromCode")}</p> : null}
+        {field.kind === "fixed" ? <p>{field.chosen ? t("chosen") : t("fromCode")}</p> : null}
         {datum === null ? null : <DatumOrigin desk={desk} datum={datum} />}
       </div>
       {datum === null ? null : (
@@ -731,7 +746,7 @@ function Reading({
   if (document === null) return null;
   if (datum.kind === "loose") return null;
   if (datum.kind === "model") {
-    const choice = modelChoiceOf(widget, datum.model);
+    const choice = modelChoiceOf(document, widget, datum.model);
     if (choice === null) return null;
     const { name: own, own: brought } = datum.field;
     const levels = levelsFor(slot, datum.field);

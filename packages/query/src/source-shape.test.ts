@@ -212,6 +212,36 @@ describe("a minimum of rows without a requested order (ADR 0282)", () => {
     ]);
   });
 
+  it("says how many groups are left out as they are, also by a yes or no", async () => {
+    const prepared = await shapeInSource({
+      columns: [
+        { name: "abierta", type: "boolean" },
+        { name: "anio", type: "integer" },
+      ],
+      datetimeKinds: {},
+      request: {
+        shape: {
+          groupBy: ["abierta", "anio"],
+          measures: [{ name: "filas", agg: "count_rows" }],
+          limit: { count: 1, rest: false },
+        },
+        slots: { x: ["abierta", "anio"], y: ["filas"] },
+        minimum: { rows: 2, groupRows: "filas", valueRows: {}, whole: false },
+      },
+      context: CONTEXT,
+      run: async (query) => {
+        if (query.minimum?.countsBelow) return { rows: [[154]], truncated: false };
+        if (query.top === undefined) return { rows: [], truncated: true };
+        // A source without that type says each yes or no as a number.
+        return { rows: [[0, 2001, 4, 1]], truncated: false };
+      },
+      shape: async (input, one) => shapeResult(input, one, CONTEXT),
+    });
+    const { rows, withheld } = shapeResult(prepared.input, prepared.request, CONTEXT);
+    expect(rows).toEqual([[false, 2001, 4]]);
+    expect(withheld?.groups).toBe(154);
+  });
+
   it("cannot cut by a text key, which the source orders its own way", async () => {
     await expect(asked("text", 2, () => ({ rows: [], truncated: true }))).rejects.toMatchObject({
       details: { cause: "order_not_in_source" },

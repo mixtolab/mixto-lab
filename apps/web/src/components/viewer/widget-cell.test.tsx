@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ViewWidget } from "@/lib/viewer/model";
-import type { DataShapeCause } from "@/lib/viewer/protocol";
+import type { DataErrorCause, DataShapeCause, SplitPeriod } from "@/lib/viewer/protocol";
 import es from "../../../messages/es.json";
 import {
   BARE_CELL_CLASS,
@@ -158,10 +158,11 @@ describe("el fondo de los gráficos de una celda", () => {
 
 describe("un widget cuyos datos fallan", () => {
   const failed = (
-    reason: DataShapeCause | "internal" | "missing_field",
+    reason: DataShapeCause | DataErrorCause | "internal",
     frame: ViewWidget["frame"] = "card",
     field?: string,
     editing?: CellEditing,
+    period?: SplitPeriod,
   ) =>
     renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
@@ -172,6 +173,7 @@ describe("un widget cuyos datos fallan", () => {
             reason,
             sourceClass: null,
             ...(field === undefined ? {} : { field }),
+            ...(period === undefined ? {} : { period }),
           }}
           editing={editing}
           loader={loader}
@@ -290,6 +292,18 @@ describe("un widget cuyos datos fallan", () => {
     expect(named).not.toContain(es.viewer.retry);
   });
 
+  it("says why a model does not answer, and does not ask to try again: it would say the same", () => {
+    const half = failed("period_split", "card", undefined, undefined, "month");
+    expect(half).toContain("Estos datos vienen por mes y el período elegido deja uno a medias");
+    expect(half).toContain("Elige meses completos.");
+    expect(half).not.toContain(es.viewer.retry);
+    for (const cause of ["period_split", "detail_not_available", "model_cannot_answer"] as const) {
+      const html = failed(cause);
+      expect(html).toContain(es.viewer.dataErrors[cause]);
+      expect(html).not.toContain(es.viewer.retry);
+    }
+  });
+
   it("si los datos cambiaron mientras se leían, ofrece reintentar", () => {
     const html = failed("source_changed");
     expect(html).toContain(es.viewer.dataErrors.source_changed);
@@ -352,6 +366,67 @@ describe("lo que se dice de las fórmulas de un widget", () => {
   });
 });
 
+describe("what is said of the figures of a widget", () => {
+  const withNotices = (said: {
+    notices: readonly string[];
+    photos?: readonly string[];
+    emptyFigures?: readonly string[];
+  }) => {
+    const columns = [
+      { name: "rate", type: "decimal", role: "measure", label: "Conversión" },
+      { name: "goal", type: "decimal", role: "measure", label: "Contra la meta" },
+    ] as const;
+    const empty = { columns, rows: [], slots: {}, restRow: null, rowsBeforeLimit: 0 };
+    return renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <WidgetCell
+          widget={{ ...widget, hasData: true, status: "ready" }}
+          data={{
+            kind: "ready",
+            data: { main: { ...empty, truncated: false }, extra: {} },
+            stale: false,
+            ...said,
+          }}
+          loader={loader}
+          format={{
+            environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+            reasonText: (text) => text,
+          }}
+          onRetryData={() => undefined}
+          variables={[]}
+          onEmit={() => undefined}
+          areas={{}}
+          orphans={null}
+        />
+      </NextIntlClientProvider>,
+    );
+  };
+
+  it("says of which day the photo is, as the workspace writes it (ADR 0464)", () => {
+    expect(withNotices({ notices: ["photo_date"], photos: ["2026-12-25"] })).toContain(
+      "Foto del 25 dic 2026",
+    );
+    expect(withNotices({ notices: ["photo_date"] })).toContain("Cada fecha muestra su última foto");
+  });
+
+  it("says which figures were left empty, as the widget calls them", () => {
+    const empty = (emptyFigures?: string[]) =>
+      withNotices({ notices: ["empty_operands"], ...(emptyFigures ? { emptyFigures } : {}) });
+    expect(empty(["rate", "goal"])).toContain(
+      "Va vacío donde faltaba un dato: Conversión, Contra la meta.",
+    );
+    // One it does not draw has no name to say.
+    expect(empty(["rate", "own_7"])).toContain("dato: Conversión.");
+    expect(empty(["own_7"])).toContain("Algunas cuentas quedaron vacías");
+    expect(empty()).toContain("Algunas cuentas quedaron vacías");
+  });
+
+  it("goes together, and not in a line for each one", () => {
+    const html = withNotices({ notices: ["photo_date", "empty_operands"], photos: ["2026-12-25"] });
+    expect(html).toMatch(/<div[^>]*flex-wrap[^>]*><p[^>]*>Foto[^<]*<\/p><p[^>]*>Algunas/);
+  });
+});
+
 describe("the cell of a container", () => {
   const cell = (frame: ViewWidget["frame"]) =>
     renderToStaticMarkup(
@@ -377,6 +452,6 @@ describe("the cell of a container", () => {
     const html = cell("plain");
     expect(html).toContain(`class="${PLAIN_CELL_CLASS}"`);
     expect(PLAIN_CELL_CLASS).not.toMatch(/\bborder\b|bg-card|p-card/);
-    expect(html).toMatch(/<h2[^>]*class="[^"]*text-body font-strong[^"]*">Ventas<\/h2>/);
+    expect(html).toMatch(/<h2[^>]*class="[^"]*text-body-large font-strong[^"]*">Ventas<\/h2>/);
   });
 });

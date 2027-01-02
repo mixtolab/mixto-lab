@@ -28,6 +28,7 @@ import {
 } from "@mixto/connectors/testing";
 import {
   type Actor,
+  AppError,
   createLogger,
   createSecretBox,
   type DatasetParameter,
@@ -74,6 +75,7 @@ import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import {
+  chosenNames,
   columnAggregations,
   columnFormats,
   dividedColumns,
@@ -843,6 +845,38 @@ describe("quien solo ve la página corre sus datasets por ella (ADR 0183)", () =
   });
 });
 
+describe("chosenNames (ADR 0423)", () => {
+  const variables = {
+    figure: {
+      type: "field",
+      label: "Figure",
+      default: "loans",
+      choices: [
+        { field: "loans", label: "Loans" },
+        { field: "late", label: "Out of time" },
+        { field: "rate" },
+      ],
+    },
+    zone: { type: "text", label: "Zone", default: "north" },
+  } as const;
+  const slots = [{ axis: ["month"], values: [{ kind: "variable", name: "figure" }] }] as const;
+  const names = (value: unknown, of: unknown = slots) =>
+    Object.fromEntries(chosenNames(of as never, variables as never, { figure: value }));
+
+  it("calls the chosen field what its choice says", () => {
+    expect(names("late")).toEqual({ late: "Out of time" });
+    // Without a value of the view, the one the page starts with.
+    expect(names(null)).toEqual({ loans: "Loans" });
+  });
+
+  it("says nothing of a choice without a name, of one that is not there nor of a fixed field", () => {
+    expect(names("rate")).toEqual({});
+    expect(names("other")).toEqual({});
+    expect(names("late", [{ values: ["late"] }])).toEqual({});
+    expect(names("late", [{ values: [{ kind: "variable", name: "zone" }] }])).toEqual({});
+  });
+});
+
 describe("qué cifras salen de una división (ADR 0261)", () => {
   it("un promedio, una razón, una participación y sus acumulados; una suma o un conteo, no", () => {
     const names = dividedColumns({
@@ -872,6 +906,31 @@ describe("qué cifras salen de una división (ADR 0261)", () => {
       "ticket",
     ]);
     expect(dividedColumns({ slots: {} }).size).toBe(0);
+    // A formula of the widget over a calculated column that already divides.
+    const twice = {
+      kind: "call" as const,
+      fn: "multiply" as const,
+      args: [
+        {
+          kind: "call" as const,
+          fn: "sum" as const,
+          args: [{ kind: "column" as const, name: "ratio" }],
+        },
+        { kind: "value" as const, type: "integer" as const, value: "2" },
+      ],
+    };
+    const request = {
+      shape: {
+        groupBy: ["region"],
+        calculated: [{ op: "formula", name: "doble", formula: twice }],
+      },
+      slots: {},
+    } as Parameters<typeof dividedColumns>[0];
+    const plain = { label: null, format: null, decimals: null, currency: null, unit: null };
+    expect([...dividedColumns(request)]).toEqual([]);
+    expect([...dividedColumns(request, [{ name: "ratio", ...plain, divided: true }])]).toEqual([
+      "doble",
+    ]);
   });
 
   it("una fórmula, si divide o usa algo que divide y nadie fijó sus decimales", () => {
@@ -2362,5 +2421,187 @@ describe("lo que quien pide manda no vuelve entero en el rechazo (K10, revisión
     );
     expect(failure?.details).toMatchObject({ reason: "unknown_variable" });
     expect(JSON.stringify(failure?.details).length).toBeLessThanOrEqual(REJECTION_MAX_CHARS);
+  });
+});
+
+describe("what the parts of something make together (ADR 0403)", () => {
+  const WHOLES = { all: {}, each: { rows: 1 } };
+  const pages = { widgets: () => mockRegistry({ table: WHOLES }) };
+  type Shape = NonNullable<NonNullable<PageWidget["data"]>["shape"]>;
+  const measured = (agg: string, more: Partial<Shape> = {}) => ({
+    shape: {
+      groupBy: ["region"],
+      measures: [{ name: "figure", agg, field: "monto" }],
+      sort: [{ field: "region", direction: "asc" }],
+      ...more,
+    },
+    slots: { rows: ["region"], values: ["figure"] },
+  });
+  /** The part of a table over the sales, as a page gives it to whoever looks at it. */
+  async function read(
+    asked: { shape: Record<string, unknown>; slots: Record<string, string[]> },
+    options: { reader?: "agent"; type?: string } = {},
+  ) {
+    const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
+    await db
+      .update(connection)
+      .set({ agentOutput: "rows" })
+      .where(eq(connection.workspaceId, workspaceId));
+    const deps = { db, widgets: pages.widgets(), reviewer: runner };
+    const made = await createPage(deps, ana, {
+      workspaceId,
+      name: `Parts ${uuidv7().slice(-6)}`,
+      slug: `parts-${uuidv7().slice(-12)}`,
+      document: {
+        schemaVersion: 3,
+        title: "Parts",
+        datasets: { ventas: { id: ventas } },
+        models: {},
+        variables: {},
+        widgets: [
+          {
+            ...card("w", "ventas", undefined),
+            type: options.type ?? "table",
+            data: { dataset: "ventas", params: {}, ...asked },
+          },
+        ],
+      },
+    });
+    expect(made.check.problems).toEqual([]);
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(deps, ana, { ...target, versionId: made.version.id });
+    const open = await openPageData(deps, ana, target, {
+      versionId: made.version.id,
+      widgets: ["w"],
+    });
+    const query = { ...instance(db), agentOutput: "rows" as const };
+    const provide = pageDataProvider(query, ana, workspaceId, {
+      parallel: 6,
+      registerDenied: ignore,
+      runner,
+      ...(options.reader ? { reader: options.reader } : {}),
+    });
+    const [part] = await collect(provide(open));
+    if (part?.status !== "ok") throw new Error(JSON.stringify(part));
+    return part.data;
+  }
+  const figure = (result: { rows: readonly (readonly unknown[])[] } | null | undefined) =>
+    result && Number(Number(result.rows[0]?.at(-1)).toFixed(4));
+
+  it("an average is asked for again without cuts, over the same rows and in the same query", async () => {
+    const data = await read(measured("avg"));
+    expect(data.main.rows.map(([name, value]) => [name, Number(value)])).toEqual([
+      ["norte", 67.5],
+      ["sur", 80.5],
+    ]);
+    // 215.50 over 3 sales: neither what the two averages add up to (148) nor their average (74).
+    expect(figure(data.wholes?.all)).toBe(71.8333);
+    expect(data.wholes?.all?.columns.map(({ name, agg }) => [name, agg])).toEqual([
+      ["figure", "avg"],
+    ]);
+    // `each` keeps every cut the rows have: it is the rows.
+    expect(data.wholes).not.toHaveProperty("each");
+    expect(source.activity.queries).toBe(1);
+
+    const north = {
+      filters: [{ field: "region", op: "eq", value: { kind: "value", value: "norte" } }],
+    };
+    const filtered = await read(measured("avg", north as Partial<Shape>));
+    expect(figure(filtered.wholes?.all)).toBe(67.5);
+  });
+
+  it("what adds up by parts is not asked for again", async () => {
+    for (const agg of ["sum", "count"]) {
+      expect(await read(measured(agg))).not.toHaveProperty("wholes");
+    }
+    // Nor for a type that does not say its rows are parts of something.
+    const single = { ...measured("avg"), slots: { value: ["figure"] } };
+    expect(await read(single, { type: "kpi-card" })).not.toHaveProperty("wholes");
+  });
+
+  it("with two cuts, each whole keeps the ones it says", async () => {
+    const data = await read({
+      shape: {
+        groupBy: ["region", "monto"],
+        measures: [{ name: "figure", agg: "max", field: "monto" }],
+      },
+      slots: { rows: ["region", "monto"], values: ["figure"] },
+    });
+    const each = data.wholes?.each;
+    expect(each?.slots).toEqual({ rows: ["region"], values: ["figure"] });
+    expect(new Map(each?.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+      new Map([
+        ["norte", 120],
+        ["sur", 80.5],
+      ]),
+    );
+    expect(figure(data.wholes?.all)).toBe(120);
+  });
+
+  it("what a cap of rows gathers is asked of each part, also when it adds up (ADR 0404)", async () => {
+    const capped = (limit?: object) => ({
+      shape: {
+        groupBy: ["region", "monto"],
+        measures: [{ name: "figure", agg: "sum", field: "monto" }],
+        sort: [{ field: "monto", direction: "desc" }],
+        ...(limit ? { limit } : {}),
+      },
+      slots: { rows: ["region", "monto"], values: ["figure"] },
+    });
+    const data = await read(capped({ count: 1, rest: true }));
+    // Of the 95.50 it gathers, nobody says how much is of each region: the source does.
+    expect(data.main.rows).toHaveLength(2);
+    expect(new Map(data.wholes?.each?.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
+      new Map([
+        ["norte", 135],
+        ["sur", 80.5],
+      ]),
+    );
+    expect(data.wholes).not.toHaveProperty("all");
+    expect(source.activity.queries).toBe(1);
+    expect(await read(capped())).not.toHaveProperty("wholes");
+  });
+
+  it("a ratio is worked out again", async () => {
+    const formula = (text: string) => {
+      const parsed = parseFormula(text, { kind: "dataset", isMeasure: (one) => one === "venta" });
+      if (!parsed.ok) throw new Error(`${text}: ${parsed.problem.reason}`);
+      return {
+        shape: {
+          groupBy: ["region"],
+          measures: [{ name: "venta", agg: "sum", field: "monto" }],
+          calculated: [{ name: "figure", op: "formula", formula: parsed.formula }],
+          sort: [{ field: "region", direction: "asc" }],
+        },
+        slots: { rows: ["region"], values: ["figure"] },
+      };
+    };
+    const ratio = await read(formula("[venta] / COUNTROWS()"));
+    expect(figure(ratio.wholes?.all)).toBe(71.8333);
+  });
+
+  it("one that could not be worked out is said, and the rows still arrive", async () => {
+    const real = runner.run.bind(runner);
+    const run = vi.spyOn(runner, "run").mockImplementation(async (job, ...rest) => {
+      const outcomes = new Map(await real(job, ...rest));
+      for (const [key, request] of job.shapes) {
+        if (request.shape?.groupBy) continue;
+        outcomes.set(key, { ok: false, error: new AppError("validation_failed", "No figure") });
+      }
+      return outcomes;
+    });
+    try {
+      const data = await read(measured("avg"));
+      expect(data.main.rows).toHaveLength(2);
+      expect(data.wholes).toEqual({ all: null });
+    } finally {
+      run.mockRestore();
+    }
+  });
+
+  it("an agent is not given them", async () => {
+    const data = await read(measured("avg"), { reader: "agent" });
+    expect(data.main.rows).toHaveLength(2);
+    expect(data).not.toHaveProperty("wholes");
   });
 });

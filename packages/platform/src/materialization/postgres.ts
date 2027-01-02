@@ -74,8 +74,8 @@
  * the previous code, its table is the workspace one and it replaces the earlier one.
  */
 import { createHash, createHmac } from "node:crypto";
-import type { Capability, CommonValue, SqlDialect } from "@mixto/connectors";
-import { POSTGRES_FORMULAS, SourceError } from "@mixto/connectors";
+import type { Capability, CommonValue, QueryParam, SqlDialect } from "@mixto/connectors";
+import { POSTGRES_FORMULAS, POSTGRES_GROUPING, SourceError } from "@mixto/connectors";
 import {
   AppError,
   createLogger,
@@ -100,6 +100,7 @@ import {
   INSTANT,
   isInstant,
   LOCAL_DATETIME,
+  paramText,
   RAW_TEXT_TYPES,
   rejectedValue,
   STORAGE,
@@ -1453,10 +1454,11 @@ export function createPostgresMaterializationStore(
     signal?.throwIfAborted();
     const client = await pool.connect();
     let discard: Error | undefined;
-    const read = async (sql: string) => {
+    const read = async (sql: string, params: readonly QueryParam[] = []) => {
       signal?.throwIfAborted();
       const running = client.query<(string | null)[]>({
         text: sql,
+        values: params.map(paramText),
         rowMode: "array",
         types: RAW_TEXT_TYPES,
       });
@@ -2051,11 +2053,7 @@ export const POSTGRES_STORE_DIALECT: SqlDialect = {
     time: "time",
   },
   rowLimit: "limit",
-  // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
-  // bytes, whatever collation the column has (ADR 0226).
-  grouping: {
-    exactText: `CASE WHEN num_nulls({x}) = 0 THEN format('%s', {x}) COLLATE "C" END`,
-  },
+  grouping: POSTGRES_GROUPING,
   formulas: POSTGRES_FORMULAS,
 };
 

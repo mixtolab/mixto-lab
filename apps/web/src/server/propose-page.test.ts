@@ -125,7 +125,7 @@ describe("the proposal for a page that starts from a dataset", () => {
     const pieces = propose(dataset);
     expect(shown(pieces)).toEqual([
       ["indicators", "kpi-row"],
-      ["series", "bar-chart"],
+      ["series", "line-chart"],
       ["composition", "donut"],
       ["tables", "table"],
     ]);
@@ -136,7 +136,7 @@ describe("the proposal for a page that starts from a dataset", () => {
     expect(parts?.columns).toEqual(["region", "sales"]);
     expect(rows?.columns).toEqual(["day", "region", "sales", "cost"]);
     const widgets = await expectPublishable(dataset, pieces);
-    expect(widgets.map((w) => w.type)).toEqual(["kpi-row", "bar-chart", "donut", "table"]);
+    expect(widgets.map((w) => w.type)).toEqual(["kpi-row", "line-chart", "donut", "table"]);
   });
 
   it("compares by the period of the dataset and asks nothing for it", async () => {
@@ -157,10 +157,8 @@ describe("the proposal for a page that starts from a dataset", () => {
     const pieces = propose(dataset);
     expect(pendingParameters({}, dataset)).toEqual([]);
     // Two periods are only compared by the date the period moves.
-    expect(first(pieces).find((o) => o.type.type === "bar-chart")?.columns).toEqual([
-      "paid",
-      "sales",
-    ]);
+    const series = pieces.find((piece) => piece.kind === "series")?.options[0];
+    expect(series?.columns).toEqual(["paid", "sales"]);
     await expectPublishable(dataset, pieces);
   });
 

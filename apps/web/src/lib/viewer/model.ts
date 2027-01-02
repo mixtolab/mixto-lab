@@ -59,6 +59,8 @@ export interface ViewWidget {
   readonly parent: { readonly widget: string; readonly area: string } | null;
   /** The areas of a container, or `null` if it is not one. */
   readonly areas: readonly string[] | null;
+  /** The controls of the page that go on the line of its bar, in order (ADR 0421). */
+  readonly beside?: readonly string[] | undefined;
   /** Whether data is asked of the server. */
   readonly hasData: boolean;
   /**
@@ -99,7 +101,10 @@ export interface ViewVariable extends UrlVariable {
   readonly type: PageVariableType;
   /** What the items of a `list` are; `null` in the others. */
   readonly itemType: "text" | "number" | null;
-  /** The candidates of a `field` variable, with their label; empty in the others. */
+  /**
+   * The candidates of a `field` variable, and what a `choice` one offers if the page says it, with their
+   * label; empty in the others.
+   */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 

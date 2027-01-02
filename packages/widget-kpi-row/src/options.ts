@@ -19,15 +19,16 @@ import {
 } from "@mixto/widgets-kit/choices";
 import { type GlyphChoice, glyphOf } from "@mixto/widgets-kit/names";
 
-/** Cap of indicators of a row: the `max` of the `values` slot. */
-export const MAX_INDICATORS = 6;
+/** Cap of indicators of a row: the `max` of the `values` slot. Up to version 6 they were six. */
+export const MAX_INDICATORS = 12;
+export const MAX_INDICATORS_BEFORE = 6;
 /** Maximum length of the name the person gives an indicator. */
 export const MAX_LABEL_LENGTH = 60;
 
 /**
  * How the row looks. `row`: figures of the page's size, with their mini trend and their goal.
- * `strip`: equal cells with a small figure and one line under it, for a page that opens with a
- * summary and goes on to a table (version 5, ADR 0311).
+ * `strip`: equal cells with a small figure, its change beside it and one line under it (version 5,
+ * ADR 0311). It is how a row is born since version 7 (ADR 0422).
  */
 export const LOOKS = ["row", "strip"] as const;
 export type RowLook = (typeof LOOKS)[number];
@@ -92,7 +93,7 @@ export interface RowOptions {
 }
 
 export const DEFAULT_OPTIONS: RowOptions = {
-  look: "row",
+  look: "strip",
   members: DEFAULT_COUNT,
   steps: DEFAULT_COUNT,
   indicators: [],

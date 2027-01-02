@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     "./bar": "./src/bar.tsx",
+    "./beside-controls": "./src/beside-controls.tsx",
     "./cell-head": "./src/cell-head.tsx",
     "./chart": "./src/chart.tsx",
     "./chart-shape": "./src/chart-shape.ts",
@@ -26,6 +27,7 @@
     "./delta": "./src/delta.tsx",
     "./entrance": "./src/entrance.ts",
     "./entrance-stage": "./src/entrance-stage.tsx",
+    "./even": "./src/even.ts",
     "./figure": "./src/figure.tsx",
     "./figures": "./src/figures.ts",
     "./filter-chip": "./src/filter-chip.tsx",
@@ -44,15 +46,36 @@
     "./option-labels": "./src/option-labels.ts",
     "./outline": "./src/outline.ts",
     "./parts": "./src/parts.ts",
+    "./parts/beside": "./src/parts/beside.tsx",
+    "./parts/card": "./src/parts/card.tsx",
+    "./parts/columns": "./src/parts/columns.ts",
+    "./parts/dates": "./src/parts/dates.ts",
+    "./parts/fact-line": "./src/parts/fact-line.tsx",
+    "./parts/facts": "./src/parts/facts.ts",
+    "./parts/ink": "./src/parts/ink.tsx",
+    "./parts/lines": "./src/parts/lines.ts",
+    "./parts/options": "./src/parts/options.ts",
+    "./parts/paint": "./src/parts/paint.ts",
+    "./parts/reading": "./src/parts/reading.ts",
+    "./parts/room": "./src/parts/room.tsx",
+    "./parts/rows": "./src/parts/rows.ts",
+    "./parts/say": "./src/parts/say.ts",
+    "./parts/schema": "./src/parts/schema.ts",
+    "./parts/table": "./src/parts/table.tsx",
+    "./parts/testing": "./src/parts/testing.tsx",
+    "./parts/view": "./src/parts/view.tsx",
+    "./parts/writers": "./src/parts/writers.ts",
     "./plot-canvas": "./src/plot-canvas.tsx",
     "./plot-columns": "./src/plot-columns.tsx",
+    "./period": "./src/period.ts",
     "./pointed": "./src/pointed.tsx",
     "./series": "./src/series.ts",
     "./series-schema": "./src/series-schema.ts",
     "./spark": "./src/spark.ts",
     "./sparkline": "./src/sparkline.tsx",
     "./tint": "./src/tint.tsx",
-    "./told": "./src/told.tsx"
+    "./told": "./src/told.tsx",
+    "./wholes": "./src/wholes.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
@@ -71,6 +94,7 @@
   "devDependencies": {
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "next-intl": "4.15.1",
     "typescript": "7.0.2"
   }
 }

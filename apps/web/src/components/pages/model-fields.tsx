@@ -94,7 +94,8 @@ function ModelSlot({
   const links = useTranslations("pages.dataLinks");
   const takesCuts = slot.roles.includes("dimension");
   const rows = useRowKeys(picks.length);
-  const next = picks.length < slot.max ? withNext(slot, choice) : null;
+  const room = picks.length < slot.max;
+  const next = room ? withNext(slot, choice) : null;
   const measures = fields.filter((f) => f.role === "measure");
   const cuts = fields.filter((f) => f.role === "dimension");
   /** The slot accepts only metrics, only cuts or both. */
@@ -130,7 +131,7 @@ function ModelSlot({
     const [table, column] = value.startsWith("[") ? (JSON.parse(value) as string[]) : [];
     const found = table === undefined ? null : looseAt(model, table, column ?? null);
     if (found === null) {
-      setPicks(picks.map((pick, i) => (i === index ? value : pick)));
+      setPicks([...picks.slice(0, index), value, ...picks.slice(index + 1)]);
       return;
     }
     const brought = entering(slot, { kind: "loose", model, ...found }, use);
@@ -229,6 +230,19 @@ function ModelSlot({
         >
           {t(addLabel[kind])}
         </button>
+      ) : room && slot.goalOf !== undefined && fields.length + loose.length > 0 ? (
+        // What another is looked at against is not proposed: the person chooses it.
+        <select
+          className={inputClass}
+          aria-label={`${label}: ${t(addLabel[kind])}`}
+          value=""
+          onChange={(event) => {
+            if (event.target.value !== "") choose(picks.length, event.target.value);
+          }}
+        >
+          <option value="">{t(addLabel[kind])}</option>
+          {loose.length > 0 || kind === "field" ? groups : options(fields)}
+        </select>
       ) : null}
       {fields.length === 0 && loose.length === 0 ? (
         <NoData

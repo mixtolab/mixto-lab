@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { type CellHead, CellHeadProvider } from "@mixto/widgets-kit/cell-head";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,11 +58,13 @@ function render(
   problems: string[] = [],
   interactions?: WidgetInteractions,
   extra: Record<string, WidgetResult> = {},
+  head: CellHead | null = null,
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "kpi-row",
-    options,
+    // These say how it looks when they do not ask for the strip.
+    options: { look: "row", ...(options as object) },
     data: { main, extra },
     locale: language,
     format: {
@@ -78,7 +81,9 @@ function render(
       timeZone="UTC"
       onError={(error) => problems.push(error.message)}
     >
-      <KpiRow {...props} />
+      <CellHeadProvider value={head}>
+        <KpiRow {...props} />
+      </CellHeadProvider>
     </NextIntlClientProvider>,
   ).replace(/\s/g, " ");
 }
@@ -441,8 +446,128 @@ describe("the strip (version 5, ADR 0311)", () => {
         },
       },
     );
-    expect(text).toMatch(/Sales .*vs 1 nov 2026 . 12 nov 2026/i);
-    expect(text).not.toContain("days before");
+    expect(text).toMatch(/Sales \S+ \+7,0\D?% 500\D?000, 1\D+12 nov\D+2026/i);
+    expect(text).not.toContain("whole");
+  });
+
+  const compared = (
+    periods: object,
+    given: object = {},
+    own: object = {},
+    extra: Record<string, WidgetResult> = {},
+  ) => {
+    const problems: string[] = [];
+    const comparison = {
+      periods,
+      against: { kind: "previous_year" },
+      measures: ["sales"],
+      values: [["500000"]],
+    } as unknown as NonNullable<WidgetResult["comparison"]>;
+    const html = render(
+      "en",
+      { ...main, comparison },
+      { look: "strip", indicators: [{ label: "Sales", ...own }], ...given },
+      problems,
+      undefined,
+      extra,
+    );
+    expect(problems).toEqual([]);
+    return html;
+  };
+  const YEARS = {
+    current: { from: "2026-01-01", to: "2026-12-31" },
+    comparison: { from: "2025-01-01", to: "2025-12-31" },
+    inProgress: false,
+  };
+
+  it("puts the change beside its figure and, under it, what it was and when (ADR 0422)", () => {
+    const html = compared(YEARS);
+    expect(plain(html)).toMatch(/Sales 534\D?953 \+7,0\D?% better 500\D?000 in 2025/);
+    // The change is on the line of the figure, and has a tone; what it was has none.
+    expect(html).toMatch(/data-tone="good"[^>]*>\+7,0/);
+    expect(html).toMatch(/data-tone="plain"[^>]*>500/);
+    expect(compared(YEARS, {}, { goodWhen: "down" })).toMatch(/data-tone="bad"[^>]*>\+7,0/);
+  });
+
+  it("says what whoever builds the page asks for: no dates, no value or no change", () => {
+    expect(plain(compared(YEARS, { showPeriods: false }))).toMatch(/500\D?000, previous year/i);
+    expect(plain(compared(YEARS, { showComparedValue: false }))).toContain("against 2025");
+    const neither = { showPeriods: false, showComparedValue: false };
+    expect(plain(compared(YEARS, neither))).toContain("against the previous year");
+    const quiet = plain(compared(YEARS, { showChange: false }));
+    expect(quiet).not.toContain("2025");
+    expect(quiet).not.toContain("7,0");
+  });
+
+  it("does not judge a period that is open, and says that the other one is whole", () => {
+    const html = compared({ ...YEARS, inProgress: true });
+    expect(html).toMatch(/data-tone="plain"[^>]*>\+7,0/);
+    expect(plain(html)).toContain("in 2025, whole");
+  });
+
+  it("under a title, leaves the period to be said once beside it (ADR 0472)", () => {
+    const two = (given: Partial<WidgetResult> = {}): WidgetResult => ({
+      ...main,
+      slots: { values: ["sales", "share"] },
+      comparison: {
+        periods: YEARS,
+        against: { kind: "previous_year" },
+        measures: ["sales", "share"],
+        values: [["500000", "0.5"]],
+      } as unknown as NonNullable<WidgetResult["comparison"]>,
+      ...given,
+    });
+    const under = (given: WidgetResult, title: string | null, options: object = {}) => {
+      const head = title === null ? null : { title, lead: null, beside: null, aside: null };
+      const html = render("en", given, { look: "strip", ...options }, [], undefined, {}, head);
+      return [...html.matchAll(/data-tone="plain"[^>]*>([^<]*)</g)].map(([, text]) => text);
+    };
+    const [sales] = under(two(), "Sales so far");
+    expect(sales).toMatch(/^500\D?000$/);
+    expect(under(two(), null)[0]).toMatch(/^500\D?000 in 2025$/);
+    // Without the value there is no second line left.
+    expect(under(two(), "Sales so far", { showComparedValue: false })).toEqual([]);
+    // With only one figure, what it was goes with when.
+    const one = two({ slots: { values: ["sales"] } });
+    expect(under(one, "Sales so far")[0]).toMatch(/in 2025$/);
+  });
+
+  it("draws how each one is coming along, if the page brings it and it is not turned off", () => {
+    const trend: WidgetResult = {
+      columns: [{ name: "day", type: "date", role: "dimension" }, measure("sales")],
+      rows: [
+        ["2026-12-01", "3"],
+        ["2026-12-02", "5"],
+      ],
+      slots: { axis: ["day"], values: ["sales"] },
+      restRow: null,
+      rowsBeforeLimit: 2,
+      truncated: false,
+    };
+    expect(compared(YEARS, {}, {}, { trend }).match(/<figure/g)).toHaveLength(1);
+    expect(compared(YEARS, { showTrend: false }, {}, { trend })).not.toContain("<figure");
+  });
+
+  it("fills the whole place of the chosen figure, and each one is a button", () => {
+    const given: WidgetResult = { ...main, slots: { values: ["sales", "share"] } };
+    const html = render("en", given, { look: "strip" }, [], selecting("share"));
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>share</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>sales</);
+    expect(html).toContain("has-[[aria-pressed=true]]:bg-primary/10");
+  });
+
+  it("takes twelve, and lets none of them without a cell", () => {
+    const names = Array.from({ length: 12 }, (_, at) => `m${at}`);
+    const many: WidgetResult = {
+      ...main,
+      columns: names.map(measure),
+      rows: [names.map((_, at) => (at === 4 ? null : String(at * 1000)))],
+      slots: { values: names },
+    };
+    const html = render("en", many, { look: "strip" });
+    expect(html.match(/data-strip=/g)).toHaveLength(12);
+    expect(html).toContain("@cell-3xl:grid-cols-6");
   });
 
   it("does not count what has no goal", () => {

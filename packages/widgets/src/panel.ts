@@ -3,7 +3,7 @@
  * together and in which order; which control each one gets comes from its schema, so a type never
  * draws a control and the editor never names a type.
  */
-import type { AGGREGATIONS } from "@mixto/core";
+import { type AGGREGATIONS, PAGE_NAME_PATTERN } from "@mixto/core";
 import type { LocalizedText } from "./manifest";
 
 /** A slot whose fields are configured one by one: each with its field and what is only its own. */
@@ -51,6 +51,11 @@ export interface WidgetPanel {
   readonly labels?: Readonly<Record<string, LocalizedText>> | undefined;
   /** What the button that adds one to a list says. */
   readonly add?: Readonly<Record<string, LocalizedText>> | undefined;
+  /**
+   * An option that only does something with the slots filled in a way, by its path: what compares
+   * several bars is not offered while there is a single one (ADR 0441).
+   */
+  readonly filled?: Readonly<Record<string, PanelFilled>> | undefined;
   /** An option that only does something while another one, beside it, has a value; or several do. */
   readonly when?: Readonly<Record<string, PanelCondition | readonly PanelCondition[]>> | undefined;
   /**
@@ -60,6 +65,11 @@ export interface WidgetPanel {
   readonly gray?: Readonly<Record<string, PanelCondition | null>> | undefined;
   /** What a text left empty says it is worth, if it is not something the type decides: «No title». */
   readonly empty?: Readonly<Record<string, LocalizedText>> | undefined;
+  /**
+   * The lists that say which ones there are of a few values, whatever their order: one yes or no for
+   * each (ADR 0466). Any other list of loose values goes by place, beside the field each one is of.
+   */
+  readonly picks?: readonly string[] | undefined;
   /** The lists whose order is seen in the widget: each one can be moved up or down (ADR 0396). */
   readonly ordered?: readonly string[] | undefined;
   /** The texts that may have several lines: they are written in a box that keeps them (ADR 0380). */
@@ -105,6 +115,24 @@ const isOne = (series: PanelSeries | readonly PanelSeries[]): series is PanelSer
 export const seriesLists = ({ series }: WidgetPanel): readonly PanelSeries[] =>
   series === undefined ? [] : isOne(series) ? [series] : series;
 
+/** How many fields a slot has: at least `from` and at most `upTo`. */
+export interface PanelFill {
+  readonly slot: string;
+  readonly from?: number | undefined;
+  readonly upTo?: number | undefined;
+}
+/** Ways of filling the slots: any of them is enough, and of each one everything has to hold. */
+export type PanelFilled = readonly (readonly PanelFill[])[];
+
+/** Whether the slots are filled in one of those ways. */
+export const isFilled = (ways: PanelFilled, fieldsIn: (slot: string) => number): boolean =>
+  ways.some((fills) =>
+    fills.every(({ slot, from = 0, upTo = Number.POSITIVE_INFINITY }) => {
+      const count = fieldsIn(slot);
+      return count >= from && count <= upTo;
+    }),
+  );
+
 export interface PanelCondition {
   /** With a `*`, a value of each one of a list: it is enough that one of them has it. */
   readonly option: string;
@@ -116,6 +144,8 @@ export interface PanelCondition {
   readonly orCompared?: boolean | undefined;
   /** It also holds for a column of numbers, or for one that is not: a name has nothing to measure. */
   readonly orOf?: "numbers" | "names" | undefined;
+  /** It also holds with the slots filled in one of these ways, whatever the option says. */
+  readonly orFilled?: PanelFilled | undefined;
   /** Another one that is enough when this one does not hold. */
   readonly or?: Omit<PanelCondition, "or"> | undefined;
 }
@@ -131,6 +161,8 @@ export interface PanelAbout {
   readonly compared?: boolean | undefined;
   /** What the column it is of holds, if it is of one. */
   readonly of?: "numbers" | "names" | undefined;
+  /** How many fields each slot of the widget has. */
+  readonly fieldsIn?: ((slot: string) => number) | undefined;
 }
 
 /** Whether a condition holds, by what each option is worth and what it is about. */
@@ -141,6 +173,9 @@ export const conditionHolds = (
 ): boolean =>
   (about.compared === true && condition.orCompared === true) ||
   (about.of !== undefined && condition.orOf === about.of) ||
+  (about.fieldsIn !== undefined &&
+    condition.orFilled !== undefined &&
+    isFilled(condition.orFilled, about.fieldsIn)) ||
   conditionValues(condition).some((value) => {
     const given = worth(condition.option);
     if (!Array.isArray(given)) return value === given;
@@ -193,14 +228,31 @@ export interface PanelItemsControl {
   readonly kind: "items";
   readonly maximum: number | null;
   readonly fields: Readonly<Record<string, PanelValueControl>>;
+  /**
+   * What identifies each one, which whoever uses the panel does not see and the editor writes: a
+   * required text that has to be a name of the page (ADR 0436).
+   */
+  readonly identity?: string | undefined;
   /** Those there are while nobody has touched the list. */
   readonly fallback: readonly Readonly<Record<string, unknown>>[];
   /** What of each one is in turn a list: the rules of a column. Only one level down. */
   readonly lists?: Readonly<Record<string, PanelItemsControl>> | undefined;
 }
 
+/** Which ones of some values there are, whatever their order: one yes or no for each (ADR 0466). */
+export interface PanelSetControl {
+  readonly kind: "set";
+  /** In the order they are shown and written. */
+  readonly values: readonly string[];
+  /** The fewest there can be: the last ones cannot be taken out. */
+  readonly minimum: number;
+  readonly maximum: number | null;
+  readonly fallback: readonly string[];
+}
+
 export type PanelControl =
   | PanelValueControl
+  | PanelSetControl
   /** A list of values, one per field of the slot. */
   | { readonly kind: "values"; readonly maximum: number | null; readonly item: PanelValueControl }
   | PanelItemsControl;
@@ -298,6 +350,36 @@ export function panelControl(root: unknown, option: string): PanelControl | null
   return each === null ? null : { kind: "values", maximum: limit(node.maxItems), item: each };
 }
 
+/** The control of an option where the panel puts it: a list may say which ones there are. */
+export function placedControl(
+  { picks }: WidgetPanel,
+  root: unknown,
+  option: string,
+): PanelControl | null {
+  const control = panelControl(root, option);
+  if (!picks?.includes(option)) return control;
+  if (control?.kind !== "values") return null;
+  const { item } = control;
+  if (item.kind !== "choice" || item.nullable) return null;
+  const follow = reader(root);
+  const top = follow(root);
+  const node = follow(isDict(top?.properties) ? top.properties[option] : undefined);
+  const given = Array.isArray(node?.default) ? node.default : [];
+  return {
+    kind: "set",
+    values: item.values,
+    minimum: limit(node?.minItems) ?? 0,
+    maximum: control.maximum,
+    fallback: item.values.filter((value) => given.includes(value)),
+  };
+}
+
+const isIdentifier = (node: Dict, item: Dict, key: string): boolean =>
+  node.type === "string" &&
+  node.pattern === PAGE_NAME_PATTERN.source &&
+  Array.isArray(item.required) &&
+  item.required.includes(key);
+
 /** The control of a list whose items have several values; `nested`, some may be lists too. */
 function itemsControl(
   node: Dict,
@@ -307,6 +389,7 @@ function itemsControl(
 ): PanelItemsControl | null {
   const fields: Record<string, PanelValueControl> = {};
   const lists: Record<string, PanelItemsControl> = {};
+  let identity: string | undefined;
   for (const [key, inner] of Object.entries(isDict(item.properties) ? item.properties : {})) {
     const found = follow(inner);
     if (found === null) return null;
@@ -315,6 +398,10 @@ function itemsControl(
       const list = itemsControl(found, each, follow, false);
       if (list === null) return null;
       lists[key] = list;
+      continue;
+    }
+    if (identity === undefined && isIdentifier(found, item, key)) {
+      identity = key;
       continue;
     }
     const control = valueControl(found, follow);
@@ -326,6 +413,7 @@ function itemsControl(
     kind: "items",
     maximum: limit(node.maxItems),
     fields,
+    ...(identity === undefined ? {} : { identity }),
     fallback,
     ...(Object.keys(lists).length > 0 ? { lists } : {}),
   };
@@ -357,7 +445,7 @@ function controlAt(root: unknown, path: string): PanelControl | undefined {
 function valueControlAt(root: unknown, path: string): PanelValueControl | undefined {
   const control = controlAt(root, path);
   if (control?.kind === "values") return control.item;
-  return control?.kind === "items" ? undefined : control;
+  return control?.kind === "items" || control?.kind === "set" ? undefined : control;
 }
 
 /**
@@ -423,8 +511,8 @@ export function panelMisfits(
   });
   panel.sections.forEach((section, i) => {
     section.options.forEach((option, j) => {
-      const control = panelControl(version.options, option);
-      // A list of loose values only makes sense beside the field each one is of.
+      const control = placedControl(panel, version.options, option);
+      // A list by place only makes sense beside the field each one is of.
       const fits = control !== null && control.kind !== "values";
       place(option, fits, "sections", i, "options", j);
     });
@@ -474,6 +562,9 @@ export function panelMisfits(
       misfit("multiline", i);
     }
   });
+  panel.picks?.forEach((option, i) => {
+    if (!panel.sections.some(({ options }) => options.includes(option))) misfit("picks", i);
+  });
   panel.ordered?.forEach((option, i) => {
     if (controlAt(version.options, option)?.kind !== "items") misfit("ordered", i);
   });
@@ -489,6 +580,19 @@ export function panelMisfits(
       ),
     ),
   ];
+  /** Ways of filling slots there are, each one with something to ask of them. */
+  const fillable = (ways: PanelFilled): boolean =>
+    ways.every((fills) =>
+      fills.every(
+        ({ slot, from, upTo }) =>
+          Object.hasOwn(version.slots, slot) &&
+          (from !== undefined || upTo !== undefined) &&
+          (from ?? 0) <= (upTo ?? Number.POSITIVE_INFINITY),
+      ),
+    );
+  for (const [path, ways] of Object.entries(panel.filled ?? {})) {
+    if (!version.paths.has(path) || !fillable(ways)) misfit("filled", path);
+  }
   /** An option there is, with values it may have. */
   const holdable = (condition: PanelCondition): boolean => {
     const isItems = controlAt(version.options, condition.option)?.kind === "items";
@@ -503,7 +607,8 @@ export function panelMisfits(
             : other?.kind === "boolean" && typeof is === "boolean";
     const values = conditionValues(condition);
     const compared = condition.orCompared !== true || version.compares;
-    return compared && values.length > 0 && values.every(known);
+    const filled = condition.orFilled === undefined || fillable(condition.orFilled);
+    return compared && filled && values.length > 0 && values.every(known);
   };
   for (const [key, path, condition] of conditions) {
     if (!version.paths.has(path)) misfit(key, path);

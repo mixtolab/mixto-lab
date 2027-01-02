@@ -89,7 +89,7 @@ export function MemberRow({
   const shownName = name || email;
   const canChangeRole = roleOptions.length > 1;
   const row = {
-    icon: <Initial text={shownName} small person />,
+    icon: <Initial text={shownName} person />,
     name: (
       <>
         {shownName}
@@ -191,9 +191,11 @@ export function MemberRow({
               disabled={confirming === "remove" ? removePending : closePending}
               className={buttonDanger}
             >
-              {t(confirming === "remove" ? "removeConfirm" : "closeSessionsConfirm", {
-                name: shownName,
-              })}
+              <span className="min-w-0 truncate">
+                {t(confirming === "remove" ? "removeConfirm" : "closeSessionsConfirm", {
+                  name: shownName,
+                })}
+              </span>
             </button>
             <button type="button" onClick={() => setConfirming(null)} className={buttonSecondary}>
               {t("cancel")}
@@ -226,6 +228,50 @@ export function MemberRow({
   );
 }
 
+/** A link that is seen once, and the way to take it. */
+function CopyLink({
+  id,
+  label,
+  link,
+  copy,
+  copied,
+}: {
+  id: string;
+  label: string;
+  link: string;
+  copy: string;
+  /** What the button says once it was copied. */
+  copied: string;
+}) {
+  const [done, setDone] = useState(false);
+  const Mark = done ? Check : Copy;
+  return (
+    <div className="flex gap-2">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <input
+        id={id}
+        readOnly
+        value={link}
+        onFocus={(e) => e.currentTarget.select()}
+        className={`${inputClass} min-w-0 font-mono`}
+      />
+      <button
+        type="button"
+        className={buttonSecondary}
+        onClick={async () => {
+          await navigator.clipboard.writeText(link);
+          setDone(true);
+        }}
+      >
+        <Mark aria-hidden className="size-4 shrink-0" />
+        {done ? copied : copy}
+      </button>
+    </div>
+  );
+}
+
 /** The just generated link, in view only once to copy and hand it over. */
 function ResetLinkResult({
   userId,
@@ -235,8 +281,6 @@ function ResetLinkResult({
   created: NonNullable<ResetLinkState["created"]>;
 }) {
   const t = useTranslations("settings.members");
-  const [copied, setCopied] = useState(false);
-  const fieldId = `reset-link-${userId}`;
   return (
     <div
       role="status"
@@ -245,33 +289,14 @@ function ResetLinkResult({
       <p className="text-body">
         {t("resetLinkCreated", { email: created.email, minutes: created.minutes })}
       </p>
-      <label htmlFor={fieldId} className="sr-only">
-        {t("resetLinkLabel")}
-      </label>
-      <div className="flex gap-2">
-        <input
-          id={fieldId}
-          readOnly
-          value={created.link}
-          onFocus={(e) => e.currentTarget.select()}
-          className={`${inputClass} font-mono`}
-        />
-        <button
-          type="button"
-          className={`${buttonSecondary} shrink-0 whitespace-nowrap`}
-          onClick={async () => {
-            await navigator.clipboard.writeText(created.link);
-            setCopied(true);
-          }}
-        >
-          {copied ? (
-            <Check aria-hidden className="size-4" />
-          ) : (
-            <Copy aria-hidden className="size-4" />
-          )}
-          <span className="ml-2">{copied ? t("resetLinkCopied") : t("resetLinkCopy")}</span>
-        </button>
-      </div>
+      <CopyLink
+        key={created.link}
+        id={`reset-link-${userId}`}
+        label={t("resetLinkLabel")}
+        link={created.link}
+        copy={t("resetLinkCopy")}
+        copied={t("resetLinkCopied")}
+      />
     </div>
   );
 }
@@ -281,7 +306,6 @@ export function InviteForm({ roles, action }: { roles: string[]; action: Action<
   const t = useTranslations("settings.invitations");
   const roleName = useRoleName();
   const [state, formAction, pending] = useActionState(action, { errors: {} });
-  const [copied, setCopied] = useState(false);
   const errors = state.errors;
 
   return (
@@ -327,34 +351,14 @@ export function InviteForm({ roles, action }: { roles: string[]; action: Action<
       {state.created ? (
         <div role="status" className="flex flex-col gap-2 rounded-theme border bg-muted p-4">
           <p className="text-body">{t("created", { email: state.created.email })}</p>
-          <label htmlFor="invite-link" className="sr-only">
-            {t("link")}
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="invite-link"
-              readOnly
-              value={state.created.link}
-              onFocus={(e) => e.currentTarget.select()}
-              className={`${inputClass} font-mono`}
-            />
-            <button
-              type="button"
-              className={buttonSecondary}
-              onClick={async () => {
-                if (!state.created) return;
-                await navigator.clipboard.writeText(state.created.link);
-                setCopied(true);
-              }}
-            >
-              {copied ? (
-                <Check aria-hidden className="size-4" />
-              ) : (
-                <Copy aria-hidden className="size-4" />
-              )}
-              <span className="ml-2">{copied ? t("copied") : t("copy")}</span>
-            </button>
-          </div>
+          <CopyLink
+            key={state.created.link}
+            id="invite-link"
+            label={t("link")}
+            link={state.created.link}
+            copy={t("copy")}
+            copied={t("copied")}
+          />
         </div>
       ) : null}
     </div>

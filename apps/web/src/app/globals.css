@@ -37,6 +37,9 @@
   --container-cell-md: 16rem;
   --container-cell-lg: 28rem;
   --container-cell-xl: 36rem;
+  --container-cell-2xl: 46rem;
+  --container-cell-3xl: 55rem;
+  --container-cell-4xl: 70rem;
 }
 
 @theme inline {
@@ -214,6 +217,17 @@
     transform: translateY(8px);
   }
 }
+/* The values of a column that was just calculated come in from the first row down (ADR 0520). `--at`: which one. */
+@utility value-arrives {
+  animation: value-arrives var(--mx-duration-slow) var(--mx-ease-arrive) backwards;
+  animation-delay: calc(var(--mx-duration-slow) * 0.05 * var(--at, 0));
+}
+@keyframes value-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 @utility border-b-thick {
   border-bottom-style: var(--tw-border-style, solid);
   border-bottom-width: var(--mx-border-thick);
@@ -334,12 +348,20 @@
     background-color: var(--mx-background);
     color: var(--mx-foreground);
     font-family: var(--mx-font-sans);
+    /* What does not say its size is body text. Without this it takes that of the browser, 16 px. */
+    font-size: var(--mx-text-body);
+    line-height: var(--mx-text-body-line);
   }
 
   h1,
   h2,
   h3 {
     font-family: var(--mx-font-heading);
+  }
+
+  /* What the browser draws by itself (a checkbox, a radio, a slider) takes the color of the theme. */
+  :root {
+    accent-color: var(--mx-primary);
   }
 
   :focus-visible {

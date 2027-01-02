@@ -34,6 +34,28 @@ export const PLOT_TOP = 24;
 const COMPARED_OPACITY = 0.85;
 
 /**
+ * Whether a plot has a single line and, in gray, what it is compared with. Its figures are said
+ * beside that of the line, so it is read the same as in a plot with columns.
+ */
+export function comparesOne(series: readonly unknown[]): boolean {
+  const all = series as readonly Dict[];
+  const own = (one: Dict) =>
+    one.compared !== true && one.muted !== true && one.goalLine !== true && one.projected !== true;
+  return (
+    all.every((one) => one.type === "line") &&
+    all.filter(own).length === 1 &&
+    all.some((one) => one.compared === true && one.muted === true)
+  );
+}
+
+/** What is compared, once drawn, as strong as what is read, and behind the line it is under. */
+export const readBeside = (one: Dict): Dict => ({
+  ...one,
+  z: 2,
+  lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY },
+});
+
+/**
  * A series between its columns. Its values are written in them: none goes at the end of the line,
  * which has no room kept for it. The point of the column pointed at has the ring of the last one.
  * What it is compared with goes behind, wherever the two lines cross.
@@ -50,7 +72,7 @@ function between(series: unknown, ground: string): unknown {
   // What goes on stems has no line here either.
   const hidden = (one.lineStyle as Dict | undefined)?.opacity === 0;
   if (one[FOLLOWS] !== true || hidden) return one;
-  return { ...one, z: 2, lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY } };
+  return readBeside(one);
 }
 
 /** Between what a scale writes and the first column. */

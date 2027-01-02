@@ -8,7 +8,7 @@
  * and the exchange rate are those of the true day of the row.
  */
 import type { CommonType, SqlDialect } from "@mixto/connectors";
-import type { DataModelDateKind } from "@mixto/core/data-model";
+import type { DataModelAnswerComparison, DataModelDateKind } from "@mixto/core/data-model";
 import { ofWholeMonths, type PeriodPlan, pairedDays, planCalendar, planShift } from "../compare";
 import type { CalendarAlignment, ShiftRule } from "../compare-dates";
 import { addDays, type DateRange, dayNumber, isCalendarDate, rangeLength } from "../dates";
@@ -37,11 +37,18 @@ export type ModelComparisonRule =
 export type ComparedLevel = PeriodLevel | null;
 
 export interface ComparedPeriod {
+  readonly against: DataModelAnswerComparison["against"];
+  /** With `shift`, how long before. */
+  readonly shift?: NonNullable<DataModelAnswerComparison["shift"]>;
   readonly current: DateRange;
+  /** The last current day that is compared: the end of the range or, up to the same point, today. */
+  readonly until: string;
   /** What is requested from the source. `null`: no date has anything to be compared with. */
   readonly fetch: DateRange | null;
   /** The current period has not ended yet. */
   readonly inProgress: boolean;
+  /** And it is compared only up to today. */
+  readonly samePoint?: true;
   readonly unpaired: {
     /**
      * Dates of the range that have nothing to be compared with: 29 February against a year without
@@ -66,9 +73,13 @@ export const dropsUnpaired = (level: ComparedLevel): boolean =>
   level === null || !ofWholeMonths(level);
 
 /**
- * The range of days the question asks for in the common date. It is needed with a start and an end.
+ * The days the question asks for in the common date. A bound it does not say comes as `null`, and the
+ * whole as `null` if what it asks for is not a stretch of days.
  */
-function questionRange({ model, question }: Prepared): DateRange {
+export function rangeAsked({ model, question }: Pick<Prepared, "model" | "question">): {
+  readonly from: string | null;
+  readonly to: string | null;
+} | null {
   const field = model.time?.dimension ?? "";
   let from: string | null = null;
   let to: string | null = null;
@@ -78,12 +89,11 @@ function questionRange({ model, question }: Prepared): DateRange {
   const until = (day: string) => {
     if (to === null || day < to) to = day;
   };
-  const refuse = (): never => {
-    throw questionError("date_filter_not_comparable", { field });
-  };
-  const day = (value: unknown): string => (isCalendarDate(value) ? value : refuse());
+  const day = String;
   for (const filter of question.filters) {
     if (filter.field !== field) continue;
+    const values = "value" in filter ? [filter.value].flat() : [];
+    if (!values.every(isCalendarDate)) return null;
     switch (filter.op) {
       case "eq":
         since(day(filter.value));
@@ -107,29 +117,64 @@ function questionRange({ model, question }: Prepared): DateRange {
         break;
       default:
         // A list of loose days, or all but one, is not a period that can be moved.
-        refuse();
+        return null;
     }
   }
-  if (from === null || to === null) throw questionError("range_not_chosen", { field });
   return { from, to };
 }
 
-async function planFor(prepared: Prepared, current: DateRange): Promise<PeriodPlan> {
+/** The same, only if it has a start and an end. */
+export function commonRange(prepared: Prepared): DateRange | null {
+  const { from = null, to = null } = rangeAsked(prepared) ?? {};
+  return from === null || to === null ? null : { from, to };
+}
+
+/** The period a question compares: it is needed with a start and an end. */
+function questionRange(prepared: Prepared): DateRange {
+  const field = prepared.model.time?.dimension ?? "";
+  if (rangeAsked(prepared) === null) throw questionError("date_filter_not_comparable", { field });
+  const range = commonRange(prepared);
+  if (range !== null) return range;
+  const { model, question } = prepared;
+  const other = question.filters.find(
+    (one) => Object.hasOwn(model.dimensions, one.field) && model.dimensions[one.field]?.date,
+  );
+  if (other === undefined) throw questionError("range_not_chosen", { field });
+  throw questionError("range_of_another_date", { field, filtered: other.field });
+}
+
+/** A shift of one year is named for what it is, whoever asked for it. */
+const nameOf = (rule: ShiftRule): ComparedPeriod["against"] =>
+  rule.unit === "year" && rule.amount === 1 ? "previous_year" : "shift";
+
+async function planFor(
+  prepared: Prepared,
+  current: DateRange,
+  until: string,
+): Promise<Pick<ComparedPeriod, "against" | "shift"> & { readonly plan: PeriodPlan }> {
   const { question, input } = prepared;
   const { compare } = question;
+  const shift = (rule: ShiftRule) => {
+    const against = nameOf(rule);
+    const { amount, unit } = rule;
+    return {
+      against,
+      ...(against === "shift" ? { shift: { amount, unit } } : {}),
+      plan: planShift(rule, current, until),
+    };
+  };
   switch (compare?.kind) {
     case "previous_period":
-      return planShift(compare, current);
+      return { against: compare.kind, plan: planShift(compare, current, until) };
     case "previous_year":
-      return planShift({ kind: "shift", amount: 1, unit: "year" }, current);
+      return shift({ kind: "shift", amount: 1, unit: "year" });
     case "shift":
-      return planShift(compare, current);
+      return shift(compare);
     case "rule": {
-      const rule = await input.comparisonRule(compare.name, current);
+      const rule = await input.comparisonRule(compare.name, { from: current.from, to: until });
       if (rule === null) throw questionError("rule_not_found", { name: compare.name });
-      return rule.kind === "shift"
-        ? planShift(rule, current)
-        : planCalendar(rule.alignment, current);
+      if (rule.kind === "shift") return shift(rule);
+      return { against: "calendar", plan: planCalendar(rule.alignment, current, until) };
     }
     default:
       throw questionError("invalid_question");
@@ -148,15 +193,23 @@ export async function comparedPeriod(
   const current = questionRange(prepared);
   // A reversed range has no day: nor anything to be compared with.
   const empty = rangeLength(current) < 1;
+  const inProgress = current.from <= today && today <= current.to;
+  const samePoint = prepared.question.until === "same_point" && inProgress;
+  const until = samePoint ? today : current.to;
   // Before walking the days: that they fit.
-  const days = empty ? [] : daysBetween(current.from, current.to);
-  const plan = empty ? null : await planFor(prepared, current);
+  const days = empty ? [] : daysBetween(current.from, until);
+  const planned = empty ? null : await planFor(prepared, current, until);
+  const plan = planned?.plan ?? null;
   const fetch = plan?.fetch ?? null;
   const { exact, near, alone, left } = pairedDays(days, plan);
   return {
+    against: planned?.against ?? "shift",
+    ...(planned?.shift === undefined ? {} : { shift: planned.shift }),
     current,
+    until,
     fetch,
-    inProgress: current.from <= today && today <= current.to,
+    inProgress,
+    ...(samePoint ? { samePoint } : {}),
     unpaired: { current: alone, compared: left },
     onlyPaired: (plan?.only ?? null) !== null,
     exact,

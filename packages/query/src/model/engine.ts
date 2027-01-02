@@ -4,12 +4,13 @@
  * results are joined by the cut columns, ordered and cut.
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
-import { AppError, isAppError } from "@mixto/core";
+import { AppError, type ComparedPart, isAppError } from "@mixto/core";
 import {
   type DataModelAnswer,
   type DataModelAnswerColumn,
   type DataModelNotice,
   isFormulaMeasure,
+  measureDivides,
   ownDateKey,
   readsOwnDate,
   usesComparison,
@@ -24,7 +25,9 @@ import {
 import { compareValues } from "../compare-variation";
 import { hasTooManyValues } from "../compile";
 import { orderingOf, valueKey } from "../shape-values";
-import { comparedLabels } from "./compared";
+import { atOnce } from "./at-once";
+import { type ComparedPeriod, comparedLabels, comparedPeriod } from "./compared";
+import { type CutOrder, cutOrders } from "./cut-order";
 import { Engine, OtherPlace, StaleRange } from "./engine-context";
 import { modelError, questionError } from "./errors";
 import {
@@ -57,6 +60,7 @@ import {
   separationOf,
 } from "./formulas";
 import { type Prepared, prepare } from "./prepare";
+import { joinSets, readSets, type SetAnswer } from "./sets";
 import { spotKey } from "./source";
 import type { ModelEngineInput } from "./types";
 
@@ -79,16 +83,18 @@ interface Slot {
 }
 
 /**
- * Which totals go together: same period, same cuts, same moment of the snapshot and same currency.
+ * Which totals go together: same period, same cuts, same sets, same moment of the snapshot and same
+ * currency.
  */
 function signature(plan: MeasurePlan, { cuts, fact }: Slot): string {
   const { currency, converts } = plan;
+  // A currency that is the same in every row changes nothing of what is read, unless it is converted: an
+  // amount and a count of the same rows come from the same statement.
+  const fixed = converts ? (currency?.kind === "fixed" ? currency.currency : null) : null;
   const source =
-    currency?.kind === "columns"
-      ? [currency.columns.map(spotKey), currency.fallback]
-      : (currency?.currency ?? null);
+    currency?.kind === "columns" ? [currency.columns.map(spotKey), currency.fallback] : fixed;
   const moved = fact.compared !== null;
-  return JSON.stringify([cuts, moved, plan.table, photoMode(plan), converts, source]);
+  return JSON.stringify([cuts, moved, fact.sets, plan.table, photoMode(plan), converts, source]);
 }
 
 const slotKey = ({ leaf, cuts, compared, apart }: NeededTotal) =>
@@ -140,15 +146,29 @@ interface Planned {
   readonly restricted: ReadonlySet<string>;
 }
 
-function plan(engine: Engine): Planned {
+/** Up to where each table is compared, when it is not where the question says (ADR 0470). */
+interface Reach {
+  /** Those that are not, because they have rows of days that have not arrived. */
+  readonly late: ReadonlySet<string>;
+  /** Those whose data have not arrived up to today: the other period stops where they do. */
+  readonly short: ReadonlyMap<string, ComparedPeriod>;
+}
+
+function plan(
+  engine: Engine,
+  { late, short }: Reach = { late: new Set(), short: new Map() },
+): Planned {
   const { prepared } = engine;
   const { model, question } = prepared;
   const all = question.by.map((_, at) => at);
   const isWhole = (cuts: readonly number[]) => cuts.length === all.length;
   const facts = new Map<string, FactPlan>();
-  const factOf = (table: string, { cuts, compared }: NeededTotal) => {
-    const key = JSON.stringify([table, cuts, compared]);
-    const fact = facts.get(key) ?? planFact(engine, table, cuts, compared);
+  const factOf = (table: string, { cuts, compared }: NeededTotal, own: readonly string[]) => {
+    const sets = joinSets(question.sets, own);
+    const key = JSON.stringify([table, cuts, compared, sets]);
+    const fact =
+      facts.get(key) ??
+      planFact(engine, table, cuts, compared ? (short.get(table) ?? engine.period) : null, sets);
     facts.set(key, fact);
     return fact;
   };
@@ -158,7 +178,13 @@ function plan(engine: Engine): Planned {
     const known = slots.get(key);
     if (known !== undefined) return known.outcome;
     const { cuts } = total;
-    const fact = factOf(leaf.table, total);
+    const fact = factOf(leaf.table, total, leaf.sets);
+    if (total.compared && late.has(leaf.table)) {
+      const unavailable = { reason: "after_today", name: null } as const;
+      const outcome = { kind: "unavailable", unavailable } as const;
+      slots.set(key, { fact, cuts, outcome });
+      return outcome;
+    }
     const planned =
       leaf.kind === "measure"
         ? planMeasure(engine, fact, leaf.name, key)
@@ -187,8 +213,9 @@ function plan(engine: Engine): Planned {
     const measure = model.measures[name];
     if (measure === undefined) throw modelError("unknown_name", { name });
     if (!isFormulaMeasure(measure)) {
-      const total = { leaf: measureTag(name), cuts: all, compared: moved };
-      need(total, { kind: "measure", table: measure.table, name });
+      const sets = joinSets(measure.sets);
+      const total = { leaf: measureTag(name, sets), cuts: all, compared: moved };
+      need(total, { kind: "measure", table: measure.table, name, sets });
       const separation = { kind: "none" } as const;
       wanted.set(at, { kind: "ok", formula: null, totals: [total], separation });
       continue;
@@ -292,7 +319,12 @@ function plan(engine: Engine): Planned {
     const outcomes = keys.flatMap((key) => slots.get(key) ?? []);
     const hidden =
       keys.some((key) => denied.has(key)) ||
-      outcomes.some(({ outcome }) => outcome.kind === "restricted");
+      outcomes.some(
+        ({ outcome, fact }) =>
+          outcome.kind === "restricted" ||
+          // Without knowing what is in a set, a figure of it would say something of what is not seen.
+          fact.sets.some((set) => engine.sets.found.get(set)?.kind === "restricted"),
+      );
     if (want.kind === "unavailable") {
       asked.set(at, want);
       continue;
@@ -396,6 +428,11 @@ function measureColumns(
 ): OutputColumn[] {
   const { model, question, input } = prepared;
   const measure = model.measures[name];
+  const divided = measureDivides(
+    model,
+    name,
+    (table, column) => prepared.tables.get(table)?.dividing.has(column) === true,
+  );
   const column = (
     type: CommonType,
     absent: CommonValue,
@@ -418,6 +455,7 @@ function measureColumns(
       ...(shown === null ? {} : { currency: shown }),
       ...(apart === null ? {} : { splitCurrency: apart }),
       ...(unit === null ? {} : { unit }),
+      ...(divided ? { divided } : {}),
     },
   });
   const declared = measure?.format;
@@ -477,12 +515,14 @@ function measureColumns(
 function dimensionShape(
   { model, tables }: Prepared,
   name: string,
-): Pick<DataModelAnswerColumn, "format" | "decimals" | "currency" | "unit"> {
+): Pick<DataModelAnswerColumn, "format" | "decimals" | "currency" | "unit" | "divided"> {
   const dimension = Object.hasOwn(model.dimensions, name) ? model.dimensions[name] : undefined;
   if (dimension === undefined) return {};
-  const column = tables.get(dimension.table)?.columns.get(dimension.column);
+  const table = tables.get(dimension.table);
+  const column = table?.columns.get(dimension.column);
   if (column === undefined) return {};
   return {
+    ...(table?.dividing.has(column.name) ? { divided: true as const } : {}),
     ...(column.format === null ? {} : { format: column.format }),
     ...(column.decimals === null ? {} : { decimals: column.decimals }),
     ...(column.currency === null ? {} : { currency: column.currency }),
@@ -722,51 +762,47 @@ function fill(
   }
 }
 
-/**
- * Orders as the question asks; ties, and without an order, by the cuts. The empty one goes at the
- * end.
- */
-function sorted(
-  prepared: Prepared,
-  lines: readonly Line[],
-  types: readonly CommonType[],
-  columns: readonly OutputColumn[],
-): Line[] {
-  const collator = new Intl.Collator(prepared.input.workspace.locale);
-  const keys: { type: CommonType; direction: 1 | -1; of: (line: Line) => CommonValue }[] = [];
-  const names = prepared.question.by.map((one) => one.dimension);
-  for (const { field, direction } of prepared.question.sort) {
-    const turn = direction === "asc" ? 1 : -1;
-    const cut = names.indexOf(field);
-    if (cut >= 0) {
-      keys.push({
-        type: types[cut] ?? "text",
-        direction: turn,
-        of: (line) => line.by[cut] ?? null,
-      });
-      continue;
-    }
-    const matching = columns.flatMap((one, at) =>
-      one.measure === field && one.column.part === undefined ? [{ one, at }] : [],
-    );
-    // A currency without any figure (there was only in the other period) has nothing to order.
-    const filled = matching.filter(({ one, at }) =>
-      lines.some((line) => (line.cells.get(at) ?? one.absent) !== null),
-    );
-    const [first, second] = filled;
-    // Figures in different currencies are not ordered among themselves.
-    if (second !== undefined) throw modelError("mixed_units", { name: field });
-    if (first === undefined) continue;
-    keys.push({
-      type: first.one.column.type,
-      direction: turn,
-      of: (line) => line.cells.get(first.at) ?? first.one.absent,
-    });
-  }
-  types.forEach((type, at) => {
-    keys.push({ type, direction: 1, of: (line) => line.by[at] ?? null });
+/** What a line holds in a column, also how much it changed, which comes from two others. */
+function cellOf(columns: readonly OutputColumn[], line: Line, at: number): CommonValue {
+  const column = columns[at];
+  if (column === undefined || line.cells.has(at)) return line.cells.get(at) ?? null;
+  const { from, absent } = column;
+  if (typeof from === "string") return absent;
+  const side = (one: number) => ({
+    type: columns[one]?.column.type ?? "decimal",
+    value: cellOf(columns, line, one),
   });
-  const orders = keys.map(({ type, direction, of }) => {
+  const { delta, ratio } = compareValues(side(from.value), side(from.comparison)).variation;
+  return column.column.part === "change" ? ratio : delta;
+}
+
+/** One of the things the lines go by. */
+interface SortKey {
+  readonly type: CommonType;
+  readonly direction: 1 | -1;
+  readonly of: (line: Line) => CommonValue;
+}
+
+/** What a cut goes by: what the model says of it and, where that says nothing or ties, its own values. */
+function cutKeys(
+  cut: number,
+  type: CommonType,
+  order: CutOrder | undefined,
+  direction: 1 | -1,
+): readonly SortKey[] {
+  const own: SortKey = { type, direction, of: (line) => line.by[cut] ?? null };
+  return order === undefined
+    ? [own]
+    : [{ type: order.type, direction, of: (line) => order.of(own.of(line)) }, own];
+}
+
+/** The lines by those keys, one after another. The empty one goes at the end. */
+function sortedBy(
+  lines: readonly Line[],
+  keys: readonly SortKey[],
+  collator: Intl.Collator,
+): Line[] {
+  const comparisons = keys.map(({ type, direction, of }) => {
     const ordering = orderingOf(type, collator);
     return (a: Line, b: Line): number => {
       const x = of(a);
@@ -781,11 +817,74 @@ function sorted(
     };
   });
   return [...lines].sort((a, b) => {
-    for (const order of orders) {
-      const found = order(a, b);
+    for (const compare of comparisons) {
+      const found = compare(a, b);
       if (found !== 0) return found;
     }
     return 0;
+  });
+}
+
+/** Orders as the question asks; ties, and without an order, by the cuts. */
+function sorted(
+  prepared: Prepared,
+  lines: readonly Line[],
+  types: readonly CommonType[],
+  columns: readonly OutputColumn[],
+  orders: ReadonlyMap<number, CutOrder>,
+): Line[] {
+  const keys: SortKey[] = [];
+  const names = prepared.question.by.map((one) => one.dimension);
+  for (const { field, direction, part } of prepared.question.sort) {
+    const turn = direction === "asc" ? 1 : -1;
+    const cut = names.indexOf(field);
+    if (cut >= 0) {
+      keys.push(...cutKeys(cut, types[cut] ?? "text", orders.get(cut), turn));
+      continue;
+    }
+    const ofPart = (wanted: ComparedPart | undefined) =>
+      columns.flatMap((one, at) =>
+        one.measure === field && one.column.part === wanted ? [{ one, at }] : [],
+      );
+    const changed = part === undefined ? [] : ofPart(part);
+    // Without comparing there is nothing of that: the figure rules.
+    const matching = changed.length > 0 ? changed : ofPart(undefined);
+    // A currency without any figure (there was only in the other period) has nothing to order.
+    const filled = matching.filter(({ at }) =>
+      lines.some((line) => cellOf(columns, line, at) !== null),
+    );
+    const [first, second] = filled;
+    // Figures in different currencies are not ordered among themselves.
+    if (second !== undefined) throw modelError("mixed_units", { name: field });
+    if (first === undefined) continue;
+    keys.push({
+      type: first.one.column.type,
+      direction: turn,
+      of: (line) => cellOf(columns, line, first.at),
+    });
+  }
+  types.forEach((type, cut) => {
+    keys.push(...cutKeys(cut, type, orders.get(cut), 1));
+  });
+  return sortedBy(lines, keys, new Intl.Collator(prepared.input.workspace.locale));
+}
+
+/** The values of a cut that goes by another column, in that order and each once, of those lines. */
+function valuesInOrder(
+  cut: number,
+  type: CommonType,
+  order: CutOrder,
+  lines: readonly Line[],
+  collator: Intl.Collator,
+): NonNullable<DataModelAnswerColumn["ordered"]> {
+  const found = new Map<string | null, Line>();
+  for (const line of lines) {
+    const key = valueKey(type, line.by[cut] ?? null);
+    if (!found.has(key)) found.set(key, line);
+  }
+  return sortedBy([...found.values()], cutKeys(cut, type, order, 1), collator).flatMap((line) => {
+    const value = line.by[cut] ?? null;
+    return typeof value === "object" && value !== null ? [] : [value];
   });
 }
 
@@ -802,11 +901,12 @@ function* tablesOf({ model }: Prepared, { fact, plans, restrictions }: Group): I
   if (model.rates !== undefined && plans.some((one) => one.converts)) yield model.rates.table;
 }
 
-async function answer(
-  input: ModelEngineInput,
-  moments: ReadonlySet<string>,
-): Promise<DataModelAnswer> {
+async function answer(input: ModelEngineInput, moments: ReadonlySet<string>): Promise<SetAnswer> {
   let engine = await Engine.open(prepare(input, moments));
+  const { prepared } = engine;
+  await engine.readSets(() =>
+    readSets(engine, (question) => answer({ ...prepared.input, question }, moments)),
+  );
   for (;;) {
     try {
       return await answerIn(engine);
@@ -818,11 +918,60 @@ async function answer(
   }
 }
 
+/**
+ * Up to which day each table can be compared in a period in progress. Two days of this month with a
+ * single one loaded, against two of the month before, would be a fall that nobody had: what arrives at night
+ * is always one day short. A table with nothing in the period has no such day, and is left as it is.
+ */
+async function reachOf(
+  engine: Engine,
+  { until, current }: ComparedPeriod,
+  groups: readonly Group[],
+): Promise<Reach> {
+  const late = new Set<string>();
+  const short = new Map<string, ComparedPeriod>();
+  await atOnce(
+    groups.map(({ fact: { table, date, compared } }) => async () => {
+      if (compared === null || date === null) return;
+      const range = await engine.dateRange(table.name, date.column, date.kind);
+      if (range === null) return;
+      const [, last] = range;
+      if (last > until && until < current.to) late.add(table.name);
+      // The date of a week or of a month is its first day: it does not say up to which one it goes.
+      const daily = date.grain === "day" || date.grain === "hour";
+      if (!daily || last >= until || last < current.from || short.has(table.name)) return;
+      const stopped = await engine.once(`stops:${last}`, () =>
+        comparedPeriod(engine.prepared, last),
+      );
+      if (stopped !== null) short.set(table.name, stopped);
+    }),
+  );
+  return { late, short };
+}
+
+/** Of the periods those tables are compared with, the one that goes the furthest. */
+const furthest = (facts: readonly FactPlan[]): ComparedPeriod | null =>
+  facts.reduce<ComparedPeriod | null>(
+    (most, { compared }) =>
+      compared !== null && (most === null || compared.until > most.until) ? compared : most,
+    null,
+  );
+
 /** Answers in a single place: the first its tables prefer, of those that have them all. */
-async function answerIn(engine: Engine): Promise<DataModelAnswer> {
+async function answerIn(engine: Engine): Promise<SetAnswer> {
   const { prepared } = engine;
   const { question } = prepared;
-  const planned = plan(engine);
+  let planned = plan(engine);
+  const expect = () => {
+    for (const group of planned.groups) engine.expect(tablesOf(prepared, group));
+  };
+  let { period } = engine;
+  if (period?.samePoint) {
+    expect();
+    const reach = await reachOf(engine, period, planned.groups);
+    if (reach.late.size + reach.short.size > 0) planned = plan(engine, reach);
+    period = furthest(planned.facts.filter(({ table }) => !reach.late.has(table.name))) ?? period;
+  }
   const { wants, groups, asked, facts, restricted } = planned;
 
   // With a single measure, that it cannot be given is an error; with several, it goes empty and a
@@ -830,19 +979,34 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   const [only, ...more] = question.measures;
   const alone = only === undefined ? undefined : asked.get(wantKey({ name: only, moved: false }));
   if (more.length === 0 && only !== undefined && alone?.kind === "unavailable") {
-    const { reason, name } = alone.unavailable;
-    throw modelError(reason, { measure: only, ...(name === null ? {} : { name }) });
+    const { reason, name, grain } = alone.unavailable;
+    throw modelError(reason, {
+      measure: only,
+      ...(name === null ? {} : { name }),
+      ...(grain === undefined ? {} : { grain }),
+    });
   }
 
-  for (const group of groups) engine.expect(tablesOf(prepared, group));
+  expect();
 
   const results = new Map<string, MeasureResult>();
   /**
    * Those that come out with all the cuts of the question: they say which rows the response has.
    */
   const whole: MeasureResult[] = [];
-  for (const group of groups) {
-    for (const [key, result] of await runGroup(engine, group)) {
+  const orders = new Map<number, CutOrder>();
+  const ran = await atOnce([
+    ...groups.map((group) => async () => ({ group, found: await runGroup(engine, group) })),
+    ...cutOrders(engine).map((read) => async () => {
+      const known = await read();
+      if (known !== null) orders.set(...known);
+      return null;
+    }),
+  ]);
+  for (const one of ran) {
+    if (one === null) continue;
+    const { group, found } = one;
+    for (const [key, result] of found) {
       results.set(key, result);
       if (group.whole) whole.push(result);
     }
@@ -860,7 +1024,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
     lines.set(lineKey(types, []), newLine([]));
   }
   fill(engine, planned, columns, lines.values(), types, results, false);
-  let ordered = sorted(prepared, [...lines.values()], types, columns);
+  let ordered = sorted(prepared, [...lines.values()], types, columns, orders);
 
   const notices: DataModelNotice[] = [];
   const sums: Sums = new Map();
@@ -879,6 +1043,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
         throw questionError("rest_not_in_source");
       }
       const rest = new Map<string, MeasureResult>();
+      const counted: Group[] = [];
       for (const group of groups) {
         // The rest row of a snapshot would add snapshots of different dates.
         const byTime = group.fact.cuts.some((cut) => cut.ofTime);
@@ -891,20 +1056,26 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
           }
           continue;
         }
-        // A `TOTAL` does not leave out what was already counted: in this row, without any cut to keep, it is
-        // that of everything.
-        const found = await runGroup(engine, {
-          ...group,
-          ...(group.whole
-            ? { rest: top.map((line) => line.by) }
-            : { fact: { ...group.fact, cuts: [] } }),
-        }).catch((error: unknown) => {
-          // Without the groups in view the same question fit: those that do not fit in the source are
-          // these.
-          throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
-        });
-        for (const [key, result] of found) rest.set(key, result);
+        counted.push(group);
       }
+      const found = await atOnce(
+        counted.map(
+          (group) => () =>
+            // A `TOTAL` does not leave out what was already counted: in this row, without any cut to keep,
+            // it is that of everything.
+            runGroup(engine, {
+              ...group,
+              ...(group.whole
+                ? { rest: top.map((line) => line.by) }
+                : { fact: { ...group.fact, cuts: [] } }),
+            }).catch((error: unknown) => {
+              // Without the groups in view the same question fit: those that do not fit in the source are
+              // these.
+              throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
+            }),
+        ),
+      );
+      for (const [key, result] of found.flatMap((one) => [...one])) rest.set(key, result);
       const line = newLine(question.by.map(() => null));
       const shown = columns.map((column) =>
         typeof column.from === "string" && noRest.has(column.from)
@@ -957,6 +1128,13 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
     }
   }
 
+  const collator = new Intl.Collator(prepared.input.workspace.locale);
+  const orderedValues = (cut: number): Pick<DataModelAnswerColumn, "ordered"> => {
+    const order = orders.get(cut);
+    if (order === undefined) return {};
+    const own = ordered.filter((_, row) => row !== restRow);
+    return { ordered: valuesInOrder(cut, types[cut] ?? "text", order, own, collator) };
+  };
   const cuts = question.by.map(
     ({ dimension, level }, i): DataModelAnswerColumn => ({
       name: dimension,
@@ -967,25 +1145,23 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
       ...(masked[i] === true ? { masked: true as const } : {}),
       // A date cut by a level is no longer the column.
       ...(level === undefined && masked[i] !== true ? dimensionShape(prepared, dimension) : {}),
+      ...(masked[i] === true ? {} : orderedValues(i)),
     }),
   );
   const valueAt = (line: Line, row: number, at: number): CommonValue => {
-    const column = columns[at];
-    if (column === undefined || line.cells.has(at)) return line.cells.get(at) ?? null;
-    const { from, absent } = column;
-    if (typeof from === "string") {
-      // A measure that was not calculated goes empty, also where counting would give zero.
-      return row === restRow && noRest.has(from) ? null : absent;
-    }
-    const side = (one: number) => ({
-      type: columns[one]?.column.type ?? "decimal",
-      value: valueAt(line, row, one),
-    });
-    const { delta, ratio } = compareValues(side(from.value), side(from.comparison)).variation;
-    return column.column.part === "change" ? ratio : delta;
+    // A measure that was not calculated goes empty, also where counting would give zero.
+    const shown =
+      row !== restRow
+        ? columns
+        : columns.map((one) =>
+            typeof one.from === "string" && noRest.has(one.from) ? { ...one, absent: null } : one,
+          );
+    return cellOf(shown, line, at);
   };
-  const { period } = engine;
-  return {
+  const { told } = engine.sets;
+  const hidden =
+    masked.includes(true) || [...asked.values()].some((one) => one.kind === "restricted");
+  const answered: DataModelAnswer = {
     columns: [...cuts, ...columns.map((one) => one.column)],
     rows: ordered.map((line, row) => [
       ...line.by,
@@ -994,13 +1170,19 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
     restRow,
     rowsBeforeLimit,
     comparison: period && {
+      against: period.against,
+      ...(period.shift === undefined ? {} : { shift: period.shift }),
       current: period.current,
       compared: period.fetch,
       inProgress: period.inProgress,
+      ...(period.samePoint === undefined ? {} : { samePoint: period.samePoint }),
       unpaired: period.unpaired,
     },
+    ...(prepared.before === null ? {} : { before: prepared.before }),
+    ...(told.length === 0 ? {} : { sets: told }),
     notices,
   };
+  return { answer: answered, hidden };
 }
 
 type MeasureNotice = Extract<DataModelNotice, { readonly measure: string }>;
@@ -1052,7 +1234,7 @@ export async function answerModelQuestion(input: ModelEngineInput): Promise<Data
   const moments = new Set<string>();
   for (let attempt = 0; attempt < 2; ) {
     try {
-      return await answer(input, moments);
+      return (await answer(input, moments)).answer;
     } catch (error) {
       if (learnMoment(input, error, moments)) continue;
       // The data changed while being calculated: it is calculated again, whole.

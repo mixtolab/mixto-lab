@@ -9,7 +9,6 @@
  */
 import { breakpointScale, type PageBreakpoint, sameJson } from "@mixto/core";
 import { writtenNumbers } from "@mixto/core/format";
-import { Notice } from "@mixto/ui";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -19,6 +18,7 @@ import { AskData, type Wanted } from "@/components/data-requests/ask-data";
 import { buttonSecondary } from "@/components/forms/classes";
 import { Panel } from "@/components/panel";
 import { PreviewNotes } from "@/components/viewer/preview-notes";
+import { FootNotice, InFoot } from "@/components/workbench/foot";
 import { Segmented } from "@/components/workbench/segmented";
 import { SidePanel } from "@/components/workbench/side-panel";
 import { useUndoKeys } from "@/components/workbench/undo-tools";
@@ -46,7 +46,7 @@ import {
   writeDraft,
 } from "@/lib/page-editor/drafts";
 import { convert, widgetIn } from "@/lib/page-editor/edit-widget";
-import { idleControls, suppliedParameters } from "@/lib/page-editor/filters";
+import { hasFigures, idleControls, suppliedParameters } from "@/lib/page-editor/filters";
 import {
   canRedo,
   canUndo,
@@ -76,7 +76,11 @@ import {
   withThoseOfPage,
 } from "@/lib/page-editor/page-measures";
 import { type StartingCatalog, withStartingChart } from "@/lib/page-editor/starting-charts";
+import { type Area, areaOf } from "@/lib/page-editor/structure";
+import { followTouched } from "@/lib/page-editor/touched-figure";
+import { followTouchedRow } from "@/lib/page-editor/touched-row";
 import { pageHref } from "@/lib/page-href";
+import { useAppFormat } from "@/lib/use-format";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import { ChartStrip, isEmpty, type SideTool } from "./chart-strip";
 import { ComparisonNotes } from "./comparison-notes";
@@ -86,7 +90,7 @@ import { DataLinks } from "./data-links";
 import { DataList } from "./data-list";
 import { EditorBar } from "./editor-bar";
 import { useAutoTitle } from "./field-names";
-import { FiltersPanel, useControlName } from "./filters-panel";
+import { useControlName } from "./filters-panel";
 import { GalleryPreview } from "./gallery-preview";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { MeasureCard } from "./measure-card";
@@ -124,8 +128,8 @@ interface Message {
   readonly tone: "status" | "alert";
   readonly text: string;
   readonly reload?: boolean;
-  /** Whoever causes it may be further down the page: it is brought into view. */
-  readonly reveal?: boolean;
+  /** It went well and the bar does not show it: it is read at the foot. */
+  readonly foot?: boolean;
   /**
    * The document a notice that something went well is about: on continuing to write, it goes away.
    */
@@ -180,6 +184,7 @@ export function PageEditor({
 }) {
   const t = useTranslations("pages.editor");
   const locale = useLocale();
+  const said = useAppFormat();
   const side = useTranslations("pages.side");
   const data = useTranslations("pages.data");
   const gallery = useTranslations("pages.gallery");
@@ -234,7 +239,6 @@ export function PageEditor({
   /** The widget whose settings are open. */
   const [selected, setSelected] = useState<string | null>(null);
   const previewArea = useRef<HTMLDivElement>(null);
-  const noticeArea = useRef<HTMLDivElement>(null);
   /** The draft of this open editor. */
   const draftId = useRef("");
   const ownDraft = useCallback(() => {
@@ -252,7 +256,10 @@ export function PageEditor({
   const ahead = live !== null && (dirty || live.number !== saved.number);
   const [comparing, setComparing] = useState(false);
   const publishable = review.kind === "checked" && review.check.publishable;
-  const idle = useMemo(() => (document === null ? [] : idleControls(document)), [document]);
+  const idle = useMemo(
+    () => (document === null || !hasFigures(document) ? [] : idleControls(document)),
+    [document],
+  );
   const controlName = useControlName(sources.widgets);
   const filtersText = useTranslations("pages.filters");
 
@@ -282,12 +289,14 @@ export function PageEditor({
     [put, saved],
   );
   const write = useCallback(
-    (next: DocumentObject, about: string | null = null) =>
-      edit(
-        writeDocument(withAsked(current.current.written.document, next, sources.widgets)),
-        about,
-      ),
-    [edit, sources.widgets],
+    (next: DocumentObject, about: string | null = null) => {
+      const before = current.current.written.document;
+      const catalog = { types: sources.widgets, datasets: sources.datasets, models };
+      const asked = withAsked(before, next, sources.widgets);
+      const figures = followTouched(before, asked, catalog);
+      edit(writeDocument(followTouchedRow(before, figures, catalog)), about);
+    },
+    [edit, sources.widgets, sources.datasets, models],
   );
   const step = useCallback(
     (to: typeof undo) => {
@@ -505,12 +514,17 @@ export function PageEditor({
     return convert(document, selected, converted);
   }, [document, selected, chosen, chosenType, drawn, savedDocument]);
   const configuring = view === "preview" && selected !== null && configurable !== null;
+  /** Where a new widget goes: with the chosen one or, without any in an area, in the tab in sight. */
+  const inside = () =>
+    areaOf(chosen) ??
+    (document === null ? null : areaInSight(previewArea.current, document, sources.widgets));
   const desk = useDataDesk({
     document: configuring ? configurable : document,
     selected: configuring ? selected : null,
     types: sources.widgets,
     datasets: sources.datasets,
     models,
+    inside,
     onEdit: write,
     onSelect: (id, made = false) => {
       if (id === null) closeSettings();
@@ -703,13 +717,6 @@ export function PageEditor({
     [sources.widgets, write, arrangeText],
   );
 
-  // A failure is said at the top: whoever is further down the page has to see it.
-  useEffect(() => {
-    if (notice?.tone === "alert" || notice?.reveal) {
-      noticeArea.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [notice]);
-
   const publish = useCallback(
     (versionId: string, baseNumber?: number) => {
       void run("publish", async () => {
@@ -741,7 +748,7 @@ export function PageEditor({
         tone: "status",
         text: t(key, { number: version.number }),
         about: written,
-        reveal: true,
+        foot: true,
       });
     });
   };
@@ -750,7 +757,7 @@ export function PageEditor({
   // away.
   const add = (type: EditorWidgetType, choice: WidgetChoice) => {
     if (document === null) return;
-    const next = addWidget(document, type, choice, sources.widgets, {
+    const next = addWidget(document, type, { ...choice, inside: inside() }, sources.widgets, {
       datasets: sources.datasets,
       models,
     });
@@ -838,19 +845,19 @@ export function PageEditor({
   };
 
   const notices = (
-    <div className="flex flex-col gap-3 empty:hidden">
-      <div ref={noticeArea} className="scroll-mt-20 empty:hidden">
-        {shown === null ? null : (
-          <Notice
-            tone={shown.tone === "alert" ? "danger" : "success"}
-            toneLabel={t(shown.tone === "alert" ? "tones.danger" : "tones.success")}
-            title={shown.text}
-            action={shown.reload ? <ReloadButton label={t("reload")} /> : null}
-          />
-        )}
-      </div>
+    <>
+      {shown === null || (shown.tone === "status" && !shown.foot) ? null : (
+        <FootNotice
+          tone={shown.tone === "alert" ? "danger" : "success"}
+          toneLabel={t(shown.tone === "alert" ? "tones.danger" : "tones.success")}
+          title={shown.text}
+          action={shown.reload ? <ReloadButton label={t("reload")} /> : null}
+          dismissLabel={t("dismiss")}
+          {...(shown.reload ? {} : { onDismiss: () => setNotice(null) })}
+        />
+      )}
       {latest > saved.number && !shown?.reload ? (
-        <Notice
+        <FootNotice
           tone="danger"
           toneLabel={t("tones.danger")}
           title={t("conflict")}
@@ -858,7 +865,7 @@ export function PageEditor({
         />
       ) : null}
       {recovered ? (
-        <Notice
+        <FootNotice
           toneLabel={t("tones.info")}
           title={t("recovered")}
           action={
@@ -869,7 +876,7 @@ export function PageEditor({
         />
       ) : null}
       {other === undefined ? null : (
-        <Notice
+        <FootNotice
           tone="warning"
           toneLabel={t("tones.warning")}
           title={
@@ -887,29 +894,24 @@ export function PageEditor({
           }
         />
       )}
-      {ahead && comparing ? (
-        <PublishedChanges
-          client={client}
-          pageId={page.id}
-          version={live}
-          written={now.written}
-          unsaved={dirty}
-          widgets={sources.widgets}
-          datasets={sources.datasets}
-          models={models}
-        />
-      ) : null}
-      {idle.map((control) => (
-        <Notice
-          key={control.id}
+      {behind === null || view !== "preview" ? null : (
+        <FootNotice tone="warning" toneLabel={t("tones.warning")} title={t(`behind.${behind}`)} />
+      )}
+      {idle.length === 0 ? null : (
+        <FootNotice
           tone="warning"
           toneLabel={t("tones.warning")}
-          title={filtersText("idle", { name: controlName(control) })}
+          title={filtersText("idle", {
+            count: idle.length,
+            names: said.list(
+              idle.map((control) => filtersText("quoted", { name: controlName(control) })),
+            ),
+          })}
         >
           {filtersText("idleHint")}
-        </Notice>
-      ))}
-    </div>
+        </FootNotice>
+      )}
+    </>
   );
 
   return (
@@ -952,6 +954,7 @@ export function PageEditor({
             title={page.name}
             unsaved={dirty}
             saved={saved.number}
+            said={shown?.tone === "status" && !shown.foot ? shown.text : null}
             published={published}
             open={published === null ? null : pageHref(slug, page.slug)}
             comparing={ahead ? comparing : null}
@@ -1051,9 +1054,12 @@ export function PageEditor({
                 document={configurable}
                 id={selected}
                 type={chosenType}
+                types={sources.widgets}
                 datasets={sources.datasets}
                 models={models}
                 formatLocale={formatLocale}
+                format={format}
+                variables={drawn?.view.variables ?? []}
                 sized={frame === "card" || frame === "plain"}
                 onChange={(next, about) =>
                   write(next, about === undefined ? null : `${selected}:${about}`)
@@ -1137,8 +1143,20 @@ export function PageEditor({
           />
         )}
         <div hidden={view === "model"} className="min-w-0">
-          <div className="flex min-w-0 flex-col gap-3 p-3 lg:p-4">
-            {notices}
+          <div className="flex min-w-0 flex-col gap-3 p-3">
+            <InFoot>{notices}</InFoot>
+            {ahead && comparing ? (
+              <PublishedChanges
+                client={client}
+                pageId={page.id}
+                version={live}
+                written={now.written}
+                unsaved={dirty}
+                widgets={sources.widgets}
+                datasets={sources.datasets}
+                models={models}
+              />
+            ) : null}
             {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
             <div hidden={!showDocument} className="min-w-0">
               <Panel title={t("documentTitle")}>
@@ -1160,14 +1178,6 @@ export function PageEditor({
             </div>
             {view !== "preview" ? null : (
               <>
-                <FiltersPanel
-                  document={document}
-                  widgets={sources.widgets}
-                  datasets={sources.datasets}
-                  models={models}
-                  disabled={busy !== null}
-                  onApply={write}
-                />
                 <section
                   aria-label={t("previewLabel")}
                   className={`min-w-0 rounded-theme-large [&_[data-uses]]:rounded-theme-large [&_[data-uses]]:outline-2 [&_[data-uses]]:outline-primary/50 ${desk.dragged === null ? "" : "outline-2 outline-primary/40 outline-dashed outline-offset-4"}`}
@@ -1183,11 +1193,6 @@ export function PageEditor({
                     desk.dropOn(isEmpty(desk) ? null : (cell?.dataset.mxCell ?? null));
                   }}
                 >
-                  {behind === null ? null : (
-                    <p role="status" className="pb-2 text-caption text-warning">
-                      {t(`behind.${behind}`)}
-                    </p>
-                  )}
                   <p role="status" className="sr-only">
                     {arranged}
                   </p>
@@ -1265,6 +1270,25 @@ export function PageEditor({
 }
 
 /** The cell of a widget in the drawn page. */
+/** The area in sight of the first container whose areas whoever builds the page names: the open tab. */
+function areaInSight(
+  preview: HTMLElement | null,
+  document: DocumentObject,
+  types: readonly EditorWidgetType[],
+): Area | null {
+  for (const one of Array.isArray(document.widgets) ? document.widgets : []) {
+    const { id, type } = one as Record<string, unknown>;
+    if (typeof id !== "string" || !types.find((t) => t.type === type)?.areasFrom) continue;
+    const cell = cellOf(preview, id);
+    const grids = cell?.querySelectorAll<HTMLElement>("[data-mx-area]") ?? [];
+    const open = [...grids].find(
+      (grid) => grid.closest("[data-mx-cell]") === cell && grid.closest("[hidden]") === null,
+    );
+    if (open?.dataset.mxArea !== undefined) return { widget: id, area: open.dataset.mxArea };
+  }
+  return null;
+}
+
 const cellOf = (area: HTMLElement | null, widget: string): HTMLElement | null =>
   area?.querySelector<HTMLElement>(`[data-mx-cell="${CSS.escape(widget)}"]`) ?? null;
 

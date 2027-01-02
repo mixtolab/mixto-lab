@@ -8,7 +8,7 @@ import { type Actor, DATASET_COLUMN_TYPES, OWNER_ROLE, plainColumn, uuidv7 } fro
 import { type DataModel, dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
 import { connection, type Database, datasetColumnClass } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import type { PanelValueControl } from "@mixto/widgets";
+import type { PanelControl, PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
 import { setOption, setPlaceItem } from "@/lib/page-editor/edit-widget";
@@ -34,6 +34,7 @@ import {
   missingModelSlots,
 } from "@/lib/page-editor/model-widget";
 import { withAsked } from "@/lib/page-editor/option-shapes";
+import { canBring } from "@/lib/page-editor/widget-options";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import {
   createDataModel,
@@ -225,7 +226,11 @@ describe("la galería", () => {
     // What no control can change is said by its name, to go and change it in the code.
     const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
     expect(code("kpi-card")).toEqual([]);
-    expect(code("kpi-row")?.map(({ en }) => en)).toContain("settings of each indicator");
+    // Each figure of a row is set one by one; only what needs data of its own is left there.
+    expect(code("kpi-row")?.map(({ en }) => en)).toEqual([
+      "how many reach their goal",
+      "how many times the goal was reached",
+    ]);
   });
 
   // It goes over everything a column can be: its own deadline, for a loaded runner (ADR 0042, point 2).
@@ -293,7 +298,7 @@ describe("la galería", () => {
     };
     for (const option of options) {
       const { control, names } = option;
-      if (control.kind === "values") throw new Error(option.option);
+      if (control.kind === "values" || control.kind === "set") throw new Error(option.option);
       const tried =
         control.kind === "items" ? itemsOf(option).map((item) => [item]) : worth(control, !!names);
       for (const value of tried) {
@@ -351,41 +356,121 @@ describe("la galería", () => {
     ]);
   });
 
-  it("publishes whatever each control of the donut, the heatmap and the treemap writes", async () => {
+  it("offers over a model what its source gives without anybody writing it", () => {
+    const types = editorWidgetTypes(registry);
+    const table = types.find(({ type }) => type === "table");
+    if (!table) throw new Error("no table");
+    const [model, dataset] = [{ modelData: { slots: {} } }, { data: { slots: {} } }];
+    // The total of a model arrives by itself: whoever builds can take it off, name it and move it.
+    expect(canBring(model, table, "totals")).toBe(true);
+    expect(canBring(dataset, table, "totals")).toBe(true);
+    // Its history over time and its groups do not.
+    expect(canBring(model, table, "trend")).toBe(false);
+    expect(canBring(model, table, "groups")).toBe(false);
+    // What a widget draws when nobody touched anything has its control, over a model too.
+    const drawn = types.flatMap((type) =>
+      (type.data?.model === true ? (type.panel?.sections ?? []) : []).flatMap(({ options }) =>
+        options.flatMap(({ option, control, needs }) =>
+          needs?.true !== undefined &&
+          type.data?.wholes?.includes(needs.true) === true &&
+          "fallback" in control &&
+          control.fallback === true
+            ? [[`${type.type} ${option}`, canBring(model, type, needs.true)]]
+            : [],
+        ),
+      ),
+    );
+    expect(drawn).toContainEqual(["table showTotals", true]);
+    expect(drawn.filter(([, offered]) => !offered)).toEqual([]);
+  });
+
+  it("says with which slots filled an option does something, in itself or in its condition", () => {
+    const bars = editorWidgetTypes(registry).find(({ type }) => type === "percent-bars");
+    const options = (bars?.panel?.sections ?? []).flatMap((section) => section.options);
+    const of = (option: string) => options.find((one) => one.option === option);
+    const several = [[{ slot: "series", from: 1 }], [{ slot: "values", from: 2 }]];
+    expect(of("barsOrder")?.filled).toEqual(several);
+    expect(of("thickness")?.filled).toBeNull();
+    expect(of("totalLabel")?.when).toMatchObject([{ option: "showTotal", orFilled: several }]);
+  });
+
+  it("has a panel for every installed widget, and a control of the page is set without the code", () => {
+    const types = editorWidgetTypes(registry);
+    // The text is still written in the code (issue 133), and a chart in Vega-Lite is code.
+    expect(types.filter(({ panel }) => panel === null).map(({ type }) => type)).toEqual([
+      "declarative-chart",
+      "text",
+    ]);
+    for (const type of types.filter(({ category }) => category === "controls")) {
+      const schema = registry.require(type.type).versions[type.version]?.options;
+      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      expect(type.panel?.code, type.type).toEqual([]);
+      for (const { option, control } of options) {
+        if (control.kind === "values" || control.kind === "items") throw new Error(option);
+        // Each one alone, and all of them: what the boxes can write.
+        const tried =
+          control.kind === "set"
+            ? [control.values, ...control.values.map((value) => [value])]
+            : control.kind === "boolean"
+              ? [true, false]
+              : control.kind === "choice"
+                ? control.values
+                : [control.fallback];
+        for (const value of tried) {
+          const read = schema?.safeParse({ [option]: value });
+          expect(read?.success, `${type.type} ${option} ${String(value)}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  /** Every control of some widgets that leave nothing to be written in the code. */
+  const publishesEach = async (names: readonly string[]) => {
     const { types, dataset } = await editorContext();
-    for (const name of ["donut", "heatmap", "treemap"]) {
+    for (const name of names) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
-      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      const options = [
+        ...(type.panel?.sections ?? []).flatMap((section) => section.options),
+        ...(type.panel?.compare ?? []),
+      ];
       // Nothing of these types is left to be written in the code.
       expect(type.panel?.code, name).toEqual([]);
       expect(options.map(({ option }) => option).sort(), name).toEqual(
         Object.keys((type.optionSchema as { properties: object }).properties).sort(),
       );
+      const { properties } = type.optionSchema as {
+        properties: Record<string, { items?: { required?: string[] } }>;
+      };
+      const worth = (one: PanelValueControl): unknown[] =>
+        one.kind === "boolean"
+          ? [true, false]
+          : one.kind === "choice"
+            ? [...one.values]
+            : one.kind === "number"
+              ? [one.minimum ?? -1e15, one.maximum ?? 1e15, ...(one.nullable ? [null] : [])]
+              : ["", "x".repeat(one.maximum ?? 1)];
+      // Of a list: none, one just added, as many as fit, and one with each value of its own. One that
+      // is about a name is not there until somebody writes it.
+      const triedItems = (list: Extract<PanelControl, { kind: "items" }>, option: string) => {
+        const needs = properties[option]?.items?.required ?? [];
+        const one = Object.fromEntries(needs.map((key) => [key, "x"]));
+        return [
+          [],
+          [one],
+          Array.from({ length: list.maximum ?? 1 }, () => one),
+          ...Object.entries(list.fields).flatMap(([key, field]) =>
+            worth(field)
+              .filter((value) => value !== "" || !needs.includes(key))
+              .map((value) => [{ ...one, [key]: value }]),
+          ),
+        ];
+      };
       const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
       const [widget] = added.widgets as { id: string }[];
       for (const { option, control } of options) {
-        if (control.kind === "values") throw new Error(option);
-        const worth = (one: PanelValueControl): unknown[] =>
-          one.kind === "boolean"
-            ? [true, false]
-            : one.kind === "choice"
-              ? [...one.values]
-              : one.kind === "number"
-                ? [one.minimum, one.maximum, ...(one.nullable ? [null] : [])]
-                : ["", "x".repeat(one.maximum ?? 1)];
-        // Of a list: none, one just added, as many as fit, and one with each value of its own.
-        const tried =
-          control.kind !== "items"
-            ? worth(control)
-            : [
-                [],
-                [{}],
-                Array.from({ length: control.maximum ?? 1 }, () => ({})),
-                ...Object.entries(control.fields).flatMap(([key, field]) =>
-                  worth(field).map((value) => [{ [key]: value }]),
-                ),
-              ];
+        if (control.kind === "values" || control.kind === "set") throw new Error(option);
+        const tried = control.kind !== "items" ? worth(control) : triedItems(control, option);
         for (const value of tried) {
           const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
           const check = await validate(document);
@@ -393,6 +478,23 @@ describe("la galería", () => {
         }
       }
     }
+  };
+
+  // It goes over every control of five widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the donut, the 100 % bars, the maps and the scatter writes", {
+    timeout: 30_000,
+  }, async () => {
+    await publishesEach(["donut", "percent-bars", "heatmap", "treemap", "scatter"]);
+  });
+
+  // And every control of the bridge (ADR 0443).
+  it("publishes whatever each control of the bridge writes", { timeout: 30_000 }, async () => {
+    await publishesEach(["bridge"]);
+  });
+
+  // It goes over every control of what happened: its own deadline too (ADR 0411).
+  it("publishes whatever each control of the findings writes", { timeout: 30_000 }, async () => {
+    await publishesEach(["findings"]);
   });
 
   it("publishes whatever the panels of the highlighted number and the findings write", async () => {
@@ -442,12 +544,12 @@ describe("la galería", () => {
     ]);
   });
 
-  // It goes over every control of three widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", {
+  // It goes over every control of a widget: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the gauge writes", {
     timeout: 30_000,
   }, async () => {
     const { types, dataset } = await editorContext();
-    for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
+    for (const name of ["goal-gauge"]) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
       const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
@@ -1001,7 +1103,7 @@ describe("qué métricas ofrecen elegir moneda", () => {
     expect(names({ date: { column: "day", kind: "local", grain: "day" } })).toEqual(["when"]);
   });
 
-  it("no ofrece una métrica que pide comparar, que un widget todavía no hace", () => {
+  it("says which metric only has a figure in a chart that compares (ADR 0431)", () => {
     const change = {
       value: {
         kind: "formula" as const,
@@ -1017,7 +1119,10 @@ describe("qué métricas ofrecen elegir moneda", () => {
       new Map(),
       new Intl.Collator("es"),
     );
-    expect(fields.map((f) => f.name)).toEqual(["sin_monto"]);
+    expect(fields.map((f) => [f.name, f.compares])).toEqual([
+      ["sin_monto", undefined],
+      ["variacion", true],
+    ]);
   });
 });
 

@@ -102,6 +102,23 @@ export const usesOfCuts = (model: DataModel, table: string, column: string) =>
 export const withoutCuts = (model: DataModel, table: string, column: string): DataModel =>
   cutsOfColumn(model, table, column).reduce(removeDimension, model);
 
+/** The values of a column go by another one, in every cut made of it; `null`, by themselves. */
+export function withOrder(
+  model: DataModel,
+  table: string,
+  column: string,
+  orderBy: string | null,
+): DataModel {
+  const dimensions = { ...model.dimensions };
+  for (const name of cutsOfColumn(model, table, column)) {
+    const cut = dimensions[name];
+    if (cut === undefined) continue;
+    const { orderBy: _before, ...rest } = cut;
+    dimensions[name] = orderBy === null ? rest : { ...rest, orderBy };
+  }
+  return { ...model, dimensions };
+}
+
 /** The summaries of a column, or of the rows of its table. */
 export const measuresOfColumn = (
   model: DataModel,
@@ -299,51 +316,84 @@ export interface Offer {
 const OFFERS = 12;
 
 /**
+ * The whole numbers that more than one table has with the same name: what tables share is the code of
+ * something, and not an amount of it.
+ */
+function sharedCodes(map: ModelMap): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const { dataset } of [...map.facts, ...map.lookups]) {
+    for (const { name, type } of dataset?.columns ?? []) {
+      if (type !== "integer") continue;
+      if (seen.has(name)) shared.add(name);
+      seen.add(name);
+    }
+  }
+  return shared;
+}
+
+/** Of each list the first, then of each the second, and so on. */
+const inTurns = <T>(lists: readonly (readonly T[])[]): T[] =>
+  Array.from({ length: Math.max(0, ...lists.map((one) => one.length)) }, (_, at) =>
+    lists.flatMap((one) => one.slice(at, at + 1)),
+  ).flat();
+
+/**
  * The first measures of a model: how many rows each table has, and what each column of numbers adds
- * up to. A column that joins tables is a number only by its type. `model` brings them all, to ask
- * for their figures before choosing any.
+ * up to. A column that joins tables is a number only by its type. Nothing says of a whole number
+ * whether it is an amount or a code, so what has decimals goes first and what several tables share goes
+ * last; and the tables take turns, for one with many columns not to leave the others out. `model`
+ * brings them all, to ask for their figures before choosing any.
  */
 export function offers(
   model: DataModel,
   map: ModelMap,
   labelOf: (agg: Aggregation, name: string) => string,
 ): { readonly model: DataModel; readonly offers: readonly Offer[] } {
-  const wanted = map.facts.flatMap(({ name, title, dataset, used, unused, rowOf }) => {
+  const codes = sharedCodes(map);
+  const doubt = ({ name, type }: Column): number =>
+    type !== "integer" ? 0 : codes.has(name) ? 2 : 1;
+  const byTable = map.facts.map(({ name, title, dataset, used, unused, rowOf }) => {
     const free = new Set(
       [...used, ...unused].flatMap((one) =>
         one.joins || one.missing || one.hidden || rowOf.includes(one.label) ? [] : [one.name],
       ),
     );
-    const numbers = (dataset?.columns ?? []).filter(
-      (column) => isNumberColumn(column) && free.has(column.name),
-    );
+    const numbers = (dataset?.columns ?? [])
+      // What the table says is for separating (a year, a code) is not added up.
+      .filter(
+        (column) => isNumberColumn(column) && free.has(column.name) && column.role !== "dimension",
+      )
+      .sort((a, b) => doubt(a) - doubt(b));
     return [
-      {
-        table: name,
-        column: null,
-        agg: "count_rows" as const,
-        label: labelOf("count_rows", title),
-      },
-      ...numbers.flatMap((column) =>
-        // What the table says is for separating (a year, a code) is not added up.
-        column.role === "dimension"
-          ? []
-          : (["sum", "avg"] as const).map((agg) => ({
-              table: name,
-              column,
-              agg,
-              label: labelOf(agg, nameOf(column)),
-            })),
+      [
+        {
+          table: name,
+          column: null,
+          agg: "count_rows" as const,
+          label: labelOf("count_rows", title),
+        },
+      ],
+      ...numbers.map((column) =>
+        (["sum", "avg"] as const).map((agg) => ({
+          table: name,
+          column,
+          agg,
+          label: labelOf(agg, nameOf(column)),
+        })),
       ),
     ];
   });
-  return wanted.slice(0, OFFERS).reduce<{ model: DataModel; offers: Offer[] }>(
-    (left, one) => {
-      const { model: next, name } = withSummary(left.model, one);
-      return { model: next, offers: [...left.offers, { ...one, name }] };
-    },
-    { model, offers: [] },
-  );
+  return inTurns(byTable)
+    .flat()
+    .slice(0, OFFERS)
+    .reduce<{ model: DataModel; offers: Offer[] }>(
+      (left, one) => {
+        const { model: next, name } = withSummary(left.model, one);
+        return { model: next, offers: [...left.offers, { ...one, name }] };
+      },
+      { model, offers: [] },
+    );
 }
 
 // ── Undoing ────────────────────────────────────────────────────────────────────────────

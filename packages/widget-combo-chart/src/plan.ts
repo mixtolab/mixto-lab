@@ -5,9 +5,9 @@
  */
 import type { WidgetResult } from "@mixto/widgets";
 import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
-import { decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
+import { decimalsIn, stackColumn, toDecimals } from "@mixto/widgets-kit/columns";
 import type { Contrast, Measure } from "@mixto/widgets-kit/figures";
-import { measureOf } from "@mixto/widgets-kit/figures";
+import { measureOf, sidesOf } from "@mixto/widgets-kit/figures";
 import { barSample, lineSample, pointSample } from "@mixto/widgets-kit/legend";
 import { comparedValue, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import {
@@ -105,7 +105,14 @@ export function contrastIn(
   const values = main.rows.map((_, row) => comparedValue(main, row, field));
   if (!period || values.every((value) => toNumber(value) === null)) return null;
   const { column } = measureOf(main, part.slot, part.position);
-  return { key: `${part.slot}:compared`, ...period, position: null, column, values };
+  return {
+    key: `${part.slot}:compared`,
+    ...period,
+    ...sidesOf(main),
+    position: null,
+    column,
+    values,
+  };
 }
 
 /** What the bars are looked at by: what they add up to if they are one total, or the first one. */
@@ -125,15 +132,19 @@ export function mainBars(
     return { part: first, own: measureOf(main, first.slot, first.position), contrast: one };
   }
   const bases = bars.map((part) => contrastIn(main, part, period));
-  // With one missing, the total would be compared with less.
+  // With one missing, the total would be compared with less. One that had nothing is not missing.
   const values = sumOf(bases.map((base) => base?.values ?? [])).map((value, row) =>
+    one?.settled !== true &&
     bases.some((base, at) => toNumber(base?.values[row]) === null && has(all[at], row))
       ? null
       : value,
   );
   return {
     part: null,
-    own: { column: all[0]?.column, values: sumOf(all.map((measure) => measure.values)) },
+    own: {
+      column: stackColumn(all.map(({ column }) => column)),
+      values: sumOf(all.map((measure) => measure.values)),
+    },
     contrast: one && bases.every((base) => base !== null) ? { ...one, values } : null,
   };
 }

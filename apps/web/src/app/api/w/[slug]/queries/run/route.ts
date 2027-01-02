@@ -34,7 +34,9 @@ export async function POST(request: Request, { params }: Params) {
       signal: request.signal,
       reviewDates: !("skipDateReview" in body && body.skipDateReview),
       unasked: "unasked" in body && body.unasked === true,
-      ...("looks" in body && body.looks !== undefined ? { looks: body.looks } : {}),
+      ...("looks" in body && body.looks !== undefined
+        ? { looks: body.looks, pushdownKinds: body.datetimes }
+        : {}),
       onDialect: (dialect) => {
         findable = findsRows(dialect);
       },

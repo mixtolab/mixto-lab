@@ -88,7 +88,7 @@ export async function datasetChain(
     let columns: ChainDataset["columns"] = [];
     if (visible && definition !== null) {
       const hidden = new Set(
-        await hiddenColumns(deps.db, actor, { workspaceId, datasetId: row.id }),
+        await hiddenColumns(deps.db, actor, { workspaceId, datasetId: row.id }, definition.columns),
       );
       columns = definition.columns
         .filter((column) => !hidden.has(column.name))

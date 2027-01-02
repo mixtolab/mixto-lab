@@ -87,6 +87,14 @@ export interface CompiledQuery {
   readonly sql: string;
   /** The values, in the order of their placeholders. Empty in an `inline` source. */
   readonly params: readonly QueryParam[];
+  /** It groups: its first row is only known after reading everything (`ExecuteRequest.whole`). */
+  readonly whole?: boolean;
+  /**
+   * The columns it already delivers as the connector would, because the engine wrote them over values it had read:
+   * those of a formula. Whoever reads them names them as they are. Reading one again gives the same, and a source
+   * that copies the expression in each place that names it works the formula out once more in each.
+   */
+  readonly clean?: ReadonlySet<string> | undefined;
 }
 
 // ── Checking the text against what is declared ───────────────────────────────────────────────

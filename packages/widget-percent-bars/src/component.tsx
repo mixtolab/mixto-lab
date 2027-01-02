@@ -1,118 +1,67 @@
-import type { ChartPick } from "@mixto/charts";
 import type { WidgetViewProps } from "@mixto/widgets";
-import { WidgetChart } from "@mixto/widgets-kit/chart";
-import { chartPicks, type PointSelection, pointSelection } from "@mixto/widgets-kit/control";
-import { ChartLegend } from "@mixto/widgets-kit/legend";
-import { columnLabel } from "@mixto/widgets-kit/name";
-import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
+import { type Room, useRoom } from "@mixto/widgets-kit/parts/room";
+import { isEmpty, isHeld, PartsMessage, useParts } from "@mixto/widgets-kit/parts/view";
+import { PLOT_NOTE } from "@mixto/widgets-kit/plot-columns";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo } from "react";
-import { percentBarsOption } from "./chart";
-import { type PercentBarsModel, readPercentBars } from "./model";
+import { type ReactNode, type RefObject, useCallback, useMemo, useRef } from "react";
+import { One } from "./one";
 import { readOptions } from "./options";
+import { Several } from "./several";
+import { belowZero, shapeOf } from "./shape";
 
 /**
- * The click on the 100 % bars (ADR 0205). A segment of a single row is chosen and emits its row
- * and, as value, the field of its measure: without the series slot, each series is a measure; with
- * it, all add the first. A whole category (`series: null`) is chosen only without the series slot,
- * when the layer finds that all its segments are the same row. With the slot each segment is
- * another row, and a segment without a row (several rows, or «Otros») does not say which: the layer
- * would deliver the row of the only segment that declares it, that of a series nobody touched.
+ * The 100 % bars (ADR 0193, 0403 and 0441). Without a category, a single bar split in its parts: how
+ * much each one is and what moved it. With one, a bar for each, all of them compared by the part that
+ * starts at the same edge. States are drawn by the viewer.
  */
-export function percentBarsPicks(
-  model: PercentBarsModel | null,
-  fields: readonly string[],
-  selection: PointSelection | null,
-): ((pick: ChartPick) => void) | undefined {
-  const picks = chartPicks(selection, (at) => {
-    const series = model?.series[at];
-    return series ? fields[series.measure] : undefined;
-  });
-  if (!picks || model?.seriesColumn === undefined) return picks;
-  return (pick) => {
-    if (pick.series !== null) picks(pick);
-  };
+export default function PercentBars(view: WidgetViewProps<ReactNode>) {
+  const box = useRef<HTMLDivElement>(null);
+  const room = useRoom(box);
+  return <Bars view={view} box={box} room={room} />;
 }
 
-/**
- * The 100 % bars (ADR 0193): each bar is a category and its segments, the share of each series. A
- * negative value does not compose: it enters no bar and it is said. States are drawn by the viewer;
- * every text comes from the language keys, every number from the format function and every color
- * from the theme (ADR 0173 and 0194).
- */
-export default function PercentBars({
-  data,
-  format,
-  options,
-  locale,
-  interactions,
-}: WidgetViewProps<ReactNode>) {
-  const t = useTranslations("widgets.percentBars");
+/** Everything but how much room there is: a test says it. */
+export function Bars({
+  view: { data, format, options, interactions },
+  box,
+  room,
+}: {
+  view: WidgetViewProps<ReactNode>;
+  box?: RefObject<HTMLDivElement | null>;
+  room: Room | null;
+}) {
+  const t = useTranslations("widgets.parts");
+  const own = useTranslations("widgets.percentBars");
+  const figures = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
-  const write = useMemo(() => makeWriters(format), [format]);
-  const model = useMemo(
-    () => (data ? readPercentBars(data.main, chosen.maxCategories, chosen.maxSeries) : null),
-    [data, chosen.maxCategories, chosen.maxSeries],
-  );
-  const others = shared("others");
-  const seriesNames = useMemo(() => {
-    if (!model) return [];
-    const writeSeries = write.of(model.seriesColumn);
-    // A series that is a measure is called like its column for whoever looks; without a label, by
-    // its place, never by the technical name (ADR 0193).
-    return model.series.map((series, index) =>
-      series.rest
-        ? others
-        : series.fromMeasure
-          ? columnLabel(series.column, shared("seriesNumber", { number: index + 1 }))
-          : writeSeries(series.name),
-    );
-  }, [model, write, others, shared]);
-  const option = useMemo(() => {
-    if (!model) return null;
-    const writeCategory = write.of(model.categoryColumn);
-    const categories = model.categories.map((category) =>
-      category.rest ? others : writeCategory(category.name),
-    );
-    return percentBarsOption(model, categories, seriesNames, chosen.orientation, chosen.showLabels);
-  }, [model, write, others, seriesNames, chosen.orientation, chosen.showLabels]);
-  const selection = pointSelection(interactions);
-  // Without a series dimension, each series is a measure: in different currencies or units they do
-  // not make a whole, and no share can be said.
-  const mixed =
-    model !== null &&
-    !write.comparable(...model.series.filter((s) => s.fromMeasure).map((s) => s.column));
-  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
-  // keyboard (ADR 0205): the screen reader reads it on arriving.
-  const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  const onPick = percentBarsPicks(model, data?.main.slots.values ?? [], selection);
-  if (!model || !option) return null;
-  if (mixed) {
-    return <p className="m-0 text-body text-muted-foreground">{t("otherUnit")}</p>;
+  const numbered = useCallback((number: number) => shared("seriesNumber", { number }), [shared]);
+  const shaped = useMemo(() => (data ? shapeOf(data, numbered) : null), [data, numbered]);
+  const held = useParts({
+    data: shaped?.parts,
+    main: data?.main,
+    format,
+    interactions,
+    chosen,
+    words: { t, figures, shared },
+    // Of several, what is chosen is a row of its cells.
+    sourceOf: shaped?.partSource ?? shaped?.sourceOf,
+  });
+  if (!shaped || !isHeld(held)) return null;
+  const { reading, write } = held;
+  // Before looking at its parts: of what does not add up, nobody may know what each one is.
+  if (shaped.kind === "several" && shaped.apart) return <PartsMessage>{own("apart")}</PartsMessage>;
+  if (!write.comparable(...shaped.measures)) return <PartsMessage>{own("otherUnit")}</PartsMessage>;
+  if (isEmpty(reading)) return <PartsMessage>{own("nothing")}</PartsMessage>;
+  const place = { held, box, room, chosen };
+  if (shaped.kind === "one") {
+    return <One {...place} said={{ label: own("one"), apart: own("apart") }} />;
   }
-
+  const negatives = belowZero(held.main);
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {model.categories.length === 0 || model.series.length === 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">{t("nothing")}</p>
-      ) : (
-        <>
-          {chosen.showLegend ? <ChartLegend names={seriesNames} /> : null}
-          <WidgetChart
-            option={option}
-            label={chartLabel(t("label"))}
-            locale={locale}
-            format={format}
-            onPick={onPick}
-          />
-        </>
-      )}
-      {model.negatives > 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("negatives", { count: model.negatives })}
-        </p>
-      ) : null}
-    </div>
+    <>
+      <Several {...place} shaped={shaped} label={own("label")} />
+      {negatives > 0 ? <p className={PLOT_NOTE}>{own("negatives", { count: negatives })}</p> : null}
+    </>
   );
 }

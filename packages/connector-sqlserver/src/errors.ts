@@ -5,7 +5,15 @@
  * names, not values. The original message of the source goes apart (`sourceMessage`) and only
  * whoever administers the connection sees it.
  */
-import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  isSourceError,
+  NOT_ENCRYPTED_HELP,
+  SourceError,
+  type SourceErrorClass,
+  type SourceErrorHelp,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 
 function read(error: unknown, key: string): unknown {
   return error !== null && typeof error === "object" ? Reflect.get(error, key) : undefined;
@@ -14,6 +22,7 @@ function read(error: unknown, key: string): unknown {
 interface Classified {
   readonly errorClass: SourceErrorClass;
   readonly message: string;
+  readonly help?: SourceErrorHelp;
 }
 
 const REJECTED: Classified = {
@@ -127,12 +136,18 @@ function byCode(error: unknown, text: string): Classified | undefined {
   const code = read(error, "code");
   if (code === "ELOGIN") return REJECTED;
   if (code === "EENCRYPT") {
-    return { errorClass: "configuration", message: "The server and the encryption do not match" };
+    return {
+      errorClass: "configuration",
+      message: "The server and the encryption do not match",
+      ...(/did not negotiate/i.test(text) ? { help: NOT_ENCRYPTED_HELP } : {}),
+      ...(/requires encryption/i.test(text) ? { help: ENCRYPTION_REQUIRED_HELP } : {}),
+    };
   }
   if (/certificate|self.signed|altnames/i.test(text)) {
     return {
       errorClass: "configuration",
       message: "The certificate of the server could not be verified",
+      help: UNVERIFIED_CERTIFICATE_HELP,
     };
   }
   if (code === "ETIMEOUT") {
@@ -159,13 +174,16 @@ export function toSourceError(error: unknown, numbers: readonly number[] = []): 
   const text = texts.length > 0 ? texts.join("\n") : "The source failed";
   const all = [...numbersOf(error), ...numbers];
   const found = byNumber(all) ?? byCode(error, text);
-  const { errorClass, message } = found ?? {
-    errorClass: "unavailable" as const,
+  const { errorClass, message, help }: Classified = found ?? {
+    errorClass: "unavailable",
     message: "The source failed",
   };
   // The original error is not kept as cause: it brings the query and data of the source that no one
   // should drag around in the log.
-  const converted = new SourceError(errorClass, message, { sourceMessage: text });
+  const converted = new SourceError(errorClass, message, {
+    sourceMessage: text,
+    ...(help === undefined ? {} : { help }),
+  });
   if (all.length > 0) FROM_SERVER.add(converted);
   return converted;
 }

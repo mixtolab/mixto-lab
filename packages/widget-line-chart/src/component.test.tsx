@@ -3,12 +3,14 @@ import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { Headline, partialText, type SaidSummary } from "@mixto/widgets-kit/headline";
 import { seriesFields, seriesOption } from "@mixto/widgets-kit/series";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import LineChart, { linePlan, planWith } from "./component";
+import { widget } from "./index";
 import { readOptions as readAny } from "./options";
 
 type Language = "es" | "en";
@@ -377,6 +379,70 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
     expect(drawn({}).tooltip).toEqual({ trigger: "axis" });
   });
 
+  it("the figure goes with everything it is compared with, and says each one (ADR 0424)", () => {
+    const year: WidgetResult = {
+      ...compared,
+      slots: { axis: ["dia"], values: ["venta", "tickets"] },
+      comparison: {
+        ...compared.comparison,
+        measures: ["venta", "tickets"],
+        values: [
+          ["8", 1],
+          ["15", 1],
+          ["9", 1],
+        ],
+        against: { kind: "previous_year" },
+        periods: {
+          current: { from: "2026-01-01", to: "2026-12-31" },
+          comparison: { from: "2025-01-01", to: "2025-12-31" },
+        },
+      },
+    } as unknown as WidgetResult;
+    const given = { headline: "total", names: ["Sales", "Goal"], styles: ["solid", "target"] };
+    const html = plain(render("en", { main: year, extra: {} }, given));
+    // The figure is of its last day, and so is the other one: 15 is not what all of 2025 came to.
+    expect(html).toContain("Sales, 2 mar 20 15 (2 mar 2025) +5 · +33,3");
+    expect(html).toContain("4 Goal");
+    // What each stroke is and the dates of the other period are already said there.
+    expect(html).not.toContain("Compared");
+    expect(html.match(/Goal/g)).toHaveLength(1);
+  });
+
+  it("a name that the title already says is not said twice", () => {
+    const html = (title: string) =>
+      plain(
+        renderToStaticMarkup(
+          <Headline
+            title={title}
+            summary={{
+              name: "Sales",
+              when: "2026",
+              single: false,
+              value: 30,
+              text: String,
+              base: null,
+              amount: null,
+              change: null,
+              tone: "plain",
+              partial: null,
+            }}
+            t={(_, values) => `${values?.name}, ${values?.when}`}
+            shared={(key) => key}
+          />,
+        ),
+      );
+    expect(html("sales ")).toBe("2026 30");
+    expect(html("How it goes")).toBe("Sales, 2026 30");
+  });
+
+  it("a change of a part of the rows says which two figures it comes out of", () => {
+    const said = (partial: SaidSummary["partial"]) => ({ partial }) as SaidSummary;
+    const t = (key: string, values: object) => `${key} ${Object.values(values).join(" ")}`;
+    expect(partialText([said(null), null, undefined], t)).toBeNull();
+    // The one of the goal too, if the one of the other period is whole.
+    expect(partialText([said(null), said({ value: "20", base: "15" })], t)).toBe("partial 20 15");
+  });
+
   it("the words: what it is compared with is called as it was written", () => {
     const html = plain(
       render("en", { main: compared, extra: {} }, { headline: "total", comparedName: "Plan" }),
@@ -388,10 +454,87 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
   it("the sample beside the figure is as its line: the same color and the same dashes", () => {
     const html = (more: object) =>
       render("en", { main: compared, extra: {} }, { headline: "total", ...more });
-    expect(html({})).toContain("bg-chart-muted");
+    expect(html({})).toContain("bg-chart-guide");
     expect(html({ comparedColor: "chart3" })).toContain("bg-chart-3");
     expect(html({ comparedColor: "chart3", comparedStroke: "dashed" })).toContain(
       "border-dashed border-chart-3",
     );
+  });
+});
+describe("the figure of a rate by day, in its title (ADR 0426)", () => {
+  const DAY = { name: "day", type: "date", role: "dimension" } as const;
+  const rate = {
+    name: "late",
+    label: "Late",
+    type: "decimal",
+    role: "measure",
+    format: "percent",
+    decimals: 2,
+    divided: true,
+  } as const;
+  const compared = (values: readonly unknown[]) => ({
+    measures: ["late"],
+    values: values.map((value) => [value]),
+    against: { kind: "shift", shift: { amount: 52, unit: "week" } } as const,
+    periods: {
+      current: { from: "2026-12-29", to: "2026-12-31" },
+      comparison: { from: "2025-12-30", to: "2026-01-01" },
+      inProgress: false,
+    },
+  });
+  const days: WidgetResult = {
+    columns: [DAY, rate],
+    rows: [
+      ["2026-12-29", "0.15"],
+      ["2026-12-30", "0.17"],
+      ["2026-12-31", "0.1428"],
+    ],
+    slots: { axis: ["day"], values: ["late"] },
+    restRow: null,
+    rowsBeforeLimit: 3,
+    truncated: false,
+    comparison: compared(["0.16", "0.18", "0.0617"]),
+  };
+  /** Neither what its days add up to, nor their average, nor the last of them. */
+  const whole: WidgetResult = {
+    ...days,
+    columns: [rate],
+    rows: [["0.1599"]],
+    slots: { values: ["late"] },
+    rowsBeforeLimit: 1,
+    comparison: compared(["0.1623"]),
+  };
+  const title = (wholes: Record<string, WidgetResult | null>, headline = "total") =>
+    plain(render("en", { main: days, extra: {}, wholes }, { headline }));
+
+  it("is that of all the days, against all of the other period", () => {
+    const said = title({ whole });
+    expect(said).toContain("15,99");
+    expect(said).toContain("16,23");
+    // The last day against a holiday: the rate did not go up eight points.
+    expect(said).not.toMatch(/14,28|6,17|8,1/);
+  });
+
+  it("is not said if the source could not say it", () => {
+    expect(title({ whole: null })).not.toMatch(/14,28|15,99|6,17/);
+  });
+
+  it("with «The last value», it goes against its own day and not against all of the period", () => {
+    const said = title({ whole }, "last");
+    expect(said).toContain("14,28");
+    expect(said).toMatch(/6,17\D+1 ene 2026/);
+    expect(said).not.toMatch(/30 dic 2025|2025/);
+  });
+
+  it("is asked for only while the title says it", () => {
+    const needed = (options: object, values: readonly string[] = ["late"]) =>
+      widget.versions[6]?.says?.({ options, slots: { axis: ["day"], values } });
+    expect(needed({})).toEqual(["whole"]);
+    expect(needed({ headline: "none" })).toEqual([]);
+    expect(needed({ headline: "last" })).toEqual([]);
+    // Several lines at once have no figure over them; one at a time, each has its own.
+    expect(needed({}, ["late", "sold"])).toEqual([]);
+    expect(needed({ measures: "single", headline: "none" }, ["late", "sold"])).toEqual(["whole"]);
+    expect(needed({ styles: ["solid", "target"] }, ["late", "goal"])).toEqual(["whole"]);
   });
 });

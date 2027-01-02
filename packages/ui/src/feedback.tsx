@@ -54,7 +54,7 @@ export function Notice({
         look.border,
       )}
     >
-      <span className={cn("flex h-5 items-center", look.mark)}>
+      <span className={cn("flex h-[1lh] items-center", look.mark)}>
         <Icon name={look.icon} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">

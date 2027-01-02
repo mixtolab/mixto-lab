@@ -6,7 +6,7 @@
 import { Checkbox, Icon, type IconName } from "@mixto/ui";
 import type { WidgetColumn } from "@mixto/widgets";
 import { Bar, barShare, GoalBar } from "@mixto/widgets-kit/bar";
-import { type Abbreviate, ACCENT_STROKE } from "@mixto/widgets-kit/choices";
+import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { Delta } from "@mixto/widgets-kit/delta";
 import { LookGlyph, LookSquare, LookTile } from "@mixto/widgets-kit/look";
 import { lookOf } from "@mixto/widgets-kit/names";
@@ -15,9 +15,9 @@ import { partKey } from "@mixto/widgets-kit/parts";
 import { sparkPath } from "@mixto/widgets-kit/spark";
 import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
-import type { ColumnOptions, Display, MarkTone, RuleTone } from "./options";
+import type { ColumnOptions, MarkTone, RuleTone, Shows } from "./options";
 import { type ColumnStats, markOf, ruleOf, ruleTone, safeLink } from "./rows";
-import type { Said } from "./said";
+import type { Moved, Said, Written } from "./said";
 
 /** A column ready to draw: its field, its settings and how it writes its values. */
 export interface TableColumn {
@@ -31,12 +31,24 @@ export interface TableColumn {
   /** It goes on the right, with tabular figures. */
   readonly end: boolean;
   readonly write: (value: unknown) => string;
+  /** It is a figure: it goes with the others, and takes the room that is left. */
+  readonly figure: boolean;
+  /** How the measure it is compared with is written, with its own shape. */
+  readonly writeAgainst: (value: unknown) => string;
   /** Its place in the `columns` slot, where the same field may be twice. */
   readonly place: number;
   /** What it says of its value against another one; `null`: it says its value. */
   readonly said: Said | null;
+  /** That other one, in a row: a measure beside it, or what it was worth in the other period. */
+  readonly other: (row: readonly unknown[], index: number) => unknown;
+  /** What its cells draw is only a change: this one. */
+  readonly change: Moved | null;
+  /** How much each row changed since the other period; `null` if it is not compared. */
+  readonly moved: Moved | null;
+  /** What it shows of the two; `null` if the way it is drawn says nothing of a change. */
+  readonly shows: Shows | null;
   /** Everything a row says in it, to look for it. */
-  readonly words: (row: readonly unknown[]) => string;
+  readonly words: (row: readonly unknown[], index: number) => string;
   readonly stats: ColumnStats;
   /** The place in the result of its comparison measure, or -1. */
   readonly againstAt: number;
@@ -59,17 +71,19 @@ export interface CellTexts {
   readonly balance: (name: string) => string;
   /** Why there is no progress: the goal is in another currency or unit. */
   readonly otherUnit: string;
+  /** A change in points, with its unit. */
+  readonly points: (text: string) => string;
 }
 
 export interface CellContext {
   readonly texts: CellTexts;
   /** The period compared with is not over yet: the change goes without judgment (ADR 0264). */
   readonly pending: boolean;
-  readonly change: Writers["change"];
   readonly progress: Writers["progress"];
   /** Are the two columns in the same currency or unit? */
   readonly comparable: Writers["comparable"];
-  readonly abbreviate: Abbreviate;
+  /** Rows as low as they can be: a mark gets smaller, and a progress is only its figure. */
+  readonly compact: boolean;
   /** The sparkline values of each row, by its key. */
   readonly trends: ReadonlyMap<string, readonly number[]> | null;
   /** The place in the result of the column that identifies the row for the sparkline, or -1. */
@@ -78,6 +92,8 @@ export interface CellContext {
   readonly smooth: boolean;
   /** The largest of all those values, without its sign: the scale the rows share. */
   readonly trendMax: number;
+  /** How many of something there are, written. */
+  readonly count: (many: number) => string;
 }
 
 const TONE_TEXT: Readonly<Record<RuleTone, string>> = {
@@ -130,7 +146,7 @@ function Status({ col, value, texts }: { col: TableColumn; value: unknown; texts
 }
 
 /** The written value, with the tone of its rule if it meets any. */
-function Value({
+export function Value({
   col,
   value,
   judged = value,
@@ -152,33 +168,38 @@ function Value({
   );
 }
 
-/** The figure and, at its side, how much it changed against the other period. */
-function Compared({
+/** A change that goes alone, which says what it is in: between two percentages, points. */
+function changeOf(
+  moved: Moved | null,
+  value: unknown,
+  other: unknown,
+  { texts }: CellContext,
+): Written {
+  const written = moved?.written(value, other) ?? { change: null, text: "" };
+  return moved?.unit === "points" && written.change !== null
+    ? { ...written, text: texts.points(written.text) }
+    : written;
+}
+
+/** How much a figure changed against the other period: what goes at its side. */
+export function Beside({
   col,
   value,
   previous,
   context,
-  children,
 }: {
   col: TableColumn;
   value: unknown;
   previous: unknown;
   context: CellContext;
-  children: ReactNode;
 }) {
-  const delta = context.change(
-    col.column,
-    { format: col.own.format, decimals: col.own.decimals, abbreviate: context.abbreviate },
-    value,
-    previous,
-    col.column,
-  );
+  const { text, change } = changeOf(col.moved, value, previous, context);
   return (
-    <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
-      {children}
+    // As a line of its own: in the line of a text it would rest on it, over the middle of the row.
+    <span className="flex justify-end">
       <Delta
-        change={delta.change}
-        text={delta.text}
+        change={change}
+        text={text}
         goodWhen={col.own.goodWhen}
         labels={context.texts.delta}
         tones={context.texts.tones}
@@ -189,8 +210,9 @@ function Compared({
   );
 }
 
-/** What is drawn with its change against the other period under it. */
-const COMPARED: ReadonlySet<Display> = new Set(["auto", "plain", "bar"]);
+/** Its figure goes with its change at its side. */
+export const hasBeside = (col: TableColumn): boolean =>
+  col.change === null && col.previous !== null && col.shows === "both";
 
 /** The content of the cell of `col` in the row `row`. */
 export function CellContent(props: {
@@ -202,17 +224,20 @@ export function CellContent(props: {
   still?: boolean;
 }): ReactNode {
   const { col, row, index, context, still = false } = props;
-  const drawn = <Drawn col={col} row={row} context={context} still={still} />;
-  const compared = COMPARED.has(col.own.display);
-  if (col.previous === null || !compared) return drawn;
+  if (col.change !== null) {
+    return <Change col={col} value={row[col.at]} other={col.other(row, index)} context={context} />;
+  }
+  const drawn = <Drawn col={col} row={row} index={index} context={context} still={still} />;
+  if (!hasBeside(col)) return drawn;
   return (
-    <Compared col={col} value={row[col.at]} previous={col.previous(index)} context={context}>
+    <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
       {drawn}
-    </Compared>
+      <Beside col={col} value={row[col.at]} previous={col.previous?.(index)} context={context} />
+    </span>
   );
 }
 
-/** How much a value changed against its comparison measure: that of a row, or that of a total. */
+/** How much a value changed against what it is compared with: that of a row, or that of a total. */
 function Change({
   col,
   value,
@@ -224,30 +249,53 @@ function Change({
   other: unknown;
   context: CellContext;
 }) {
-  const delta = context.change(
-    col.column,
-    { format: col.own.format, decimals: col.own.decimals, abbreviate: context.abbreviate },
-    value,
-    other,
-    col.againstColumn,
-    col.own.decimals ?? undefined,
-  );
+  const { text, change } = changeOf(col.change, value, other, context);
   return (
     <span className="inline-flex">
       <Delta
-        change={delta.change}
-        text={delta.text}
+        change={change}
+        text={text}
         goodWhen={col.own.goodWhen}
         labels={context.texts.delta}
         tones={context.texts.tones}
         note={null}
+        // A measure that is compared with is not of a period: it is never unfinished.
+        pending={col.change === col.moved && context.pending}
       />
     </span>
   );
 }
 
-/** What a total says in a column: written, or the two figures whose change it says. */
-export type Sum = { readonly text: string } | { readonly value: unknown; readonly other: unknown };
+/**
+ * What a total says in a column: written, with its value and how much it changed if it is known, or
+ * the two figures whose change it says.
+ */
+export type Sum =
+  | {
+      readonly text: string;
+      readonly value?: unknown;
+      readonly before?: unknown;
+      /** Its text is its value, as its column writes it. */
+      readonly again?: boolean;
+      /** It is what its rows add up to: each of them is a part of it. */
+      readonly adds?: boolean;
+    }
+  | { readonly value: unknown; readonly other: unknown };
+
+/** What a total says in a column: its figure, and how much it changed if it is known. */
+export function sumTexts(
+  col: TableColumn,
+  sum: Sum,
+): { readonly figure: string; readonly change: Written | null } {
+  if (!("text" in sum)) {
+    const change = col.change?.written(sum.value, sum.other) ?? null;
+    return { figure: change?.text ?? "", change };
+  }
+  const change =
+    sum.before === undefined ? null : (col.moved?.written(sum.value, sum.before) ?? null);
+  // Written again by the column, which may be writing its figures short.
+  return { figure: sum.again ? col.write(sum.value) : sum.text, change };
+}
 
 export const SumContent = ({
   col,
@@ -264,14 +312,35 @@ export const SumContent = ({
     <Change col={col} value={sum.value} other={sum.other} context={context} />
   );
 
-function Drawn({
+/** How big is the bar beside a figure: the same in every row, so that it starts in the same place. */
+const BAR_SIZE = "h-2 w-16";
+
+/** A total under figures with a bar: it has none, and leaves its room, so as to go under them. */
+export const UnderBar = ({ col, children }: { col: TableColumn; children: ReactNode }) =>
+  col.own.display !== "bar" ? (
+    children
+  ) : (
+    <span className="flex items-center justify-end gap-2">
+      <span>{children}</span>
+      <span aria-hidden="true" className={`shrink-0 ${BAR_SIZE}`} />
+    </span>
+  );
+
+/** The mark of a name is as tall as it wants while the row has room for it: it never stretches it. */
+const MARK_IN_ROW =
+  "*:first:max-h-[calc(var(--mx-table-row-height)-var(--spacing))] *:first:max-w-[calc(var(--mx-table-row-height)-var(--spacing))]";
+
+/** What a cell has without what it is compared with. */
+export function Drawn({
   col,
   row,
+  index,
   context,
   still = false,
 }: {
   col: TableColumn;
   row: readonly unknown[];
+  index: number;
   context: CellContext;
   /** With nothing that takes focus: for the row that only fixes the column width. */
   still?: boolean;
@@ -287,7 +356,7 @@ function Drawn({
           <Bar
             share={barShare(value, col.stats.maxAbs)}
             accent={col.own.accent}
-            className="h-2 w-16"
+            className={BAR_SIZE}
           />
         </span>
       );
@@ -309,7 +378,7 @@ function Drawn({
       if (value === null || value === "")
         return <Value col={col} value={value} judged={judged} texts={texts} />;
       return (
-        <span className="inline-flex items-center gap-2 align-middle">
+        <span className={`inline-flex items-center gap-2 align-middle ${MARK_IN_ROW}`}>
           {lookOf(col.own.names, value) ? (
             <LookTile names={col.own.names} value={value} name={col.write(value)} />
           ) : (
@@ -338,6 +407,20 @@ function Drawn({
       const { shown, text } = context.progress(ratio);
       // The rules of a progress compare what was advanced (1 = 100 %), not the value.
       const tone = ruleTone(col.own.rules, shown);
+      if (context.compact) {
+        return (
+          <span
+            data-tone={tone ?? undefined}
+            className={tone === null ? undefined : `font-emphasis ${TONE_TEXT[tone]}`}
+          >
+            {text}
+            <span className="sr-only">
+              {` ${col.write(value)}`}
+              {tone === null ? "" : ` ${texts.rule[tone]}`}
+            </span>
+          </span>
+        );
+      }
       return (
         <span
           // With room past the goal the bar gives way before the table scrolls sideways.
@@ -369,14 +452,7 @@ function Drawn({
       );
     }
     case "change":
-      return (
-        <Change
-          col={col}
-          value={value}
-          other={col.againstAt < 0 ? undefined : row[col.againstAt]}
-          context={context}
-        />
-      );
+      return <Change col={col} value={value} other={col.other(row, index)} context={context} />;
     case "link": {
       const href = safeLink(value);
       // What is not an http or https address is written as text: it never becomes a link.
@@ -427,6 +503,68 @@ function Drawn({
   }
 }
 
+/**
+ * The initials of a name, to find its row before reading it: of its first word and the last one, and
+ * the two first letters of a single one. They come only from the name, so they are always the same. A
+ * number after a word is not one: «Map 12» and «Map 13» are both of a map.
+ */
+export const initialsOf = (name: string): string => {
+  const all = name.trim().split(/\s+/).filter(Boolean);
+  const named = all.filter((word) => /^\p{L}/u.test(word));
+  const words = named.length > 0 ? named : all;
+  const letters = (word: string | undefined, count: number) =>
+    Array.from(word ?? "")
+      .slice(0, count)
+      .join("");
+  return (
+    words.length > 1 ? letters(words[0], 1) + letters(words.at(-1), 1) : letters(words[0], 2)
+  ).toUpperCase();
+};
+
+/** Those initials, in a quiet square; `over` goes on it while the row can be touched. */
+export function Initials({
+  name,
+  round = false,
+  chosen = false,
+  over = null,
+}: {
+  name: string;
+  round?: boolean;
+  chosen?: boolean;
+  over?: ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-mark="initials"
+      className={`relative inline-flex size-5 shrink-0 items-center justify-center overflow-hidden text-caption font-emphasis ${
+        round ? "rounded-pill" : "rounded-theme-small"
+      } ${chosen ? "bg-primary text-primary-foreground" : "bg-foreground/7 text-muted-foreground"}`}
+    >
+      {initialsOf(name)}
+      {over}
+    </span>
+  );
+}
+
+/**
+ * The mark of a name in a compact row: the drawing it was given, or its initials. `null` if the
+ * column draws none.
+ */
+export function NameDrawing({ col, value }: { col: TableColumn; value: unknown }): ReactNode {
+  const { display, names } = col.own;
+  if (value === null || value === undefined || value === "") return null;
+  const name = col.write(value);
+  if (display === "glyph") return <LookGlyph names={names} value={value} name={name} />;
+  if (display === "square") return <LookSquare names={names} value={value} name={name} />;
+  if (display !== "tile" && display !== "avatar") return null;
+  return lookOf(names, value)?.icon ? (
+    <LookTile names={names} value={value} name={name} size="small" />
+  ) : (
+    <Initials name={name} round={display === "avatar"} />
+  );
+}
+
 /** The columns of a balance: 4 wide, 3 apart, and half of the box for each side of zero. */
 const STEP = 7;
 const HALF = 12;
@@ -474,11 +612,14 @@ export function RowCheck({
   label,
   checked,
   indeterminate = false,
+  inRow = false,
   onChange,
 }: {
   label: string;
   checked: boolean;
   indeterminate?: boolean;
+  /** In a row of a table: it takes what the row has, and never stretches it. */
+  inRow?: boolean;
   onChange: () => void;
 }) {
   return (
@@ -488,9 +629,9 @@ export function RowCheck({
       checked={checked}
       indeterminate={indeterminate}
       onChange={onChange}
-      // Lower than a loose control: the checkbox cannot stretch the row, which measures what the
-      // theme says.
-      className="shrink-0 [&>label]:min-h-8"
+      // Lower than a loose control. In a row it goes by how tall that row is, and not by how tall the
+      // rows of the theme once were: one that is stretched is not where the drawn window expects it.
+      className={`shrink-0 ${inRow ? "[&>label]:min-h-[calc(var(--mx-table-row-height)-var(--spacing))]" : "[&>label]:min-h-8"}`}
     />
   );
 }

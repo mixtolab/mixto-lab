@@ -5,10 +5,12 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { PageBar } from "@/components/viewer/page-bar";
 import { buildNav } from "@/lib/nav";
 import en from "../../../messages/en.json";
 import es from "../../../messages/es.json";
 import { AppShell } from "./app-shell";
+import { ShellOfferProvider } from "./shell-tools";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/w/huerto-norte",
@@ -70,8 +72,8 @@ describe("armazón", () => {
   it("plegada, la barra lateral deja los textos solo para lectores de pantalla", () => {
     const open = render({ canSettings: true });
     const folded = render({ canSettings: true, collapsed: true });
-    expect(open).toMatch(/<aside[^>]*lg:w-63/);
-    expect(folded).not.toMatch(/<aside[^>]*lg:w-63/);
+    expect(open).toMatch(/<aside[^>]*lg:w-54/);
+    expect(folded).not.toMatch(/<aside[^>]*lg:w-54/);
     expect(folded).toMatch(/<span class="sr-only">Inicio<\/span>/);
   });
 
@@ -85,6 +87,31 @@ describe("armazón", () => {
     const html = render({ canSettings: true });
     expect(html).toContain("Buscar o ir a…");
     expect(html).toContain('aria-label="Nuevo"');
+  });
+
+  it("lends its tools to a screen that brings its own bar (ADR 0421)", () => {
+    const own = renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <ShellOfferProvider
+          offer={{ home: "/w/huerto-norte", actions: [], onSearch: () => undefined }}
+        >
+          <PageBar title="Cosecha del mes" status="Este mes" reset={null} actions={<b>Editar</b>} />
+        </ShellOfferProvider>
+      </NextIntlClientProvider>,
+    );
+    expect(own).toContain('href="/w/huerto-norte"');
+    expect(own).toContain("Buscar o ir a…");
+    expect(own).toMatch(/<h1[^>]*><span[^>]*>Cosecha del mes<\/span><\/h1>/);
+    expect(own).toContain("Este mes");
+    expect(own).toContain("<b>Editar</b>");
+    // Outside a workspace there is nothing to search nor a place to go back to.
+    const alone = renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <PageBar title="Cosecha del mes" status={null} reset={null} />
+      </NextIntlClientProvider>,
+    );
+    expect(alone).not.toContain("<button");
+    expect(alone).not.toContain("<a ");
   });
 
   it("sale en el idioma elegido", () => {

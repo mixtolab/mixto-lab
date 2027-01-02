@@ -1,202 +1,265 @@
-import { readFileSync } from "node:fs";
-import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
-import { NextIntlClientProvider } from "next-intl";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import type { WidgetInteractions, WidgetResult } from "@mixto/widgets";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import Findings from "./component";
+import { type Drawn, datesFrom, drawWith, measure, resultOf, roomOf } from "./testing";
 
-type Language = "es" | "en";
-
-/** The app texts, the same a person sees: none is copied here. */
-const messages = (language: Language): Record<string, unknown> =>
-  JSON.parse(
-    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
-  );
-
-const result = (rows: unknown[][]): WidgetResult => ({
-  columns: [
-    { name: "store", type: "text", role: "dimension" },
-    { name: "week", type: "date", role: "dimension" },
-    { name: "sales", type: "decimal", role: "measure", format: "currency", decimals: 0 },
-    { name: "goal", type: "decimal", role: "measure", format: "currency", decimals: 0 },
-  ],
-  rows,
-  slots: { member: ["store"], axis: ["week"], value: ["sales"], goal: ["goal"] },
-  restRow: null,
-  rowsBeforeLimit: rows.length,
-  truncated: false,
+let across = 1200;
+let tall = 520;
+// There is no page to measure here: the room is given.
+vi.mock("@mixto/widgets-kit/plot-columns", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/plot-columns")>()),
+  usePlotRoom: () => roomOf(across),
+}));
+let turn = 0;
+vi.mock("@mixto/widgets-kit/measured", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/measured")>()),
+  // First that of all of it, and then that of what is told.
+  useHeight: () => {
+    turn += 1;
+    return turn % 2 === 1 ? tall : 90;
+  },
+}));
+beforeEach(() => {
+  across = 1200;
+  tall = 520;
+  turn = 0;
 });
 
-const WEEKS = ["2026-12-06", "2026-12-13", "2026-12-20"];
-const weeks = (stores: Record<string, readonly number[]>) =>
-  result(
-    Object.entries(stores).flatMap(([store, made]) =>
-      made.map((value, i) => [store, WEEKS[i], String(value), "100"]),
-    ),
+const draw = (main: WidgetResult | null, options: unknown = {}, more: Drawn = {}) =>
+  drawWith((props) => <Findings {...props} />, main, options, more);
+const count = (html: string, part: string) => html.split(part).length - 1;
+
+const calm = [100, 104, 99, 103, 98, 105, 99, 104, 101, 103, 99, 102, 98, 104, 99];
+/** It goes up and down among the same ones: nothing of it is news. */
+const still = [100, 104, 100, 103, 100, 104, 101, 103, 100, 104, 100, 103, 100, 104, 101, 103];
+const BRANCHES = {
+  Coast: [...calm, 140],
+  Hill: [...calm.map((one) => one * 3), 300],
+  North: [...calm.map((one) => one * 2), 196],
+  Port: [...calm.slice(0, 12), 101, 103, 105, 107],
+};
+const branches = resultOf(BRANCHES);
+const front = (html: string) => {
+  const from = html.indexOf("data-findings-front");
+  return html.slice(from, html.indexOf("</div></div>", from));
+};
+
+describe("what happened", () => {
+  it("tells first what was the least likely, with its figure and its proof", () => {
+    const { text, html } = draw(branches);
+    expect(text).toContain("April 2026");
+    expect(text).toContain("Coast The highest of these 16 months");
+    expect(text).toContain("140 +41 (+41.4%) from March");
+    expect(count(html, "data-findings-plot")).toBe(1);
+    expect(count(html, "data-findings-window")).toBe(1);
+    expect(html).not.toMatch(/style=|NaN|Infinity|undefined/);
+  });
+
+  it("says the same in Spanish", () => {
+    const { text } = draw(branches, {}, { language: "es" });
+    expect(text).toContain("Coast Lo más alto de estos 16 meses");
+    expect(text).toContain("frente a marzo");
+  });
+
+  it("offers what else happened to the same one", () => {
+    const { html } = draw(branches);
+    expect(front(html)).toContain("Its largest rise of these 15 months");
+    expect(count(front(html), "<button")).toBeGreaterThan(0);
+  });
+
+  it("lists everybody something happened to, together with those of the same, and who was calm", () => {
+    const { html, text } = draw(branches, { often: "rare" });
+    expect(count(html, "data-findings-group")).toBeGreaterThan(0);
+    expect(text).toMatch(/\d with nothing new/);
+    expect(html).toContain('aria-pressed="true"');
+    expect(draw(branches, { often: "rare", showQuiet: false }).text).not.toContain("nothing new");
+  });
+
+  it("goes to one column where there is no width, and draws the same", () => {
+    across = 340;
+    const { html } = draw(branches);
+    expect(html).toContain("grid-cols-1");
+    expect(count(html, "data-findings-plot")).toBe(1);
+    expect(front(html)).toContain("The highest of these 16 months");
+  });
+
+  it("has the total at the end of the title, and says who is missing from it", () => {
+    expect(draw(branches).text).toMatch(/743 in all/);
+    const missing = resultOf({ ...BRANCHES, Port: [...BRANCHES.Port.slice(0, 15), null] });
+    const { text } = draw(missing);
+    expect(text).toContain("without Port");
+    expect(text).toContain("Port Its data is missing for April");
+    expect(draw(branches, { showTotal: false }).text).not.toContain("in all");
+  });
+
+  it("only searches among many", () => {
+    const many = resultOf(
+      Object.fromEntries(Array.from({ length: 14 }, (_, at) => [`Branch ${at}`, calm])),
+    );
+    expect(draw(many).html).toContain("<input");
+    expect(draw(many, { showSearch: false }).html).not.toContain("<input");
+    expect(draw(branches).html).not.toContain("<input");
+  });
+
+  it("says when nothing was out of the ordinary, and tells all of them together", () => {
+    const { text } = draw(resultOf({ A: still, B: still.map((one) => one + 50) }));
+    expect(text).toContain("Total Nothing out of the ordinary");
+    expect(text).toContain("2 with nothing new A, B");
+  });
+});
+
+describe("what it can not tell", () => {
+  it("says it with a single date, and lists them all by how large they are", () => {
+    const { text, html } = draw(resultOf({ A: [4], B: [90], C: [30] }));
+    expect(text).toContain("With a single date it is too soon to know what is usual");
+    expect(text.indexOf("B 90")).toBeLessThan(text.indexOf("C 30"));
+    expect(html).not.toContain("data-findings-plot");
+    // Nobody changed: there is no column of dashes.
+    expect(text).not.toContain("Change");
+  });
+
+  it("asks for the dates, and says when there is nothing", () => {
+    const undated = { ...branches, slots: { member: ["who"], value: ["loans"] } };
+    expect(draw(undated).text).toBe(draw(undated, { look: "sentence" }).text);
+    expect(draw(undated).text).toMatch(/dates/);
+    expect(draw(resultOf({})).text).toMatch(/nothing to look at/);
+    expect(draw(null).html).toBe("");
+  });
+
+  it("does not compare with a goal in something else", () => {
+    const apart = resultOf(BRANCHES, {
+      goals: { Coast: 100, Hill: 300, North: 200, Port: 100 },
+      value: measure("made", { format: "currency", currency: "USD" }),
+      goal: measure("goal", { format: "currency", currency: "EUR" }),
+    });
+    const { text, html } = draw(apart);
+    expect(text).not.toMatch(/goal \d|missing its goal/i);
+    expect(html).not.toContain("data-findings-goal");
+    expect(text).toMatch(/another currency or unit, so they are not compared/);
+  });
+});
+
+describe("how often each time is", () => {
+  const days = resultOf(
+    { A: Array.from({ length: 70 }, (_, at) => 10 + (at % 7) + (at > 62 ? 20 : 0)) },
+    { dates: datesFrom("2026-09-07", 70, "day") },
   );
 
-function render(
-  language: Language,
-  main: WidgetResult | null,
-  options: unknown = {},
-  problems: string[] = [],
-): string {
-  const props: WidgetViewProps<ReactNode> = {
-    id: "a",
-    type: "findings",
-    options,
-    data: main && { main, extra: {} },
-    locale: language,
-    format: {
-      environment: { locale: "en", timeZone: "UTC", currency: "USD", weekStart: 0 },
-      reasonText: (reason) => `(${reason})`,
+  it("is what somebody says, and the phrases go with it", () => {
+    expect(draw(days, { every: "day" }).text).toMatch(/\d+ days/);
+    expect(draw(days, { every: "week" }).text).toMatch(/\d+ weeks/);
+    expect(draw(days, { every: "week" }).text).not.toMatch(/\d+ days|\d+ months/);
+  });
+
+  it("says when it could not be as asked", () => {
+    const averages = resultOf(
+      { A: Array.from({ length: 70 }, (_, at) => 10 + (at % 7)) },
+      { dates: datesFrom("2026-09-07", 70, "day"), value: measure("grade", { agg: "avg" }) },
+    );
+    expect(draw(averages, { every: "week" }).text).toMatch(/as it comes/);
+  });
+});
+
+describe("the other ways to show it", () => {
+  it("is a line for each one", () => {
+    const { html, text } = draw(branches, { look: "list" });
+    expect(html).toContain("data-findings-lines");
+    expect(html).not.toContain("data-findings-plot");
+    expect(text).toContain("Coast The highest of these 16 months 140 +41.4%");
+    expect(draw(branches, { look: "list", limit: 1, often: "more" }).text).toMatch(/\d more/);
+  });
+
+  it("lists them all with their figure while there are too few dates to tell anything", () => {
+    const { text, html } = draw(resultOf({ A: [4, 5], B: [90, 80] }), { look: "list" });
+    expect(text).toContain("it is too soon to know what is usual");
+    expect(text.indexOf("B 80")).toBeGreaterThan(0);
+    expect(text.indexOf("B 80")).toBeLessThan(text.indexOf("A 5"));
+    expect(count(html, "<li")).toBe(2);
+  });
+
+  it("is a sentence", () => {
+    const { text } = draw(branches, { look: "sentence" });
+    expect(text).toMatch(/^743 loans in April/);
+    expect(text).toContain("Coast: the highest of these 16 months, with 140");
+  });
+
+  it("is a sentence when nothing happened, with who moved the most", () => {
+    const quiet = resultOf({ A: still, B: still.map((one) => one + 50) });
+    expect(draw(quiet, { look: "sentence" }).text).toMatch(/What went up the most: A, \+2/);
+  });
+});
+
+describe("with the rest of the page", () => {
+  const listening = (who: string | null): WidgetInteractions => ({
+    events: {
+      select: { writes: ["v"], selects: [], clears: [], opens: false, fields: { v: "who" } },
     },
-    areas: {},
-  };
-  return renderToStaticMarkup(
-    <NextIntlClientProvider
-      locale={language}
-      messages={messages(language)}
-      timeZone="UTC"
-      onError={(error) => problems.push(error.message)}
-    >
-      <Findings {...props} />
-    </NextIntlClientProvider>,
-  ).replace(/\s/g, " ");
-}
-
-const plain = (html: string) =>
-  html
-    .replace(/<\/(?:li|p|span|div)>/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-const lines = (html: string) =>
-  [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => plain(m[1] ?? ""));
-
-describe("what happened, in words", () => {
-  const stores = weeks({
-    Coast: [80, 78, 72],
-    North: [90, 91, 103],
-    South: [120, 118, 121],
-    Downtown: [101, 104, 106],
+    variables: {
+      v: {
+        name: "v",
+        label: "Branch",
+        type: "text",
+        itemType: null,
+        value: who,
+        isDefault: who === null,
+        choices: [],
+      },
+    },
+    emit: () => {},
   });
 
-  it("a line for each, with how much of its goal it made and the dates of the last week", () => {
-    const problems: string[] = [];
-    const html = render("en", stores, {}, problems);
-    expect(plain(html)).toContain("Dec 20 – 26");
-    // The dates are those of the workspace, like the rest of the page, whatever language it is read in.
-    expect(plain(render("es", stores, {}, problems))).toContain("Dec 20 – 26");
-    const said = lines(html);
-    expect(said).toHaveLength(3);
-    expect(said[0]).toMatch(/Coast had its lowest week of the last 3 72\.0%$/);
-    expect(said[1]).toMatch(/North passed its goal, first time in 3 weeks 103\.0%$/);
-    expect(said[2]).toMatch(/South is 3 for 3, and so is Downtown 121\.0%$/);
-    expect(html).not.toContain("style=");
-    expect(problems).toEqual([]);
+  it("tells the one the page looks at", () => {
+    const { html } = draw(branches, {}, { interactions: listening("North") });
+    expect(front(html)).toContain("North");
+    expect(front(draw(branches, {}, { interactions: listening(null) }).html)).toContain("Coast");
   });
 
-  it("says each kind of fact whole, in es and in en, without a text missing", () => {
-    const problems: string[] = [];
-    const every = [
-      { a: [120, 121, 119] },
-      { a: [90, 80, 85] },
-      { a: [90, 85, 80] },
-      { a: [90, 110, 120] },
-      { a: [90, 120, 110] },
-      { a: [110, 80, 90] },
-      { a: [90, 90, 101] },
-      { a: [90, 110, 95] },
-      { a: [90, 80, 85], b: [90, 80, 84], c: [90, 80, 83] },
-      { a: [120, 120, 120], b: [120, 120, 120], c: [120, 120, 120] },
-    ];
-    for (const language of ["es", "en"] as const) {
-      for (const one of every) {
-        for (const said of lines(render(language, weeks(one), { limit: 10 }, problems))) {
-          expect(said).not.toMatch(/[{}#]|widgets\./);
-        }
-      }
-    }
-    expect(problems).toEqual([]);
-  });
-
-  it("one sentence about all of them, with what is short and what the others make", () => {
-    const text = (stores: Record<string, readonly number[]>) =>
-      plain(render("en", weeks(stores), { look: "sentence" }));
-    expect(text({ Coast: [80], North: [105], South: [110] })).toBe(
-      "Coast is $20 short. The other 2, together, are $15 over.",
-    );
-    expect(text({ Coast: [80], North: [95] })).toBe(
-      "Coast is $20 short. The other one is $5 short.",
-    );
-    expect(text({ Coast: [80] })).toBe("Coast is $20 short.");
-    expect(text({ Coast: [120], North: [105] })).toBe(
-      "All 2 reached their goal, $25 over together.",
-    );
-  });
-
-  it("says when there is nothing to compare, and draws nothing without data", () => {
-    const none = result([["Coast", "2026-12-20", "80", null]]);
-    expect(plain(render("en", none))).toContain("Nothing here has a goal");
-    expect(plain(render("en", none, { look: "sentence" }))).toContain("Nothing here has a goal");
-    expect(render("en", null)).toBe("");
+  it("marks it in a list of lines", () => {
+    const { html } = draw(branches, { look: "list" }, { interactions: listening("Coast") });
+    expect(html).toContain('aria-pressed="true"');
   });
 });
 
-describe("what is not the same thing is not subtracted (ADR 0324)", () => {
-  const priced = (goalCurrency: string, rows: unknown[][]): WidgetResult => {
-    const base = result(rows);
-    return {
-      ...base,
-      columns: base.columns.map((column) =>
-        column.name === "goal" ? { ...column, currency: goalCurrency } : column,
-      ),
-    };
-  };
+describe("what it looks at from before", () => {
+  it("is part of the history, and what it tells is of the time chosen", () => {
+    const before = { current: { from: "2026-03-01", to: "2026-03-31" }, from: "2025-01-01" };
+    const { text } = draw({ ...branches, before });
+    expect(text).toContain("March 2026");
+    expect(text).not.toContain("April 2026");
+  });
 
-  it.each(["list", "sentence"])("a goal in another currency gives no figure: %s", (look) => {
-    const main = priced("EUR", [["Coast", "2026-12-20", "100", "90"]]);
-    for (const [language, said] of [
-      ["en", "The goal is in another currency or unit, so they are not compared."],
-      ["es", "La meta está en otra moneda o unidad: no se comparan."],
-    ] as const) {
-      const problems: string[] = [];
-      expect(plain(render(language, main, { look }, problems))).toBe(said);
-      expect(problems).toEqual([]);
+  const LOOKS = ["front", "list", "sentence"];
+  const choosing = (from: string, to: string) => ({
+    ...branches,
+    before: { current: { from, to }, from: "2025-01-01" },
+  });
+
+  it("says that nothing came of what was chosen, and tells no other month", () => {
+    for (const look of LOOKS) {
+      const { text } = draw(choosing("2026-05-01", "2026-05-31"), { look });
+      expect(text, look).toBe("There is nothing to look at with these filters.");
     }
   });
 
-  it("percentages are not added up into one sentence, and the list still says each one", () => {
-    const base = result([
-      ["Coast", "2026-12-20", "0.90", "0.95"],
-      ["North", "2026-12-20", "0.80", "0.95"],
-      ["South", "2026-12-20", "0.85", "0.95"],
-    ]);
-    const main: WidgetResult = {
-      ...base,
-      columns: base.columns.map((column) =>
-        column.role === "measure" ? { ...column, format: "percent" as const } : column,
-      ),
-    };
-    expect(plain(render("en", main, { look: "sentence" }))).toBe(
-      "Percentages, averages and counts of distinct things cannot be added up, so there is no total to say. The list shows each one.",
-    );
-    expect(lines(render("en", main))).toHaveLength(3);
+  it("shows what was chosen and is not whole with its figure, compared with nothing", () => {
+    for (const look of LOOKS) {
+      const { text } = draw(choosing("2026-04-01", "2026-04-15"), { look });
+      expect(text, look).toContain("The period is not complete: it is not compared");
+      expect(text, look).not.toMatch(/highest|March|%|usual|ordinary/);
+      expect(text, look).toContain(look === "sentence" ? "743" : "140");
+    }
   });
 
-  it("a member without a name and one with an empty name are two", () => {
-    const main = result([
-      [null, "2026-12-20", "30", "20"],
-      ["", "2026-12-20", "10", "20"],
-    ]);
-    expect(plain(render("en", main, { look: "sentence" }))).toBe(
-      "(empty text) is $10 short. The other one is $10 over.",
+  it("says how far the goal is with what was chosen, and not with what came before", () => {
+    const goals = { Coast: 150, Hill: 290, North: 190, Port: 100 };
+    const main = resultOf(BRANCHES, { goals });
+    const current = { from: "2026-04-01", to: "2026-04-30" };
+    const asked = { look: "sentence", about: "goal" };
+    const { text } = draw({ ...main, before: { current, from: "2025-01-01" } }, asked);
+    const april = Object.fromEntries(
+      Object.entries(BRANCHES).map(([name, values]) => [name, values.slice(-1)]),
     );
-    const said = lines(render("es", main));
-    expect(said).toHaveLength(2);
-    expect(said.join(" ")).toContain("(texto vacío)");
-    expect(said.join(" ")).toContain("(missing)");
+    expect(text).toBe(draw(resultOf(april, { goals, dates: ["2026-04-01"] }), asked).text);
+    expect(text).toContain("Coast");
   });
 });

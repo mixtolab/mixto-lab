@@ -179,6 +179,16 @@ test("an exceptions list that cannot be understood or is missing goes red", () =
   assert.match(review(["a/"], walks, null)[0], /could not be read: ENOENT/);
 });
 
+const RESIZE = "await page.setViewportSize({ width, height: 900 });";
+
+test("the widths a loop goes through are read from its list", () => {
+  const walk = (list) =>
+    `test("a", async ({ page }) => { for (const width of [${list}]) { ${RESIZE} await page.goto("/a"); } });`;
+  assert.deepEqual(review(["a/"], { "a.spec.ts": walk("1280, 390") }), []);
+  // Without a phone's width among them, nobody opened it on one.
+  assert.match(review(["a/"], { "a.spec.ts": walk("1280, 900") })[0], /phone/);
+});
+
 test("what cannot be read never comes out green", () => {
   const ok = onPhone('await page.goto("/a");');
   assert.match(review([], { "a.spec.ts": ok })[0], /no screen was found/);
@@ -191,6 +201,16 @@ test("what cannot be read never comes out green", () => {
   ]);
   const variable = `test.use({ viewport: { width: ANCHO } });\n${ok}`;
   assert.deepEqual(review(["a/"], { "a.spec.ts": `${variable}`, "b.spec.ts": ok }), [
+    "apps/web/e2e/a.spec.ts:1: the window's width is not a written number",
+  ]);
+  const computed = `test("b", async ({ page }) => { for (const width of sizes()) { ${RESIZE} } });\n${ok}`;
+  assert.match(
+    review(["a/"], { "a.spec.ts": computed })[0],
+    /a\.spec\.ts:1: the window's width is not a written number/,
+  );
+  // Nor one that is handed over whole: it says where it is, and goes on with the others.
+  const whole = `test("b", async ({ page }) => { for (const size of SIZES) { await page.setViewportSize(size); } });\n${ok}`;
+  assert.deepEqual(review(["a/"], { "a.spec.ts": whole, "b.spec.ts": ok }), [
     "apps/web/e2e/a.spec.ts:1: the window's width is not a written number",
   ]);
   const device = `test.use({ ...devices["Uno"] });\n${ok}`;

@@ -283,7 +283,7 @@ export function BringScreen({
           ) : null
         }
       >
-        <div className="relative flex min-h-60 flex-col max-lg:h-[calc(100dvh-14rem)] lg:h-full">
+        <div className="relative flex min-h-60 flex-col max-lg:flex-1 lg:h-full">
           <Said bring={bring} />
           <div className="shrink-0 border-b p-3 empty:hidden">
             <LooksProblem looks={bring.looks} />
@@ -397,7 +397,7 @@ function Rows({
   const t = useTranslations("bring");
   const own = useTranslations("bring.errors");
   const errors = useTranslations("datasets.errors");
-  const { seen, join, looks } = bring;
+  const { seen, read, join, looks } = bring;
   const { value, failure } = seen;
   if (failure !== null) {
     if (failure.confirm !== undefined) {
@@ -430,9 +430,9 @@ function Rows({
     );
   }
   if (value === null) return <ReadingRows label={t("readingRows")} />;
-  if (value.rows === null) {
+  if (read === null) {
     return (
-      <div className="flex h-full flex-col items-start gap-4 overflow-y-auto p-4 text-body">
+      <div className="absolute inset-0 flex flex-col items-start gap-4 overflow-y-auto p-4 text-body">
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-muted-foreground">{t("charges")}</p>
           <button type="button" className={buttonSecondary} onClick={() => bring.readNow()}>
@@ -451,12 +451,11 @@ function Rows({
     );
   }
   return (
-    <div className={`h-full ${looks.seeking ? "opacity-50" : ""}`}>
+    <div className={`absolute inset-0 ${looks.seeking ? "opacity-50" : ""}`}>
       <ResultsGrid
-        columns={looks.base?.columns ?? value.columns}
+        table={looks.base ?? read}
         shown={shown}
-        rows={looks.base?.rows ?? value.rows}
-        sample={value.rows}
+        sample={read}
         environment={environment}
         selected={join?.own.name ?? null}
         looks={looks}

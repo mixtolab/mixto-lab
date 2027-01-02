@@ -426,6 +426,37 @@ describe("P3: una persona no se queda con la cola de una conexión", () => {
     await Promise.all([...queued, other1].map((promise) => promise.catch(() => {})));
   });
 
+  it("what a page asks for waits for room in the queue instead of being turned down (ADR 0460)", async ({
+    signal,
+  }) => {
+    const c = await newConnection();
+    const [ana, beto] = [await person(), await person()];
+    const p = policy({ maxConcurrent: 1, maxWaiting: 4, maxWaitingPerPerson: 1 });
+    const held = need(await acquireSlot(db, c, p, options(beto)));
+    const page = { wait: true, patient: true, signal };
+    // Six at once, with room for a single one waiting: one after the other, all of them get in.
+    const asked = Array.from({ length: 6 }, async () => {
+      const slot = need(await acquireSlot(db, c, p, options(ana, page)));
+      await slot.release();
+    });
+    await untilWaiting(c, 1, signal);
+    await held.release();
+    await Promise.all(asked);
+    // If the room does not come, it says so when the wait is over.
+    const soon = { ...p, maxWaitMs: 150 };
+    need(await acquireSlot(db, c, p, options(beto)));
+    const stop = new AbortController();
+    const first = acquireSlot(db, c, p, options(ana, { wait: true, signal: stop.signal }));
+    await untilWaiting(c, 1, signal);
+    const failure = await failureOf(acquireSlot(db, c, soon, options(ana, page)));
+    expect(isAppError(failure) && failure.details).toMatchObject({
+      reason: "person_busy",
+      cause: "queue_timeout",
+    });
+    stop.abort();
+    await failureOf(first);
+  });
+
   it("lo de segundo plano en la cola no cuenta para el tope de la persona", async ({ signal }) => {
     const c = await newConnection();
     const ana = await person();
@@ -532,7 +563,8 @@ describe("P8: el segundo plano no ocupa más de la mitad de la conexión", () =>
       options(beto, { wait: true, signal: ends, sleep: w.sleep }),
     );
     await untilWaiting(c, 1, signal);
-    await held.release();
+    // Another instance releases it: here nobody calls Beto, who would take it (ADR 0480).
+    await db.delete(querySlot).where(eq(querySlot.id, held.id));
     // Without their arrival time, Ana goes behind Beto: there is no slot for them.
     expect(await acquireSlot(db, c, p, options(ana))).toBeNull();
     // With it, they go before him.

@@ -39,7 +39,7 @@ const MODEL: DataModel = {
   },
 };
 const valid = (document: DataModel) => {
-  const checked = validateDataModel({ schemaVersion: 2, ...document });
+  const checked = validateDataModel({ schemaVersion: 3, ...document });
   return checked.ok ? [] : checked.problems;
 };
 
@@ -55,6 +55,23 @@ describe("what the screen of a model asks", () => {
     }
     // Of photos, only the last one is counted.
     expect(asked.stock?.document.measures.table_rows).toMatchObject({ overTime: "last" });
+  });
+
+  it("does not take the sets of the model along: they name fields and measures that do not go", () => {
+    const model: DataModel = {
+      ...MODEL,
+      sets: { wet: { label: "Wet zones", dimension: "zone", has: "rain" } },
+    };
+    const { station } = MODEL.relations;
+    if (station === undefined) throw new Error("no station");
+    expect(valid(model)).toEqual([]);
+    const asked = [
+      ...Object.values(rowCounts(model)),
+      columnAsked(model, "readings", { name: "rain", type: "decimal" }).asked,
+      columnAsked(model, "stations", { name: "zone", type: "text" }).asked,
+      joinAsked(model, "station", station, ["zone"]).total,
+    ];
+    expect(asked.flatMap(({ document }) => valid(document))).toEqual([]);
   });
 
   it("asks fifty measures at a time and leaves out one that needs a period", () => {
@@ -76,6 +93,24 @@ describe("what the screen of a model asks", () => {
       sort: [{ field: "day", direction: "desc" }],
       limit: { count: 12, rest: false },
     });
+  });
+
+  it("goes by the column its cut goes by, also for the values of that column", () => {
+    const { zone } = MODEL.dimensions;
+    if (zone === undefined) throw new Error("no zone");
+    const model = {
+      ...MODEL,
+      dimensions: { ...MODEL.dimensions, zone: { ...zone, orderBy: "name" } },
+    };
+    // The twelve months of a year fit: none of them is gathered with the others.
+    expect(measureBy(model, "rain", { dimension: "zone" }).question).toMatchObject({
+      sort: [{ field: "zone", direction: "asc" }],
+      limit: { count: 12, rest: true },
+    });
+    const values = columnAsked(model, zone.table, { name: zone.column, type: "text" }).asked;
+    expect(values.document.dimensions.each_value).toMatchObject({ orderBy: "name" });
+    expect(values.question.sort).toEqual([{ field: "each_value", direction: "asc" }]);
+    expect(valid(values.document)).toEqual([]);
   });
 
   it("tries a join nobody accepted yet, naming it so that no other path answers", () => {
@@ -125,6 +160,22 @@ describe("the figures of what is not broken", () => {
     expect(Object.keys(left.tables)).toEqual(["readings", "stock"]);
     expect([left.relations, left.dimensions]).toEqual([{}, {}]);
     expect(Object.keys(left.measures)).toEqual(["rain", "against"]);
+  });
+
+  it("takes out a set with the measures that looked only at it, and the other way around", () => {
+    const only = { ...MODEL.measures.rain, sets: ["wet"] } as DataModel["measures"][string];
+    const measured: DataModel = {
+      ...MODEL,
+      sets: { wet: { dimension: "zone", has: "rain" } },
+      measures: { ...MODEL.measures, only },
+    };
+    expect(valid({ ...measured, schemaVersion: 3 } as DataModel)).toEqual([]);
+    const withoutSet = withoutBroken(measured, [{ path: "/sets/wet/dimension" }]);
+    expect(withoutSet).not.toHaveProperty("sets");
+    expect(Object.keys(withoutSet.measures)).toEqual(["rain", "against"]);
+    const withoutIts = withoutBroken(measured, [{ path: "/measures/rain/value/column" }]);
+    expect(withoutIts).not.toHaveProperty("sets");
+    expect(Object.keys(withoutIts.measures)).toEqual(["against"]);
   });
 
   it("does nothing with a problem of the whole document", () => {

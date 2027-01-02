@@ -163,6 +163,7 @@ describe("the map of a model", () => {
       facts: [],
       joins: [],
       measures: [],
+      sets: [],
       pages: [],
     });
   });
@@ -170,6 +171,19 @@ describe("the map of a model", () => {
 
 describe("what lights up", () => {
   const has = (lit: ReadonlySet<string>, ...keys: string[]) => keys.map((key) => lit.has(key));
+
+  it("a set, with whose values they are and the measure they have to have (ADR 0430)", () => {
+    const sets = { lively: { label: "Lively rooms", dimension: "room", has: "out" } };
+    const lively = modelMap({ ...MODEL, sets }, DATASETS, PAGES, ORDER);
+    const room = { table: "shelves", column: "room" };
+    expect(lively.sets).toEqual([{ name: "lively", title: "Lively rooms", of: room, has: "out" }]);
+    const lit = litBy(lively, { kind: "set", name: "lively" });
+    const days = { table: "loans", column: "days_out" };
+    expect(has(lit, endKey(room), measureKey("out"), endKey(days))).toEqual([true, true, true]);
+    expect(has(lit, measureKey("loans"), pageKey(0))).toEqual([false, false]);
+    expect(stillThere(lively, { kind: "set", name: "lively" })).toBe(true);
+    expect(stillThere(map, { kind: "set", name: "lively" })).toBe(false);
+  });
 
   it("a measure, with what it reads and the pages that ask for it", () => {
     const lit = litBy(map, { kind: "measure", name: "out" });

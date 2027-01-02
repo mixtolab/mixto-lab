@@ -91,6 +91,35 @@ describe("the figure of several rows", () => {
       base: 5,
     });
   });
+  it("against another one with both sides settled, a row without a figure had nothing (ADR 0471)", () => {
+    const pair = (agg: "sum" | "max" | "avg", values: unknown[], base: unknown[], group = all) =>
+      gatherPair(column(agg), values, base, group, true);
+    // A day it was closed and one it was not open yet: each side is all there was.
+    expect(pair("sum", ["10", "20", null], ["5", null, "50"])).toEqual({ value: 30, base: 55 });
+    const [closed, before] = [
+      { from: 2, to: 2 },
+      { from: 1, to: 1 },
+    ];
+    expect(pair("sum", ["10", "20", null], ["5", null, "50"], closed)).toEqual({
+      value: 0,
+      base: "50",
+    });
+    expect(pair("sum", ["10", "20", null], ["5", null, "50"], before)).toEqual({
+      value: "20",
+      base: 0,
+    });
+    expect(pair("sum", [null, null, null], [null, null, null])).toEqual({
+      value: null,
+      base: null,
+    });
+    // With nothing in the whole period, it is not known: a figure of the source says it has no value.
+    expect(pair("sum", [null, null, null], ["5", null, "50"])).toEqual({ value: null, base: 55 });
+    expect(pair("sum", ["10", "20", null], [null, null, null]).base).toBeNull();
+    // The highest of nothing is nothing, and an average is not put together.
+    expect(pair("max", ["10", "20", null], ["5", null, "50"])).toEqual({ value: 20, base: 50 });
+    expect(pair("max", ["10", "20", null], ["5", null, "50"], closed).value).toBeNull();
+    expect(pair("avg", ["10", "20", null], ["5", null, "50"])).toEqual({ value: null, base: null });
+  });
 });
 
 it("a day is shaded only if whoever builds the page said so", () => {

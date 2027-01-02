@@ -23,6 +23,7 @@ export function Tabs({
   value,
   onValueChange,
   sticky = false,
+  beside,
 }: {
   /** The name of the bar, for the screen reader. */
   label: string;
@@ -31,6 +32,8 @@ export function Tabs({
   onValueChange?: (id: string) => void;
   /** The bar stays fixed at the top when scrolling the page, while its content is seen. */
   sticky?: boolean;
+  /** What goes at the end of the bar; where the two do not fit, over the tabs. */
+  beside?: ReactNode;
 }) {
   const base = useId();
   const [own, setOwn] = useState<string | undefined>(undefined);
@@ -50,46 +53,53 @@ export function Tabs({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div
-        role="tablist"
-        aria-label={label}
         className={cn(
-          "flex gap-1 overflow-x-auto border-b",
+          // The second line goes over the first: what filters the tabs is read before them.
+          // What goes beside them looks at the width of this line.
+          "@container flex flex-wrap-reverse items-center gap-x-4 gap-y-1 border-b",
           // Below the fixed header of the app, if there is one (`--mx-sticky-top`).
           sticky && "sticky top-[var(--mx-sticky-top,0px)] layer-sticky bg-background",
         )}
       >
-        {items.map((item, index) => (
-          <button
-            key={item.id}
-            ref={(element) => {
-              if (element) buttons.current.set(item.id, element);
-              else buttons.current.delete(item.id);
-            }}
-            type="button"
-            role="tab"
-            id={`${base}-tab-${item.id}`}
-            aria-selected={item.id === selected?.id}
-            aria-controls={`${base}-panel-${item.id}`}
-            tabIndex={item.id === selected?.id ? 0 : -1}
-            disabled={item.disabled}
-            onClick={() => choose(item.id)}
-            onKeyDown={(event) => {
-              const to = nextTab(
-                event.key,
-                index,
-                items.map((each) => !each.disabled),
-              );
-              const target = to === null ? undefined : items[to];
-              if (!target) return;
-              event.preventDefault();
-              choose(target.id);
-              buttons.current.get(target.id)?.focus();
-            }}
-            className={tabItemClass(item.id === selected?.id)}
-          >
-            {item.label}
-          </button>
-        ))}
+        <div
+          role="tablist"
+          aria-label={label}
+          className="flex min-w-0 flex-auto gap-1 self-start overflow-x-auto"
+        >
+          {items.map((item, index) => (
+            <button
+              key={item.id}
+              ref={(element) => {
+                if (element) buttons.current.set(item.id, element);
+                else buttons.current.delete(item.id);
+              }}
+              type="button"
+              role="tab"
+              id={`${base}-tab-${item.id}`}
+              aria-selected={item.id === selected?.id}
+              aria-controls={`${base}-panel-${item.id}`}
+              tabIndex={item.id === selected?.id ? 0 : -1}
+              disabled={item.disabled}
+              onClick={() => choose(item.id)}
+              onKeyDown={(event) => {
+                const to = nextTab(
+                  event.key,
+                  index,
+                  items.map((each) => !each.disabled),
+                );
+                const target = to === null ? undefined : items[to];
+                if (!target) return;
+                event.preventDefault();
+                choose(target.id);
+                buttons.current.get(target.id)?.focus();
+              }}
+              className={tabItemClass(item.id === selected?.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {beside ? <div className="min-w-0 max-w-full py-1">{beside}</div> : null}
       </div>
       {items.map((item) => (
         <div

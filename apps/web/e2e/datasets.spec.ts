@@ -6,6 +6,7 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
 import { lupaDentroDelCampo } from "./lupa";
 import { keepVersion, openPanel, publish, rowsOf, showQuery } from "./table";
+import { crearPagina } from "./visor";
 
 /**
  * The walkthrough's real source: three made-up sales, one from a month ago and two to come. The
@@ -169,7 +170,9 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   const paginaInvitada = await invitada.newPage();
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
   await paginaInvitada.goto(direccionDelDataset);
-  await expect(paginaInvitada.getByRole("heading", { name: "Ventas del mes" })).toBeVisible();
+  await expect(
+    paginaInvitada.getByRole("heading", { name: "Ventas del mes", exact: true }),
+  ).toBeVisible();
   await showQuery(paginaInvitada);
   await expect(consulta(paginaInvitada)).toContainText("{{desde}}");
   await expect(consulta(paginaInvitada)).not.toContainText("order by dia");
@@ -262,11 +265,12 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.getByRole("button", { name: "Cerrar", exact: true }).first().click();
 
   // The history is read from the server, the newest run first. Opening the table with rows to see
-  // is one more reading: that of the guest and that of coming back.
+  // is one more reading: that of the guest and that of coming back. So is each of the two versions
+  // that was saved with a query nobody had run.
   const historia = await openPanel(page, "history");
   await historia.getByRole("button", { name: "Lecturas" }).click();
   const ejecuciones = page.getByRole("list", { name: "Historial de ejecuciones de esta tabla" });
-  await expect(ejecuciones.getByRole("listitem")).toHaveCount(6);
+  await expect(ejecuciones.getByRole("listitem")).toHaveCount(8);
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("3 filas");
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("Versión 1");
   // It is filtered by status: the failed ones show their reason.
@@ -279,10 +283,11 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.keyboard.press("ControlOrMeta+s");
   await expect(aviso(page, "Borrador guardado.")).toBeVisible();
 
-  // It is under its source and in its folder. It was published before it was read: it says so.
+  // It is under its source and in its folder, with its columns: publishing it read it (ADR 0465).
   await openData(page);
   const fila = tableIn(block(page), "Ventas del mes");
-  await expect(fila).toContainText(es.data.columnsUnknown);
+  await expect(fila).toBeVisible();
+  await expect(fila).not.toContainText(es.data.columnsUnknown);
   await source(page, "mensual/ventas").click();
   await expect(fila).toBeVisible();
   await source(page, es.data.allSources).click();
@@ -306,6 +311,71 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page).toHaveURL(/\/data$/);
   await expect(buscador).toHaveValue("");
   await expect(fila).toBeVisible();
+});
+
+test("a query nobody ran is run before it is published, and its columns go with it", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await conectarFuente(page.request, FUENTE, CONEXION);
+  await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
+  await page.getByLabel("Nombre").fill("Ventas al publicar");
+  await page.getByRole("button", { name: "Crear y abrir el editor" }).click();
+  await page.waitForURL(/\/datasets\/[0-9a-f-]+$/);
+  const own = new URL(page.url()).pathname;
+  const datasetId = own.split("/").at(-1) ?? "";
+  const row = tableIn(block(page), "Ventas al publicar");
+
+  // Written and published at once: the columns are those of the query, and the rows are there.
+  await consulta(page).click();
+  await page.keyboard.insertText("select total from ventas");
+  await publish(page);
+  await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
+  await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
+
+  // A new column, without running it: whoever uses the table can already choose it.
+  await reemplazarConsulta(page, "select total, dia from ventas");
+  await publish(page);
+  await expect(aviso(page, "Ahora los lectores ven la versión 2.")).toBeVisible();
+  await openData(page);
+  await search(page).fill("dia");
+  await expect(row.getByRole("link", { name: "dia", exact: true })).toBeVisible();
+
+  // A page goes by that column. Taking it out says so before anybody is left without it.
+  await crearPagina(page, datasetId, "ventas-por-dia", [
+    {
+      id: "detalle",
+      type: "table",
+      typeVersion: 1,
+      title: "Ventas por día",
+      layout: {
+        phone: { x: 0, y: 0, w: 4, h: 4 },
+        tablet: { x: 0, y: 0, w: 8, h: 4 },
+        desktop: { x: 0, y: 0, w: 12, h: 4 },
+      },
+      options: {},
+      data: { dataset: "ventas", params: {}, slots: { columns: ["dia", "total"] } },
+    },
+  ]);
+  await page.goto(own);
+  await showQuery(page);
+  await reemplazarConsulta(page, "select total from ventas");
+  await publish(page);
+  const warning = page.getByRole("alertdialog", { name: es.publishImpact.title });
+  await expect(warning).toContainText("dia");
+  await warning.getByRole("button", { name: es.publishImpact.cancel }).click();
+  await expect(page.getByText("Publicada la versión 2")).toBeVisible();
+
+  // One the source does not understand is not published: it says why, and the text stays.
+  await reemplazarConsulta(page, "select costo from ventas");
+  await publish(page);
+  await expect(page.getByText("La fuente no entendió la consulta.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Publicada la versión 2")).toBeVisible();
+  await expect(consulta(page)).toContainText("select costo from ventas");
+  await openPanel(page, "history");
+  await expect(
+    page.getByRole("list", { name: "Versiones de la tabla" }).getByRole("listitem"),
+  ).toHaveCount(2);
 });
 
 test("en el editor, teclear sobre una selección la reemplaza y un paréntesis la envuelve", async ({

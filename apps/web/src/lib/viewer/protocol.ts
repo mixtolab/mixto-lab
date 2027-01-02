@@ -46,7 +46,9 @@ export type DataSourceClass = (typeof DATA_SOURCE_CLASSES)[number];
  * installation's cap of rows, size or memory, and retrying does not change it; or the dataset is
  * only queried saved and has no copy that counts (ADR 0269); or the tables of a model cannot be
  * read in one place without saving them (ADR 0272); or it asks for a field that is no longer there,
- * or that whoever looks cannot see, which are not told apart (ADR 0358).
+ * or that whoever looks cannot see, which are not told apart (ADR 0358). Of a model: the days chosen
+ * take only a part of one of the periods its data come by, its data do not have the detail that is
+ * asked for, or it cannot answer what was asked for some other reason.
  */
 export const DATA_ERROR_CAUSES = [
   "too_much_data",
@@ -54,8 +56,15 @@ export const DATA_ERROR_CAUSES = [
   "needs_saved_copy",
   "nothing_kept",
   "missing_field",
+  "period_split",
+  "detail_not_available",
+  "model_cannot_answer",
 ] as const;
 export type DataErrorCause = (typeof DATA_ERROR_CAUSES)[number];
+
+/** What the data that cannot be split come by, with `period_split`. */
+export const SPLIT_PERIODS = ["week", "month", "quarter", "year"] as const;
+export type SplitPeriod = (typeof SPLIT_PERIODS)[number];
 
 /** The causes of an uncalculated shape that the person reads with its own text (ADR 0226). */
 export const DATA_SHAPE_CAUSES = [
@@ -66,6 +75,9 @@ export const DATA_SHAPE_CAUSES = [
   "source_changed",
 ] as const;
 export type DataShapeCause = (typeof DATA_SHAPE_CAUSES)[number];
+
+/** Why a figure that looks only at a set goes empty, said with its own text (ADR 0430). */
+export const SET_NOTICES = ["set_not_available", "set_too_large"] as const;
 
 /** A widget formula, written as in the editor (ADR 0274). */
 export interface WidgetFormula {
@@ -99,6 +111,13 @@ export type WidgetDataPart =
       readonly asOf?: string | undefined;
       /** What a model's figure has that is particular (ADR 0246): only the codes. */
       readonly notices?: readonly string[] | undefined;
+      /**
+       * The day of each photo its figures were read from, if they are of one day and not of each date
+       * it is cut by (ADR 0464).
+       */
+      readonly photos?: readonly string[] | undefined;
+      /** The figures with a place left empty because a value was missing, by the name of their column. */
+      readonly emptyFigures?: readonly string[] | undefined;
       /** The formulas it uses, if whoever built the page lets them be seen. */
       readonly formulas?: readonly WidgetFormula[] | undefined;
       /** The variables with nothing chosen that leave a formula empty, by their name. */
@@ -129,6 +148,8 @@ export type WidgetDataPart =
        * published page does not name what it does not show.
        */
       readonly field?: string | undefined;
+      /** With `period_split`, what each of its periods is. */
+      readonly period?: SplitPeriod | undefined;
       readonly shapeCause?: DataShapeCause | undefined;
     }
   /** Whoever looks cannot see this widget's data. */
@@ -167,7 +188,10 @@ function isData(value: unknown): value is WidgetData {
     isRecord(value) &&
     isResult(value.main) &&
     isRecord(value.extra) &&
-    Object.values(value.extra).every(isResult)
+    Object.values(value.extra).every(isResult) &&
+    (value.wholes === undefined ||
+      (isRecord(value.wholes) &&
+        Object.values(value.wholes).every((whole) => whole === null || isResult(whole))))
   );
 }
 
@@ -186,6 +210,7 @@ export function parsePart(line: string): WidgetDataPart | null {
     const sourceClass = DATA_SOURCE_CLASSES.find((c) => c === value.sourceClass);
     const shapeCause = DATA_SHAPE_CAUSES.find((c) => c === value.shapeCause);
     const cause = DATA_ERROR_CAUSES.find((c) => c === value.cause);
+    const period = SPLIT_PERIODS.find((p) => p === value.period);
     return {
       widget,
       status: "error",
@@ -193,11 +218,12 @@ export function parsePart(line: string): WidgetDataPart | null {
       ...(sourceClass ? { sourceClass } : {}),
       ...(cause ? { cause } : {}),
       ...(typeof value.field === "string" ? { field: value.field } : {}),
+      ...(period ? { period } : {}),
       ...(shapeCause ? { shapeCause } : {}),
     };
   }
   if (value.status === "ok" && isData(value.data)) {
-    const { notices, formulas, emptyVariables, asOf } = value;
+    const { notices, photos, emptyFigures, formulas, emptyVariables, asOf } = value;
     return {
       widget,
       status: "ok",
@@ -205,6 +231,8 @@ export function parsePart(line: string): WidgetDataPart | null {
       stale: value.stale === true,
       ...(typeof asOf === "string" && !Number.isNaN(Date.parse(asOf)) ? { asOf } : {}),
       ...(isTextList(notices) ? { notices } : {}),
+      ...(isTextList(photos) ? { photos } : {}),
+      ...(isTextList(emptyFigures) ? { emptyFigures } : {}),
       ...(isFormulaList(formulas) ? { formulas } : {}),
       ...(isTextList(emptyVariables) ? { emptyVariables } : {}),
     };

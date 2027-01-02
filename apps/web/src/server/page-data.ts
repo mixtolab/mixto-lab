@@ -42,6 +42,7 @@ import {
   PAGE_MAX_VARIABLES,
   PAGE_MAX_WIDGETS,
   type Page,
+  type PageModelField,
   type PageVariableValues,
   type PageWidget,
   pageComparisonRuleNames,
@@ -50,18 +51,21 @@ import {
   widgetDataVariables,
 } from "@mixto/core";
 import {
+  DATA_MODEL_ERROR_CODES,
   type DataModel,
   type DataModelAnswer,
-  isOwnName,
-  measureDivides,
+  type DataModelNotice,
   type OwnColumns,
+  usesComparison,
   withOwnColumns,
 } from "@mixto/core/data-model";
 import { formulaDivides } from "@mixto/core/formula";
 import { workspace } from "@mixto/db";
 import {
   type CalendarContext,
+  type ChosenPeriod,
   calendarDateIn,
+  chosenPeriod,
   type PageCompare,
   resolveDatePreset,
   resolveRangePreset,
@@ -69,13 +73,18 @@ import {
   type ShapedResult,
   type ShapeRequest,
 } from "@mixto/query";
-import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import { atOnce } from "@mixto/query/model";
+import type { NeededWholes, WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   DATA_PROTOCOL,
   DATA_SHAPE_CAUSES,
   DATA_SOURCE_CLASSES,
+  type DataErrorCause,
+  SET_NOTICES,
+  SPLIT_PERIODS,
+  type SplitPeriod,
   type WidgetDataPart,
   type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
@@ -96,7 +105,19 @@ import {
 } from "./query-run";
 import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
+import { sharedAsks, turnsOf } from "./turns";
+import {
+  aggregationOf,
+  type CutQuestion,
+  chosenField,
+  modelWholes,
+  type Slots,
+  shapeWholes,
+  type WidgetWholes,
+} from "./wholes";
 import { widgetFormulas } from "./widget-formulas";
+
+export type { WidgetWholes } from "./wholes";
 
 /**
  * The longest the name of a variable in the request can be. A declared one is shorter
@@ -328,7 +349,11 @@ export function optionFields(options: unknown): string[] {
  * What the data of a widget depend on, besides the values of its variables: two drafts with the same
  * one ask for the same, and moving a widget or renaming it does not read its data again (ADR 0329).
  */
-export function dataFingerprint(page: Page, widget: PageWidget): string {
+export function dataFingerprint(
+  page: Page,
+  widget: PageWidget,
+  wholes?: NeededWholes | undefined,
+): string {
   const { data, modelData } = widget;
   const asked = canonical([
     data,
@@ -339,12 +364,13 @@ export function dataFingerprint(page: Page, widget: PageWidget): string {
     modelData && questionColumns(page, modelData),
     widgetDataVariables(widget).map((name) => page.variables[name]),
     [...pointFields(widget), ...optionFields(widget.options)].sort(),
+    ...(wholes === undefined ? [] : [wholes]),
   ]);
   return createHash("sha256").update(asked).digest("base64url");
 }
 
 /** The fields of the chosen point that the widget interactions use. */
-function pointFields(widget: PageWidget): string[] {
+function pointFields(widget: Pick<PageWidget, "interactions">): string[] {
   const out: string[] = [];
   for (const action of widget.interactions ?? []) {
     if (action.action === "set_variable" && action.from) out.push(action.from.field);
@@ -369,12 +395,45 @@ function shapeRequest(
   };
 }
 
-/** What a widget asks for: its main shape and its additional ones, each with its key in the group. */
+/** What a widget asks for: its main shape, its additional ones and its wholes, by key in the group. */
 interface Ask {
   readonly widget: string;
   readonly main: string;
   readonly extra: ReadonlyMap<string, string>;
+  /** What the rows of its main shape may not give added up (ADR 0403). */
+  readonly wholes: ReadonlyMap<string, string>;
+  /** What the page calls the field a variable has chosen, by its name (ADR 0423). */
+  readonly chosen: ReadonlyMap<string, string>;
 }
+
+/** The fields those slots take from a variable, with the name its choice has in the page. */
+export function chosenNames(
+  slots: readonly NonNullable<PageWidget["data"]>["slots"][],
+  variables: Variables,
+  params: Readonly<Record<string, unknown>>,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const ref of slots.flatMap((one) => Object.values(one).flat())) {
+    if (typeof ref === "string") continue;
+    const variable = Object.hasOwn(variables, ref.name) ? variables[ref.name] : undefined;
+    if (variable?.type !== "field") continue;
+    const value = params[ref.name] ?? variable.default;
+    const label = variable.choices.find((choice) => choice.field === value)?.label;
+    if (label !== undefined) out.set(String(value), label);
+  }
+  return out;
+}
+
+const withNames = (result: WidgetResult, names: ReadonlyMap<string, string>): WidgetResult =>
+  names.size === 0
+    ? result
+    : {
+        ...result,
+        columns: result.columns.map((column) => {
+          const label = names.get(column.name);
+          return label === undefined ? column : { ...column, label };
+        }),
+      };
 
 export interface Group {
   readonly datasetId: string;
@@ -392,6 +451,10 @@ export function groupWidgets(
   datasets: Page["datasets"],
   params: Record<string, unknown>,
   variables: Variables = {},
+  needed: {
+    readonly wholes?: WidgetWholes | undefined;
+    readonly fields?: ShapeContext["fields"];
+  } = {},
 ): Group[] {
   const groups = new Map<string, Group>();
   for (const widget of widgets) {
@@ -435,16 +498,33 @@ export function groupWidgets(
       return shapeKey;
     };
     const at = `/widgets/${widget.id}/data`;
-    const main = add(
-      shapeRequest(data, [...pointFields(widget), ...optionFields(widget.options)]),
-      data.compare,
-      `${at}/compare`,
-    );
+    const request = shapeRequest(data, [...pointFields(widget), ...optionFields(widget.options)]);
+    const main = add(request, data.compare, `${at}/compare`);
     const extra = new Map<string, string>();
     for (const [name, result] of Object.entries(data.extra ?? {})) {
       extra.set(name, add(shapeRequest(result, []), result.compare, `${at}/extra/${name}/compare`));
     }
-    group.asks.push({ widget: widget.id, main, extra });
+    // One the page already asks for, with that name, is not asked for twice.
+    const own = Object.entries(needed.wholes?.get(widget.id) ?? {}).filter(
+      ([name]) => !Object.hasOwn(data.extra ?? {}, name),
+    );
+    const asked = shapeWholes(
+      request,
+      Object.fromEntries(own),
+      columnAggregations(request, []),
+      needed.fields,
+      data.compare !== undefined,
+    );
+    const slots = [data, ...Object.values(data.extra ?? {})].map((result) => result.slots);
+    group.asks.push({
+      widget: widget.id,
+      main,
+      extra,
+      wholes: new Map(
+        [...asked].map(([name, whole]) => [name, add(whole, data.compare, `${at}/compare`)]),
+      ),
+      chosen: chosenNames(slots, variables, params),
+    });
   }
   return [...groups.values()];
 }
@@ -476,9 +556,14 @@ export function columnAggregations(
 
 /**
  * The output columns whose figure comes from a division (`WidgetColumn.divided`, ADR 0261): an
- * average, a ratio, a share, a formula that divides and whatever is calculated with them.
+ * average, a ratio, a share, a formula that divides and whatever is calculated with them. What is read from a
+ * calculated column that already divides says it in its settings (ADR 0520); here, the formulas that name one.
  */
-export function dividedColumns(request: ShapeRequest): Set<string> {
+export function dividedColumns(
+  request: ShapeRequest,
+  settings: readonly ColumnSettings[] = [],
+): Set<string> {
+  const dividing = new Set(settings.flatMap(({ name, divided }) => (divided ? [name] : [])));
   const shape = request.shape;
   const calculated = shape?.calculated ?? [];
   const out = new Set(
@@ -495,7 +580,11 @@ export function dividedColumns(request: ShapeRequest): Set<string> {
     for (const entry of calculated) {
       const divides =
         entry.op === "formula"
-          ? formulaDivides(entry.formula, (name) => out.has(name))
+          ? formulaDivides(
+              entry.formula,
+              (name) => out.has(name),
+              ({ name }) => dividing.has(name),
+            )
           : entry.op === "cumulative" && out.has(entry.field);
       if (divides) out.add(entry.name);
     }
@@ -517,7 +606,7 @@ function withSettings(
       return {
         ...column,
         ...(agg === undefined ? {} : { agg }),
-        ...(divided.has(column.name) ? { divided: true as const } : {}),
+        ...(divided.has(column.name) || found?.divided ? { divided: true as const } : {}),
         ...(!found || found.label === null ? {} : { label: found.label }),
         ...(!found || found.format === null ? {} : { format: found.format }),
         ...(!found || found.decimals === null ? {} : { decimals: found.decimals }),
@@ -532,33 +621,164 @@ function withSettings(
 
 type ModelBinding = NonNullable<PageWidget["modelData"]>;
 
+/**
+ * What a widget is compared with that is not in its question: another measure of the same answer, or
+ * nothing, because what its page says could not be read.
+ */
+type ComparedApart =
+  | { readonly kind: "measure"; readonly field: string }
+  | { readonly kind: "failed"; readonly error: AppError };
+
+/** A binding with what its variables chose: what is asked for, and what goes in each slot. */
+type SettledBinding = Omit<ModelBinding, "slots" | "sort"> & {
+  readonly slots: Slots;
+  readonly sort: readonly (Omit<NonNullable<ModelBinding["sort"]>[number], "field"> & {
+    readonly field: string;
+  })[];
+};
+
 interface ModelAsk {
   readonly widget: string;
-  readonly slots: ModelBinding["slots"];
+  readonly slots: Slots;
+  /** What the page calls the measure a variable has chosen, by its name (ADR 0438). */
+  readonly chosen: ReadonlyMap<string, string>;
+  readonly apart?: ComparedApart | undefined;
+  /** What its rows may not give added up (ADR 0403): which ones, the published model says. */
+  readonly wholes?: NeededWholes | undefined;
 }
 
-type ModelWidgetQuestion = Readonly<Record<string, unknown>> & { readonly columns?: OwnColumns };
+type ModelWidgetQuestion = Readonly<Record<string, unknown>> &
+  CutQuestion & { readonly columns?: OwnColumns; readonly compare: ChosenPeriod | null };
 
 export interface ModelGroup {
   readonly modelId: string;
   readonly question: ModelWidgetQuestion;
+  /**
+   * The other period of its sets cannot be known: without it they would be others, so it is not asked.
+   */
+  readonly failed?: unknown;
   readonly asks: ModelAsk[];
+}
+
+/** What the page names and the values chosen on it: with that, a binding becomes a question. */
+interface PageChoices {
+  readonly variables: Record<string, unknown>;
+  /** The named rules the page names (`pageComparisonRuleNames`). */
+  readonly pageRules: ReadonlySet<string>;
+  /** Those of type `field`, with what they can choose. */
+  readonly fields?: ShapeContext["fields"];
+}
+
+/**
+ * The binding of a widget with what its variables chose (ADR 0438). Of the measures one can choose, only
+ * the chosen one is asked for: each of the others would be a figure nobody looks at, asked every time.
+ */
+function settle(
+  { interactions, options }: PageWidget,
+  data: ModelBinding,
+  fields: ShapeContext["fields"],
+): SettledBinding {
+  const chosen = (ref: PageModelField) => chosenField(ref, fields) ?? [];
+  const slots = Object.fromEntries(
+    Object.entries(data.slots).map(([slot, refs]) => [slot, refs.flatMap(chosen)]),
+  );
+  // Two orders may end up going by the same measure, one of them with a variable: the first one says it.
+  const ordered = new Set<string>();
+  const sort = (data.sort ?? []).flatMap(({ field: ref, ...how }) => {
+    const field = chosenField(ref, fields);
+    const key = canonical([field, how.part]);
+    if (field === null || ordered.has(key)) return [];
+    ordered.add(key);
+    return [{ ...how, field }];
+  });
+  const against = data.compare?.against;
+  const named = new Set([
+    ...Object.values(slots).flat(),
+    ...sort.map((one) => one.field),
+    ...(against?.kind === "measure" ? [against.field] : []),
+    ...pointFields({ interactions }),
+    ...optionFields(options),
+  ]);
+  const variables = [...Object.values(data.slots).flat(), ...(data.sort ?? []).map((s) => s.field)];
+  const choices = new Set(
+    variables.flatMap((ref) =>
+      typeof ref === "string" ? [] : (fields?.[ref.name]?.choices ?? []),
+    ),
+  );
+  const measures = data.measures.filter((name) => !choices.has(name) || named.has(name));
+  return { ...data, slots, sort, measures };
+}
+
+/** What a widget over a model is compared with: a period goes in its question, the rest does not. */
+function comparedOf(
+  { compare }: ModelBinding,
+  choices: PageChoices,
+): { readonly period: ChosenPeriod | null; readonly apart?: ComparedApart } {
+  if (compare === undefined) return { period: null };
+  const { against } = compare;
+  if (against.kind === "measure") return { period: null, apart: against };
+  try {
+    return { period: chosenPeriod(against, choices, "/compare/against") };
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return { period: null, apart: { kind: "failed", error } };
+  }
+}
+
+/** The periods the sets of a widget are looked at in, as the question takes them. */
+interface SetsPeriod {
+  /** Whatever the variable is worth: what is not two days the contract of the question says. */
+  readonly during: unknown;
+  readonly against: ChosenPeriod | null;
+  readonly until: "same_point" | null;
+}
+
+/** In which periods the sets of a widget are looked at, if it says them apart (ADR 0467). */
+function setsPeriodOf(
+  { setsPeriod, compare }: ModelBinding,
+  choices: PageChoices,
+  period: ChosenPeriod | null,
+): { readonly ofSets: SetsPeriod | null; readonly failed?: unknown } {
+  if (setsPeriod === undefined) return { ofSets: null };
+  const { during, against } = setsPeriod;
+  // With nothing chosen in its control, in the days of the widget, as a filter that is not applied.
+  const days = during && (filterOperand(during, choices.variables)?.value ?? null);
+  // What it does not say apart is as in its figures.
+  const { until } = against === undefined ? { until: compare?.until } : setsPeriod;
+  const said = (other: ChosenPeriod | null): SetsPeriod => ({
+    during: days ?? null,
+    against: other,
+    until: other === null ? null : (until ?? null),
+  });
+  if (against === undefined) return { ofSets: said(period) };
+  try {
+    return { ofSets: said(chosenPeriod(against, choices, "/setsPeriod/against")) };
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return { ofSets: said(null), failed: error };
+  }
 }
 
 /**
  * The question of a widget with the values of its variables. Which filters apply is decided as in
- * the shape of a dataset (`filterOperand`).
+ * the shape of a dataset (`filterOperand`), and the sets in the same way.
  */
 function questionOf(
   page: Pick<Page, "measures">,
-  data: ModelBinding,
+  data: SettledBinding,
   variables: Record<string, unknown>,
+  period: ChosenPeriod | null,
+  setsPeriod: SetsPeriod | null,
 ): ModelWidgetQuestion {
   const columns = questionColumns(page, data);
   const filters = (data.filters ?? []).flatMap((filter): Record<string, unknown>[] => {
     if (!("value" in filter)) return [{ field: filter.field, op: filter.op }];
     const chosen = filterOperand(filter.value, variables);
     return chosen === null ? [] : [{ field: filter.field, op: filter.op, value: chosen.value }];
+  });
+  const sets = (data.sets ?? []).flatMap((set) => {
+    const chosen = filterOperand(set, variables);
+    return chosen === null ? [] : [chosen.value];
   });
   // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
@@ -568,8 +788,13 @@ function questionOf(
     filters,
     relations: data.relations ?? [],
     currency: data.currency ?? null,
-    compare: null,
-    sort: data.sort ?? [],
+    // Two widgets may choose the same one, one of them with a variable.
+    sets: [...new Set(sets)],
+    setsPeriod,
+    compare: period,
+    until: period === null ? null : (data.compare?.until ?? null),
+    before: data.before ?? null,
+    sort: data.sort,
     limit: data.limit ?? null,
   };
 }
@@ -577,8 +802,9 @@ function questionOf(
 /** Joins the widgets that ask the same thing to the same model. */
 export function groupModelWidgets(
   widgets: readonly PageWidget[],
-  page: Pick<Page, "models" | "measures">,
-  variables: Record<string, unknown>,
+  page: Pick<Page, "models" | "measures" | "variables">,
+  choices: PageChoices,
+  wholes: WidgetWholes = new Map(),
 ): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
   for (const widget of widgets) {
@@ -588,28 +814,44 @@ export function groupModelWidgets(
     // The published document already validated that the alias exists.
     if (model === undefined) continue;
     const modelId = model.id.toLowerCase();
-    const question = questionOf(page, data, variables);
-    const key = canonical([modelId, question]);
-    const group = groups.get(key) ?? { modelId, question, asks: [] };
+    const { period, apart } = comparedOf(data, choices);
+    const settled = settle(widget, data, choices.fields);
+    const { ofSets, failed } = setsPeriodOf(data, choices, period);
+    const question = questionOf(page, settled, choices.variables, period, ofSets);
+    const key = canonical([modelId, question, failed === undefined ? null : widget.id]);
+    const group = groups.get(key) ?? {
+      modelId,
+      question,
+      asks: [],
+      ...(failed === undefined ? {} : { failed }),
+    };
     groups.set(key, group);
-    group.asks.push({ widget: widget.id, slots: data.slots });
+    const needed = wholes.get(widget.id);
+    group.asks.push({
+      widget: widget.id,
+      slots: settled.slots,
+      chosen: chosenNames([data.slots], page.variables, choices.variables),
+      ...(apart === undefined ? {} : { apart }),
+      ...(needed === undefined ? {} : { wholes: needed }),
+    });
   }
   return [...groups.values()];
 }
 
 /**
- * How a column the widget brings is calculated (ADR 0368), like that of a dataset: two of the same
- * column (its lowest and its highest) are told apart by it. That of the model has a name of its own.
+ * How a measure puts its rows together, like a column of a dataset: with it a widget knows whether it
+ * may add up what it draws, and two of the same column (its lowest and its highest) are told apart. A
+ * photo of each date says it apart, because its rows are not added up over the dates.
  */
 function calculationOf(
   model: DataModel,
   { name, role }: DataModelAnswer["columns"][number],
-): Pick<WidgetResult["columns"][number], "agg"> {
+): Pick<WidgetResult["columns"][number], "agg" | "perDate"> {
   const measure =
-    role === "measure" && isOwnName(name) && Object.hasOwn(model.measures, name)
-      ? model.measures[name]
-      : undefined;
-  return measure?.value.kind === "aggregate" ? { agg: measure.value.agg } : {};
+    role === "measure" && Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
+  if (measure?.value.kind !== "aggregate") return {};
+  const { agg } = measure.value;
+  return measure.overTime === undefined ? { agg } : { perDate: agg };
 }
 
 /** The setting of a column according to the measure or dimension of the model it comes from. */
@@ -631,23 +873,116 @@ export function modelColumn(
     label: column.label ?? piece?.label ?? column.name,
     ...calculationOf(model, column),
     ...(column.masked === undefined ? {} : { masked: column.masked }),
-    ...(column.role === "measure" && measureDivides(model, column.name)
-      ? { divided: true as const }
-      : {}),
+    ...(column.divided === undefined ? {} : { divided: column.divided }),
     ...(column.format === undefined ? {} : { format: column.format }),
     ...(column.decimals === undefined ? {} : { decimals: column.decimals }),
     ...(column.currency === undefined ? {} : { currency: column.currency }),
     ...(column.unit === undefined ? {} : { unit: column.unit }),
+    ...(column.ordered === undefined ? {} : { ordered: column.ordered }),
   };
+}
+
+const isNumeric = ({ type }: DataModelAnswer["columns"][number]): boolean =>
+  type === "integer" || type === "decimal" || type === "float";
+
+const failed = (error: AppError): NonNullable<WidgetResult["comparison"]> => {
+  const cause = comparisonFailure(error);
+  return { failed: true, ...(cause === undefined ? {} : { cause }) };
+};
+
+/**
+ * What the figures of an answer are compared with, as a widget reads that of a dataset (ADR 0264 and
+ * 0431). `undefined`: it is not compared.
+ */
+function modelComparison(
+  model: DataModel,
+  answer: DataModelAnswer,
+  apart: ComparedApart | undefined,
+): WidgetResult["comparison"] {
+  const { columns, rows, comparison, notices } = answer;
+  if (apart?.kind === "failed") return failed(apart.error);
+  if (apart?.kind === "measure") {
+    const base = columns.findIndex((one) => one.name === apart.field && one.role === "measure");
+    const against = columns[base];
+    const measures = columns.filter((one) => one.role === "measure" && one !== against);
+    const compared = measures.filter(isNumeric);
+    if (against === undefined || !isNumeric(against) || compared.length === 0) {
+      return { failed: true, cause: "nothing_to_compare" };
+    }
+    return {
+      against: apart,
+      periods: null,
+      measures: compared.map((one) => one.name),
+      values: rows.map((row) => compared.map(() => row[base] ?? null)),
+    };
+  }
+  if (comparison === null) return undefined;
+  const sides = columns.flatMap((one, at) =>
+    one.part === "comparison" ? [{ name: one.name, at }] : [],
+  );
+  const lost = new Map(
+    notices.flatMap((one) =>
+      one.code === "measure_not_available" ? [[one.measure, one.reason] as const] : [],
+    ),
+  );
+  if (sides.length > 0 && sides.every(({ name }) => lost.has(name))) {
+    const late = [...lost.values()].includes("after_today");
+    return { failed: true, ...(late ? { cause: "after_today" } : {}) };
+  }
+  // One that already looks at the other period brings only its own figure, and it is not an error.
+  if (
+    sides.length === 0 &&
+    !columns.some((one) => one.role === "measure" && usesComparison(model, one.name))
+  ) {
+    return { failed: true, cause: "nothing_to_compare" };
+  }
+  const { against, shift, current, compared, inProgress, samePoint } = comparison;
+  return {
+    against: { kind: against, ...(shift === undefined ? {} : { shift }) },
+    periods: {
+      current,
+      comparison: compared,
+      inProgress,
+      ...(samePoint === undefined ? {} : { samePoint }),
+    },
+    measures: sides.map(({ name }) => name),
+    values: rows.map((row) => sides.map(({ at }) => row[at] ?? null)),
+    ...allOfThen(answer),
+  };
+}
+
+/** The levels a date without its pair falls in all the same: it counts in their rows (ADR 0255). */
+const WITH_ALL_DATES: ReadonlySet<string> = new Set(["month", "quarter", "year"]);
+
+/** Whether all that the other period had is in some row; nothing if rows were left out. */
+function allOfThen({
+  columns,
+  rows,
+  restRow,
+  rowsBeforeLimit,
+  comparison,
+  notices,
+}: DataModelAnswer): { readonly complete?: boolean } {
+  const cut =
+    (restRow === null && rows.length < rowsBeforeLimit) ||
+    notices.some(({ code }) => code === "truncated");
+  if (cut || comparison === null) return {};
+  const byDay = columns.some(({ level }) => level !== undefined && !WITH_ALL_DATES.has(level));
+  return { complete: !byDay || comparison.unpaired.compared.length === 0 };
 }
 
 /** The answer of the engine as the result a widget draws. */
 export function modelResult(
   model: DataModel,
   answer: DataModelAnswer,
-  slots: ModelBinding["slots"],
+  slots: Slots,
+  apart?: ComparedApart,
 ): WidgetResult {
-  const names = answer.columns.map((column) => column.name);
+  // What comparing adds to each measure travels in `comparison`, as in a dataset.
+  const own = answer.columns.flatMap((column, at) =>
+    column.part === undefined ? [{ column, at }] : [],
+  );
+  const names = own.map(({ column }) => column.name);
   // Without a chosen currency, a measure with several arrives in several columns of the same name:
   // a widget cannot know which to draw, and adding them up would be wrong.
   if (new Set(names).size !== names.length) {
@@ -655,13 +990,39 @@ export function modelResult(
       details: { reason: "mixed_currencies" },
     });
   }
+  const comparison = modelComparison(model, answer, apart);
   return {
-    columns: answer.columns.map((column) => modelColumn(model, column)),
-    rows: answer.rows,
+    columns: own.map(({ column }) => modelColumn(model, column)),
+    rows:
+      own.length === answer.columns.length
+        ? answer.rows
+        : answer.rows.map((row) => own.map(({ at }) => row[at] ?? null)),
     slots,
     restRow: answer.restRow,
     rowsBeforeLimit: answer.rowsBeforeLimit,
     truncated: answer.notices.some((notice) => notice.code === "truncated"),
+    ...(comparison === undefined ? {} : { comparison }),
+    ...(answer.before === undefined ? {} : { before: answer.before }),
+  };
+}
+
+/**
+ * A whole, with how each measure puts its rows together: also one the model declares, which in the
+ * rows is only known by its name. With it a widget says «Average» or «Highest» and not «Total».
+ */
+function modelWhole(
+  model: DataModel,
+  answer: DataModelAnswer,
+  slots: Slots,
+  apart?: ComparedApart,
+): WidgetResult {
+  const result = modelResult(model, answer, slots, apart);
+  return {
+    ...result,
+    columns: result.columns.map((column) => {
+      const agg = column.role === "measure" ? aggregationOf(model, column.name) : undefined;
+      return agg === undefined ? column : { ...column, agg };
+    }),
   };
 }
 
@@ -685,6 +1046,13 @@ function tooMuchData({ details }: AppError): boolean {
  */
 const KEPT_CAUSES = ["saved_copy_missing", "needs_saved_copy", "nothing_kept"] as const;
 
+/** Asking in another way may be answered: nobody cut it, and nothing has to be waited for. */
+const ofTheQuestion = ({ code, details }: AppError): boolean =>
+  code !== "internal" &&
+  code !== "rate_limited" &&
+  details.reason !== "cancelled" &&
+  !KEPT_CAUSES.some((cause) => cause === details.reason);
+
 /**
  * The field a widget asks for and is not there, by the name it is asked with: a column of its
  * dataset, or a metric or a cut of its model. It is not told apart from one whoever asks cannot see.
@@ -695,6 +1063,19 @@ function missingField(error: AppError): string | null {
   const missing =
     problem === "unknown_field" ? field : reason === "unknown_name" ? (measure ?? name) : null;
   return typeof missing === "string" ? missing : null;
+}
+
+/**
+ * Why a model does not answer, when nothing above says it better. It knows why, and asking again gives
+ * the same: it is never said as a failure of its own.
+ */
+function modelCause({
+  details: { reason, grain },
+}: AppError): { cause: DataErrorCause; period?: SplitPeriod } | null {
+  if (!DATA_MODEL_ERROR_CODES.some((code) => code === reason)) return null;
+  if (reason !== "grain_not_available") return { cause: "model_cannot_answer" };
+  const period = SPLIT_PERIODS.find((one) => one === grain);
+  return period ? { cause: "period_split", period } : { cause: "detail_not_available" };
 }
 
 /** `naming`: whoever asks edits the page, and is told which field is missing. */
@@ -714,6 +1095,7 @@ export function errorPart(widget: string, error: AppError, naming = false): Widg
     status: "error",
     code: error.code,
     ...(error.code === "source_error" && sourceClass ? { sourceClass } : {}),
+    ...modelCause(error),
     ...(tooMuchData(error) ? { cause: "too_much_data" } : {}),
     ...(keptCause === undefined ? {} : { cause: keptCause }),
     ...(missing === null ? {} : { cause: "missing_field", ...(naming ? { field: missing } : {}) }),
@@ -723,11 +1105,8 @@ export function errorPart(widget: string, error: AppError, naming = false): Widg
 
 /** The comparison as a widget receives it: without what only serves the engine. */
 function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult["comparison"]> {
-  if (!outcome.ok) {
-    const cause = comparisonFailure(outcome.error);
-    return { failed: true, ...(cause === undefined ? {} : { cause }) };
-  }
-  const { against, measures, values, periods } = outcome.comparison;
+  if (!outcome.ok) return failed(outcome.error);
+  const { against, measures, values, periods, complete } = outcome.comparison;
   // The engine delivers the previous year as a one-year shift: it is named for what it is, whether
   // the page or a saved rule asked for it that way.
   const aYear = against.kind === "shift" && against.unit === "year" && against.amount === 1;
@@ -735,10 +1114,14 @@ function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult[
     against: {
       kind: aYear ? "previous_year" : against.kind,
       ...("field" in against ? { field: against.field } : {}),
+      ...(against.kind === "shift" && !aYear
+        ? { shift: { amount: against.amount, unit: against.unit } }
+        : {}),
     },
     measures,
     values,
     periods,
+    ...(complete === undefined ? {} : { complete }),
   };
 }
 
@@ -765,7 +1148,7 @@ function partsOf(
       result,
       columnFormats(request, settings, result.columns),
       columnAggregations(request, names),
-      dividedColumns(request),
+      dividedColumns(request, settings),
     );
     const compared = comparisons.get(key);
     return compared === undefined
@@ -786,9 +1169,14 @@ function partsOf(
       const got = outcome(key);
       // A widget draws all its shapes or none: a missing totals row would mislead.
       if (!got.ok) return errorPart(ask.widget, got.error, naming);
-      extra[name] = toWidgetResult(key, got.result);
+      extra[name] = withNames(toWidgetResult(key, got.result), ask.chosen);
       shaped.push({ request: group.shapes.get(key), result: got.result });
     }
+    // One that could not be calculated leaves the widget without its figure, never with another one.
+    const wholes = [...ask.wholes].map(([name, key]) => {
+      const got = outcome(key);
+      return [name, got.ok ? toWidgetResult(key, got.result) : null] as const;
+    });
     const mainWithheld = withheld.get(ask.main);
     const extraWithheld = Object.fromEntries(
       [...ask.extra].flatMap(([name, key]) => {
@@ -799,7 +1187,11 @@ function partsOf(
     return {
       widget: ask.widget,
       status: "ok",
-      data: { main: toWidgetResult(ask.main, main.result), extra },
+      data: {
+        main: withNames(toWidgetResult(ask.main, main.result), ask.chosen),
+        extra,
+        ...(wholes.length === 0 ? {} : { wholes: Object.fromEntries(wholes) }),
+      },
       ...remarksOf(shaped),
       ...(mainWithheld === undefined && Object.keys(extraWithheld).length === 0
         ? {}
@@ -811,7 +1203,10 @@ function partsOf(
 /** What is said of a widget's formulas next to its figures (ADR 0274, point 5). */
 function remarksOf(
   shaped: readonly { readonly request: ShapeRequest | undefined; readonly result: ShapedResult }[],
-): Pick<Extract<WidgetDataPart, { status: "ok" }>, "notices" | "formulas" | "emptyVariables"> {
+): Pick<
+  Extract<WidgetDataPart, { status: "ok" }>,
+  "notices" | "emptyFigures" | "formulas" | "emptyVariables"
+> {
   const formulas = widgetFormulas(shaped.flatMap(({ request }) => request ?? []));
   const said = shaped.flatMap(({ result }) => result.notices ?? []);
   const emptyVariables = said.flatMap((one) =>
@@ -820,8 +1215,10 @@ function remarksOf(
   const notices = (["empty_operands", "comparison_required"] as const).filter((code) =>
     said.some((one) => one.code === code),
   );
+  const emptyFigures = said.flatMap((one) => (one.code === "empty_operands" ? [one.field] : []));
   return {
     ...(notices.length === 0 ? {} : { notices }),
+    ...(emptyFigures.length === 0 ? {} : { emptyFigures: [...new Set(emptyFigures)] }),
     ...(formulas.length === 0 ? {} : { formulas }),
     ...(emptyVariables.length === 0 ? {} : { emptyVariables: [...new Set(emptyVariables)] }),
   };
@@ -865,8 +1262,14 @@ async function* serve(
   });
   const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
-  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param, variables);
-  const modelGroups = groupModelWidgets(open.widgets, open.page.document, values.shape);
+  const forAgent = options.reader === "agent";
+  // An agent does not get them: with the whole and its parts it would work out what it was not given.
+  const wholes = forAgent ? undefined : open.page.wholes;
+  const { datasets } = open.page.document;
+  const groups = groupWidgets(open.widgets, datasets, values.param, variables, { wholes, fields });
+  const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
+  const choices = { variables: values.shape, pageRules, fields };
+  const modelGroups = groupModelWidgets(open.widgets, open.page.document, choices, wholes);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
   const failureOf = (error: unknown, context: Record<string, string>): AppError => {
@@ -880,25 +1283,26 @@ async function* serve(
     return error;
   };
 
-  const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
   // Whoever only sees the page runs its datasets through it (ADR 0183): the engine checks that the
   // published version declares them.
   const via = { pageId: open.page.view.id };
 
   const naming = options.naming === true;
+  /** What is published of the model of a group. One the page brings is known by its column or by its name (ADR 0368
+   * and 0390). */
+  const modelOf = async ({ modelId, question }: ModelGroup): Promise<DataModel | undefined> => {
+    const published = (await publishedDataModels(deps.db, workspaceId, [modelId])).get(modelId);
+    return published ? withOwnColumns(published, question.columns) : undefined;
+  };
+
   /** The missing field of a model by the name the person gave it, while the model still says it. */
   const withModelLabels = async (
-    { modelId, question }: ModelGroup,
+    group: ModelGroup,
     parts: WidgetDataPart[],
   ): Promise<WidgetDataPart[]> => {
     if (!parts.some((part) => part.status === "error" && part.field !== undefined)) return parts;
     // The label is a courtesy: if it cannot be read, the widget still says why it failed.
-    const published = await publishedDataModels(deps.db, workspaceId, [modelId]).then(
-      (models) => models.get(modelId),
-      () => undefined,
-    );
-    // One the page brings is known by its column or by its name (ADR 0368 and 0390).
-    const model = published && withOwnColumns(published, question.columns);
+    const model = await modelOf(group).catch(() => undefined);
     const labelOf = (name: string) =>
       [model?.measures, model?.dimensions].flatMap((all) =>
         all !== undefined && Object.hasOwn(all, name) ? [all[name]?.label ?? name] : [],
@@ -910,7 +1314,6 @@ async function* serve(
     );
   };
 
-  const forAgent = options.reader === "agent";
   const agentReadsRows = async (datasetId: string) =>
     (await agentOutputOf(deps, { workspaceId, datasetId })).level === "rows";
 
@@ -1049,28 +1452,148 @@ async function* serve(
     }
   };
 
+  // One question to a model is several to its source, asked at once: all those of the page share the
+  // same turns, so a page never has more running than one person can (ADR 0437).
+  const turns = turnsOf(options.parallel);
+  const shared = sharedAsks();
+  const askModel = (modelId: string, question: ModelWidgetQuestion) =>
+    askDataModel(deps, actor, workspaceId, {
+      modelId,
+      question,
+      origin: forAgent ? "agent" : "page",
+      page: { pageId: open.page.view.id },
+      unasked: options.unasked,
+      turns,
+      shared,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+
+  /**
+   * The answer to a question that compares. If it cannot be answered with the other period, it is asked
+   * without it: the current figures arrive all the same, and only the comparison is left failed, as in a
+   * dataset. What fails because of something else fails the same again, and that is what is told.
+   */
+  const askCompared = async (modelId: string, question: ModelWidgetQuestion) => {
+    try {
+      return { ...(await askModel(modelId, question)), failure: undefined };
+    } catch (error) {
+      if (question.compare === null || !isAppError(error) || !ofTheQuestion(error)) throw error;
+      const plain = await askModel(modelId, { ...question, compare: null, until: null });
+      return { ...plain, failure: { kind: "failed", error } as const };
+    }
+  };
+
+  /** The wholes of the widgets of a group, each question once. */
+  const wholesOf = async (group: ModelGroup, model: DataModel, comparable: boolean) => {
+    // It is compared like its parts, as in a dataset (ADR 0404): with what could not be, neither is it.
+    const whole = comparable ? group.question : { ...group.question, compare: null, until: null };
+    /** What fails leaves its widget without the figure. */
+    const without = (error: unknown): null => {
+      // What nobody asked for and is not kept is calculated when the person asks for it.
+      if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
+      failureOf(error, { modelId: group.modelId });
+      return null;
+    };
+    const answers = new Map<string, Promise<Awaited<ReturnType<typeof askCompared>> | null>>();
+    const answerTo = (question: ModelWidgetQuestion) => {
+      const key = canonical(question);
+      const answer = answers.get(key) ?? askCompared(group.modelId, question).catch(without);
+      answers.set(key, answer);
+      return answer;
+    };
+    const figure = async (
+      ask: ModelAsk,
+      { question, slots }: ReturnType<typeof modelWholes<ModelWidgetQuestion>>[number],
+    ): Promise<WidgetResult | null> => {
+      const got = await answerTo(question);
+      if (got === null) return null;
+      try {
+        const result = modelWhole(got.model, got.answer, slots, ask.apart ?? got.failure);
+        return withNames(result, ask.chosen);
+      } catch (error) {
+        return without(error);
+      }
+    };
+    const found = await atOnce(
+      group.asks.map((ask) => async () => {
+        const wanted = modelWholes(model, whole, ask.slots, ask.wholes ?? {});
+        const figures = await atOnce(
+          wanted.map((one) => async () => [one.name, await figure(ask, one)] as const),
+        );
+        return figures.length === 0 ? [] : [[ask, Object.fromEntries(figures)] as const];
+      }),
+    );
+    return new Map(found.flat());
+  };
+
+  /**
+   * The answer of a group with the wholes of its widgets. They are other questions and do not need that one, so
+   * they are asked at once (ADR 0481), supposing it can be compared: if it could not, they are asked again
+   * without it. Of several failures the one of the group counts.
+   */
+  const answerOf = async (group: ModelGroup) => {
+    const ask = () => askCompared(group.modelId, group.question);
+    const model = group.asks.some(({ wholes }) => wholes !== undefined)
+      ? await modelOf(group)
+      : undefined;
+    const [own, early] = await Promise.allSettled([
+      ask(),
+      model === undefined ? undefined : wholesOf(group, model, true),
+    ]);
+    if (own.status === "rejected") throw own.reason;
+    const { failure } = own.value;
+    if (failure !== undefined) {
+      return { ...own.value, wholes: await wholesOf(group, own.value.model, false) };
+    }
+    if (early.status === "rejected") throw early.reason;
+    return { ...own.value, wholes: early.value };
+  };
+
+  /** What is said of a notice: that of a set says what happened, and not only that there is no figure. */
+  const saidAs = (notice: DataModelNotice): string =>
+    (notice.code === "measure_not_available" &&
+      SET_NOTICES.find((reason) => reason === notice.reason)) ||
+    notice.code;
+
+  /** The days of the photos, unless each date shows its own: then no day is that of all of them. */
+  const photosOf = (said: readonly DataModelNotice[]): string[] => {
+    const photos = said.flatMap((one) => (one.code === "photo_date" ? [one] : []));
+    if (photos.some(({ period }) => period !== null)) return [];
+    return [...new Set(photos.map(({ date }) => date.slice(0, 10)))].sort();
+  };
+
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model, saved, asOf } = await askDataModel(deps, actor, workspaceId, {
-        modelId: group.modelId,
-        question: group.question,
-        origin: forAgent ? "agent" : "page",
-        page: { pageId: open.page.view.id },
-        unasked: options.unasked,
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-      });
-      const notices = [...new Set(answer.notices.map((notice) => notice.code))].filter(
-        (code) => code !== "truncated",
+      if (group.failed !== undefined) throw group.failed;
+      const { answer, model, saved, asOf, failure, wholes } = await answerOf(group);
+      // A figure without the one it is compared with is there: each chart says that of its own.
+      const own = answer.notices.filter(
+        (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),
       );
+      const notices = [...new Set(own.map(saidAs))];
+      const photos = photosOf(own);
+      const emptyFigures = [
+        ...new Set(own.flatMap((one) => (one.code === "empty_operands" ? [one.measure] : []))),
+      ];
       return group.asks.map((ask) => {
+        const own = wholes?.get(ask);
         try {
           return {
             widget: ask.widget,
             status: "ok",
-            data: { main: modelResult(model, answer, ask.slots), extra: {} },
+            data: {
+              main: withNames(
+                modelResult(model, answer, ask.slots, ask.apart ?? failure),
+                ask.chosen,
+              ),
+              extra: {},
+              ...(own === undefined ? {} : { wholes: own }),
+            },
             ...(saved?.late === true ? { stale: true } : {}),
             ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
             ...(notices.length === 0 ? {} : { notices }),
+            ...(photos.length === 0 ? {} : { photos }),
+            ...(emptyFigures.length === 0 ? {} : { emptyFigures }),
           };
         } catch (error) {
           if (!isAppError(error)) throw error;
@@ -1089,7 +1612,7 @@ async function* serve(
   const weights = groups.length === 0 ? null : resultWeights(options.runner);
   const waiting = [
     ...groups.map((group) => ({
-      run: () => runGroup(group),
+      run: () => turns(() => runGroup(group)),
       weight: () => weights?.of(group.datasetId, group.params) ?? 0,
     })),
     ...modelGroups.map((group) => ({ run: () => runModelGroup(group), weight: () => 0 })),

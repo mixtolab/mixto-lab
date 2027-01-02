@@ -12,6 +12,7 @@ import {
   dataModelPaths,
   hasCommonDate,
   isFormulaMeasure,
+  measureSets,
   usesComparison,
 } from "@mixto/core/data-model";
 import type {
@@ -19,6 +20,7 @@ import type {
   EditorModelColumn,
   EditorModelField,
   EditorModelLevel,
+  EditorModelSet,
   EditorModelTable,
 } from "./model";
 import { PERIOD_LEVELS } from "./own-columns";
@@ -85,16 +87,37 @@ const datesOf = (model: DataModel): EditorModelColumn[] =>
 export function modelTables(model: DataModel): EditorModelTable[] {
   const pathBetween = dataModelPaths(model);
   const names = Object.keys(model.tables);
-  return Object.entries(model.tables).map(([name, table]) => ({
-    name,
-    label: table.label ?? null,
-    description: table.description ?? null,
-    datasetId: table.datasetId.toLowerCase(),
-    reaches: names.filter((to) => to !== name && pathBetween(name, to).kind === "one"),
-    date: "date" in table ? (table.date?.column ?? null) : null,
-    ...(table.kind === "snapshot" ? { snapshot: true } : {}),
-  }));
+  return Object.entries(model.tables).map(([name, table]) => {
+    const date = "date" in table ? (table.date?.column ?? null) : null;
+    const reaches = names.filter((to) => to !== name && pathBetween(name, to).kind === "one");
+    const sameDate =
+      date === null
+        ? []
+        : Object.values(model.relations).flatMap(({ from, to, on }) =>
+            from === name && reaches.includes(to)
+              ? on.flatMap((pair) => (pair.from === date ? [{ table: to, column: pair.to }] : []))
+              : [],
+          );
+    return {
+      name,
+      label: table.label ?? null,
+      description: table.description ?? null,
+      datasetId: table.datasetId.toLowerCase(),
+      reaches,
+      date,
+      ...(sameDate.length > 0 ? { sameDate } : {}),
+      ...(table.kind === "snapshot" ? { snapshot: true } : {}),
+    };
+  });
 }
+
+/** The sets of a model, as whoever builds a page chooses them. */
+export const modelSets = (model: DataModel): EditorModelSet[] =>
+  Object.entries(model.sets ?? {}).map(([name, { label, description }]) => ({
+    name,
+    label: label ?? name,
+    description: description ?? null,
+  }));
 
 /** The columns that join one table with another, on both sides and only once. */
 export function modelJoins(model: DataModel): EditorModelColumn[] {
@@ -116,7 +139,6 @@ export function modelFields(
   model: DataModel,
   datasets: ReadonlyMap<string, readonly SourceColumn[]>,
   order: Intl.Collator,
-  { comparisons = false }: { readonly comparisons?: boolean } = {},
 ): EditorModelField[] {
   const byLabel = (a: EditorModelField, b: EditorModelField) =>
     order.compare(a.label, b.label) || order.compare(a.name, b.name);
@@ -141,13 +163,8 @@ export function modelFields(
     if (how.kind === "formula" || how.column === null || how.agg.startsWith("count")) return null;
     return columnOf(how.table, how.column)?.unit ?? null;
   };
-  // A widget does not yet say which period to compare with: the metrics that ask for it are not
-  // offered to a page.
-  const offered = Object.entries(model.measures).filter(
-    ([name]) => comparisons || !usesComparison(model, name),
-  );
   const cutsFor = cutsOf(model);
-  const measures = offered.map(([name, measure]): EditorModelField => {
+  const measures = Object.entries(model.measures).map(([name, measure]): EditorModelField => {
     // Offers to choose a currency: an amount from a formula, or one whose currency changes per row.
     const money = isFormulaMeasure(measure)
       ? measure.format?.kind === "currency" || measure.value.currency?.kind === "column"
@@ -166,6 +183,8 @@ export function modelFields(
       calculation: calculationOf(measure),
       columns: dataModelMeasureColumns(model, name) ?? [],
       tables: dataModelMeasureRowTables(model, name) ?? [],
+      ...(usesComparison(model, name) ? { compares: true as const } : {}),
+      ...(measureSets(model, name).length > 0 ? { within: true as const } : {}),
     };
   });
   const { time } = model;

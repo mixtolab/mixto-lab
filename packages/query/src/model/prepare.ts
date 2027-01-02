@@ -20,8 +20,10 @@ import {
   validateDataModelQuestion,
   withOwnColumns,
 } from "@mixto/core/data-model";
+import { accessOverCalculated, dividingColumns } from "@mixto/core/formula";
 import { openAccessGate } from "../access";
 import { modelError, questionError } from "./errors";
+import { type LookedBack, lookBack } from "./look-back";
 import { questionRoutes } from "./routes";
 import type { ModelDataset, ModelEngineInput } from "./types";
 
@@ -31,6 +33,8 @@ export interface PreparedTable {
   /** `null` if the dataset did not arrive: nothing that depends on it is delivered. */
   readonly dataset: ModelDataset | null;
   readonly columns: ReadonlyMap<string, DatasetColumn>;
+  /** The calculated ones whose figure comes out of a division (ADR 0520). */
+  readonly dividing: ReadonlySet<string>;
   /** The access decision of whoever asks over its dataset (ADR 0032). */
   readonly decision: AccessDecision | null;
   /** The dataset no longer matches what the model uses of this table. */
@@ -41,11 +45,16 @@ export interface Prepared {
   readonly input: ModelEngineInput;
   /** With the columns the question brings (ADR 0368). */
   readonly model: DataModel;
+  /** If it looks back (ADR 0457), with the earlier days in its filters. */
   readonly question: DataModelQuestion;
+  /** The days that were asked for and since when it looks, if it also looks before them. */
+  readonly before: LookedBack["before"] | null;
   readonly tables: ReadonlyMap<string, PreparedTable>;
   readonly brokenRelations: ReadonlySet<string>;
   readonly brokenMeasures: ReadonlySet<string>;
   readonly brokenDimensions: ReadonlySet<string>;
+  /** Those whose column to go by is no longer there, or no longer works for that. */
+  readonly unorderedDimensions: ReadonlySet<string>;
   readonly brokenCalendar: boolean;
   readonly brokenRates: boolean;
   /** The user attributes some row policy of the model uses. */
@@ -143,8 +152,9 @@ export function prepare(
     throw questionError(first?.reason ?? "invalid_question", { problems: [...read.problems] });
   }
   // With the columns the question brings: from here on they are measures and cuts like the others.
-  const { question } = read;
-  const model = withOwnColumns(input.model, question.columns, moments);
+  const model = withOwnColumns(input.model, read.question.columns, moments);
+  const looked = lookBack(model, read.question);
+  const question = looked?.question ?? read.question;
 
   const definitions = new Map(
     Object.values(model.tables).flatMap((table) => {
@@ -158,6 +168,7 @@ export function prepare(
     measures: new Set<string>(),
     dimensions: new Set<string>(),
   };
+  const unordered = new Set<string>();
   let brokenCalendar = false;
   let brokenRates = false;
   const checked = checkDataModelDatasets(model, definitions, input.workspace.currency);
@@ -167,7 +178,11 @@ export function prepare(
     else if (kind === "rates") brokenRates = true;
     else if (kind === "tables" || kind === "relations" || kind === "measures") {
       broken[kind].add(name);
-    } else if (kind === "dimensions") broken.dimensions.add(name);
+    } else if (kind === "dimensions") {
+      // Without the column it goes by, a cut goes by its own values: its figures are the same.
+      if (problem.path.endsWith("/orderBy")) unordered.add(name);
+      else broken.dimensions.add(name);
+    }
   }
 
   const tables = new Map<string, PreparedTable>();
@@ -186,7 +201,12 @@ export function prepare(
       definition,
       dataset,
       columns: new Map(dataset?.definition.columns.map((column) => [column.name, column])),
-      decision: closed ? CLOSED : policy === undefined ? null : decideAccess(policy, subject),
+      dividing: dividingColumns(dataset?.definition.columns ?? []),
+      decision: closed
+        ? CLOSED
+        : policy === undefined
+          ? null
+          : accessOverCalculated(decideAccess(policy, subject), dataset?.definition.columns ?? []),
       broken: broken.tables.has(name) || dataset === null,
     });
   }
@@ -195,10 +215,12 @@ export function prepare(
     input,
     model,
     question,
+    before: looked?.before ?? null,
     tables,
     brokenRelations: broken.relations,
     brokenMeasures: broken.measures,
     brokenDimensions: broken.dimensions,
+    unorderedDimensions: unordered,
     brokenCalendar,
     brokenRates,
     attributes: [...attributes].sort(),

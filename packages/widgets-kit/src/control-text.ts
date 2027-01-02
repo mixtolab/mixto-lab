@@ -6,11 +6,12 @@
  * calculated here but on the server, in the workspace time zone (ADR 0187), just like the default
  * value of a parameter. That way «Este mes» is the same for everyone, wherever they look from.
  */
-import type { PageVariableValue } from "@mixto/core";
+import type { PAGE_RANGE_PRESETS, PageVariableValue } from "@mixto/core";
 import { periodWriter, rangeWriter } from "@mixto/core/format";
 import { addDays, addMonths, isDay, monthStart, weekNumber, weekStartOf } from "@mixto/ui";
 import type { WidgetColumn, WidgetVariable } from "@mixto/widgets";
 import { sameValue } from "./control";
+import { periodText } from "./period";
 
 /** The shortcuts a date range offers, in the order they are read. */
 export const RANGE_SHORTCUTS = [
@@ -20,8 +21,11 @@ export const RANGE_SHORTCUTS = [
   "last30",
   "last90",
   "thisWeek",
+  "weekToDate",
   "thisMonth",
+  "monthToDate",
   "thisYear",
+  "yearToDate",
   "lastWeek",
   "lastMonth",
   "lastYear",
@@ -30,7 +34,7 @@ export type RangeShortcut = (typeof RANGE_SHORTCUTS)[number];
 
 type Relative = {
   readonly kind: "relative";
-  readonly preset: "today" | "yesterday" | "last_days" | "this_week" | "this_month" | "this_year";
+  readonly preset: (typeof PAGE_RANGE_PRESETS)[number];
   readonly days: number | null;
   readonly previous: boolean;
 };
@@ -46,8 +50,11 @@ export const SHORTCUT_VALUE: Readonly<Record<RangeShortcut, Relative>> = {
   last30: relative("last_days", false, 30),
   last90: relative("last_days", false, 90),
   thisWeek: relative("this_week"),
+  weekToDate: relative("week_to_date"),
   thisMonth: relative("this_month"),
+  monthToDate: relative("month_to_date"),
   thisYear: relative("this_year"),
+  yearToDate: relative("year_to_date"),
   lastWeek: relative("this_week", true),
   lastMonth: relative("this_month", true),
   lastYear: relative("this_year", true),
@@ -67,6 +74,12 @@ const PRESET_WORDS = [
   "lastWeek",
   "lastMonth",
   "lastYear",
+  "weekToDate",
+  "monthToDate",
+  "yearToDate",
+  "lastWeekToDate",
+  "lastMonthToDate",
+  "lastYearToDate",
 ] as const;
 type PresetWord = (typeof PRESET_WORDS)[number];
 const UNITS = ["day", "week", "month", "year"] as const;
@@ -120,11 +133,17 @@ const PRESET_WORD: Readonly<Record<string, PresetWord>> = {
   this_week: "thisWeek",
   this_month: "thisMonth",
   this_year: "thisYear",
+  week_to_date: "weekToDate",
+  month_to_date: "monthToDate",
+  year_to_date: "yearToDate",
 };
 const PREVIOUS_WORD: Readonly<Record<string, PresetWord>> = {
   this_week: "lastWeek",
   this_month: "lastMonth",
   this_year: "lastYear",
+  week_to_date: "lastWeekToDate",
+  month_to_date: "lastMonthToDate",
+  year_to_date: "lastYearToDate",
 };
 
 /** How a range is read: a shortcut, other relative days, or two dates written with the format. */
@@ -196,7 +215,9 @@ export function periodSummary(
   if (from.endsWith("-01-01") && to === `${from.slice(0, 4)}-12-31`) {
     return { title: named({ year: "numeric" }), detail: null };
   }
-  return { title: dates, detail: null };
+  // Several whole months, or years, by their names: from day to day they take half of a line.
+  const whole = periodText({ from, to }, calendar);
+  return { title: whole.whole ? whole.text : dates, detail: null };
 }
 
 /** A day (`YYYY-MM-DD`) written with the format function, as in a fixed range. */
@@ -252,6 +273,7 @@ export function valueText(
       return t(value === true ? "yes" : "no");
     case "number":
       return write(NUMBER_COLUMN)(value);
+    case "choice":
     case "field":
       return variable.choices.find((c) => c.field === value)?.label ?? text(value);
     case "list":

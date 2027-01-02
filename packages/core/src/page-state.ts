@@ -14,32 +14,41 @@ import {
   dateDefaultSchema,
   nameSchema,
   rangeDefaultSchema,
+  rangeDefaultV8Schema,
 } from "./page-document";
 
 /**
  * A remembered value: the shapes of `PageVariableValue`, with the widest caps of page v1 (a text of
  * 1,000, a list of 100).
  */
-const rememberedValueSchema = z.union([
-  z.string().max(1000),
-  z.number().min(-1e15).max(1e15),
-  z.boolean(),
-  z.null(),
-  z.array(z.union([z.string().max(200), z.number()])).max(100),
-  dateDefaultSchema,
-  rangeDefaultSchema,
-  comparisonSchema,
-]);
+const rememberedWith = <Range extends z.ZodType>(range: Range) =>
+  z.union([
+    z.string().max(1000),
+    z.number().min(-1e15).max(1e15),
+    z.boolean(),
+    z.null(),
+    z.array(z.union([z.string().max(200), z.number()])).max(100),
+    dateDefaultSchema,
+    range,
+    comparisonSchema,
+  ]);
 
 const pageStateV1Schema = z.strictObject({
   /** Variable name → its last chosen value. `null` is «nothing chosen», and it is remembered. */
-  variables: z.record(nameSchema, rememberedValueSchema),
+  variables: z.record(nameSchema, rememberedWith(rangeDefaultV8Schema)),
+});
+/** From 2 on, a range may end today (ADR 0469). */
+const pageStateV2Schema = z.strictObject({
+  variables: z.record(nameSchema, rememberedWith(rangeDefaultSchema)),
 });
 
 export const pageStateDocument = defineDocument({
   kind: "page-state",
-  versions: { 1: pageStateV1Schema },
-  current: pageStateV1Schema,
-  upgrades: {},
+  versions: { 1: pageStateV1Schema, 2: pageStateV2Schema },
+  current: pageStateV2Schema,
+  upgrades: {
+    // 2 only adds ranges: what was remembered is still the same.
+    1: (previous) => previous,
+  },
 });
-export type PageState = z.output<typeof pageStateV1Schema>;
+export type PageState = z.output<typeof pageStateV2Schema>;

@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { freezeVersion, type WidgetDefinition } from "../manifest";
+import { freezeVersion, type WholesDeclaration, type WidgetDefinition } from "../manifest";
 import { createWidgetRegistry, type WidgetRegistry } from "../registry";
 import type { WidgetExample, WidgetHarness } from "../suite";
 import { MOCK_WIDGETS } from "./mocks";
@@ -149,10 +149,31 @@ export function mockHarness(
   };
 }
 
-/** A registry with the nine fake types, all with names from the catalog. */
-export function mockRegistry(): WidgetRegistry {
+/**
+ * A registry with the nine fake types, all with names from the catalog. `wholes`: what the rows of a
+ * type are parts of (ADR 0403), by its name; they are put in its current version.
+ */
+export function mockRegistry(
+  wholes: Readonly<Record<string, WholesDeclaration>> = {},
+): WidgetRegistry {
   const registry = createWidgetRegistry();
-  for (const definition of MOCK_WIDGETS) registry.register(definition, "catalog");
+  for (const definition of MOCK_WIDGETS) {
+    const { type, version } = definition.manifest;
+    const current = definition.versions[version];
+    const own =
+      Object.hasOwn(wholes, type) && current?.data
+        ? { ...current.data, wholes: wholes[type] }
+        : null;
+    registry.register(
+      current && own
+        ? {
+            ...definition,
+            versions: { ...definition.versions, [version]: { ...current, data: own } },
+          }
+        : definition,
+      "catalog",
+    );
+  }
   return registry;
 }
 

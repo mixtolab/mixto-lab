@@ -24,11 +24,20 @@ const SELECTED_CLASS = "outline-2 outline-offset-2 outline-primary";
 const SELECTABLE_CLASS =
   "cursor-pointer [&:hover:not(:has([data-mx-cell]:hover))]:outline-1 [&:hover:not(:has([data-mx-cell]:hover))]:outline-offset-2 [&:hover:not(:has([data-mx-cell]:hover))]:outline-primary";
 
-/** What does something of its own on being clicked: there the click does not choose the widget. */
+/**
+ * What does something of its own on being clicked: there the click does not choose the widget. What
+ * chooses a part of it (a figure, a row) does both: it may take the whole widget, and then there
+ * would be nowhere else to click it (ADR 0423). The same goes for a widget without a frame, like a
+ * filter: its button is all there is of it, and with the mouse its settings could not be opened.
+ */
 const ACTS =
-  "a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
+  "a,button:not([aria-pressed]),[data-mx-select],input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
 
-/** The whole cell is clicked, and its button is there for the keyboard. */
+/**
+ * The whole cell is clicked, and its button is there for the keyboard. What is clicked goes first: to
+ * choose the widget draws it again, and a radio that is drawn in the middle of its own click goes back
+ * to what it was without anybody hearing that it was ticked.
+ */
 export function useCellChoice(
   area: RefObject<HTMLElement | null>,
   onChoose: (widget: string) => void,
@@ -39,8 +48,10 @@ export function useCellChoice(
       if (event.defaultPrevented || !(event.target instanceof Element)) return;
       const cell = event.target.closest<HTMLElement>("[data-mx-cell]");
       const acts = event.target.closest(ACTS);
-      if (!cell || (acts && cell.contains(acts))) return;
-      onChoose(cell.dataset.mxCell ?? "");
+      if (!cell) return;
+      const whole = cell.dataset.mxFrame === "bare" && !acts?.matches("[data-mx-select]");
+      if (acts && cell.contains(acts) && !whole) return;
+      setTimeout(() => onChoose(cell.dataset.mxCell ?? ""), 0);
     };
     element?.addEventListener("click", choose);
     return () => element?.removeEventListener("click", choose);

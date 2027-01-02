@@ -1,7 +1,16 @@
 import { type DatasetColumn, type DatasetColumnType, plainColumn } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { sketchOf } from "./column-sketch";
-import { barsOf, type Look, lookAt, rowsLooked, sameLook, withBar, withLook } from "./looking";
+import {
+  barsOf,
+  datetimesSeen,
+  type Look,
+  lookAt,
+  rowsLooked,
+  sameLook,
+  withBar,
+  withLook,
+} from "./looking";
 import { sayLook } from "./say-look";
 
 const rows = [
@@ -21,11 +30,16 @@ const look = (at: number, first: number, last = first): Look => {
   const found =
     column === undefined
       ? null
-      : lookAt(at, column, sketchOf(rows, at, column.type), [first, last]);
+      : lookAt(
+          at,
+          column,
+          sketchOf(rows.length, (row) => rows[row]?.[at], column.type),
+          [first, last],
+        );
   if (found === null) throw new Error("nothing to look at");
   return found;
 };
-const seen = (...looks: Look[]) => [...rowsLooked(rows, looks)];
+const seen = (...looks: Look[]) => [...rowsLooked({ columns, rows }, looks)];
 
 describe("the rows that are looked at", () => {
   it("are those of the bar that was touched, or of the stretch", () => {
@@ -49,8 +63,13 @@ describe("the rows that are looked at", () => {
       ["Rain", 2, null],
     ];
     const chosen = look(0, 0);
-    expect([...rowsLooked(other, [chosen])]).toEqual([1]);
-    expect(barsOf(chosen, sketchOf(other, 0, "text"))).toHaveLength(1);
+    expect([...rowsLooked({ columns, rows: other }, [chosen])]).toEqual([1]);
+    expect(
+      barsOf(
+        chosen,
+        sketchOf(other.length, (row) => other[row]?.[0], "text"),
+      ),
+    ).toHaveLength(1);
   });
 });
 
@@ -66,12 +85,12 @@ describe("what was chosen of a column", () => {
   });
 
   it("takes one more name or leaves it, and a stretch reaches up to where it is asked", () => {
-    const names = sketchOf(rows, 0, "text");
+    const names = sketchOf(rows.length, (row) => rows[row]?.[0], "text");
     const two = withBar(look(0, 0), names, 2);
     expect(two?.of).toMatchObject({ values: ["Rain", "Snow"] });
     expect(two === null ? null : withBar(two, names, 0)?.of).toMatchObject({ values: ["Snow"] });
     expect(withBar(look(0, 0), names, 0)).toBeNull();
-    const heats = sketchOf(rows, 1, "integer");
+    const heats = sketchOf(rows.length, (row) => rows[row]?.[1], "integer");
     expect(withBar(look(1, 1), heats, 3)?.of).toMatchObject({ from: 2, to: 5 });
   });
 });
@@ -125,5 +144,26 @@ describe("how it is said", () => {
     expect(stretch("time", "08:00:00", "09:00:00", "clock")).toMatchObject({ kind: "range" });
     const moment = stretch("datetime", "2026-07-01T12:00:00Z", "2026-07-01T12:30:00Z", "clock");
     expect(JSON.stringify(moment)).toMatch(/1 jul 2026.*8:00.*8:30/);
+  });
+});
+
+describe("the dates with time that are seen", () => {
+  it("say if they are an instant or the time of a clock, and nothing without a value", () => {
+    expect(
+      datetimesSeen({
+        columns: [
+          { name: "day", type: "date" },
+          { name: "at", type: "datetime" },
+          { name: "clock", type: "datetime" },
+          { name: "never", type: "datetime" },
+          { name: "start", type: "datetime", calculated: true },
+        ],
+        rows: [
+          ["2026-01-05", null, "2026-01-05T10:00:00", null],
+          ["2026-01-05", "2026-01-05T13:00:00Z", null, null],
+        ],
+        own: [() => "2026-01-05T00:00:00"],
+      }),
+    ).toEqual({ at: "instant", clock: "wall", start: "wall" });
   });
 });

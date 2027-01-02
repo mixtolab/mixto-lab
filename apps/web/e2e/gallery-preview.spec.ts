@@ -9,7 +9,8 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
 import { openTool } from "./page-editor";
-import { coloresDelLienzo, prepararSeries } from "./series";
+import { paintedStretches } from "./painted-parts";
+import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -46,10 +47,14 @@ test("a chart is seen with the data before it is added", async ({ page }) => {
 
   const chart = preview.getByRole("region", { name: "Partes inventadas" });
   await expect(chart.getByText("Total", { exact: true })).toBeVisible();
-  // The total is HTML: the ring is on the canvas, which is drawn once it is in view.
-  await chart.getByRole("figure").scrollIntoViewIfNeeded();
-  await expect(chart.getByRole("listitem")).toHaveCount(3);
-  await expect.poll(() => coloresDelLienzo(page, "Partes inventadas")).toBeGreaterThan(3);
+  // The drawing has its name, each part its line with its figures, and the three are painted.
+  const drawing = chart.getByRole("img", { name: es.widgets.donut.label, exact: true });
+  await drawing.scrollIntoViewIfNeeded();
+  const lines = chart.getByRole("table", { name: es.widgets.donut.label, exact: true });
+  for (const part of ["Centro", "Sur", "Norte"]) {
+    await expect(lines.getByRole("row", { name: new RegExp(`^${part} .*%`) })).toBeVisible();
+  }
+  await expect.poll(() => paintedStretches(drawing)).toEqual({ drawn: 3, painted: 3 });
   await page.screenshot({ path: test.info().outputPath("gallery-preview.png") });
   expect(saves).toEqual([]);
 

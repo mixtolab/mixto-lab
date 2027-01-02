@@ -149,6 +149,42 @@ export interface PushdownQuery {
   readonly formulas?: PushdownFormulas | undefined;
 }
 
+/** The columns each row of the answer starts with, as `compilePushdown` writes them. */
+export function firstColumnsOf({
+  select,
+  minimum,
+}: PushdownQuery): readonly { readonly type: CommonType }[] {
+  if (select.kind === "rows") return select.fields;
+  // Instead of the groups it brings how many do not come out: there is no key in that row.
+  return minimum?.countsBelow === true ? [] : select.keys;
+}
+
+/**
+ * The rows with each yes or no said as one. A source without that type works it out as 1 or 0, and what is
+ * calculated in it (ADR 0520) is of the type its formula gives, not of the one it travels with. `columns` are
+ * the first ones of each row.
+ */
+export function withTruths<Cell>(
+  rows: readonly (readonly Cell[])[],
+  columns: readonly { readonly type: CommonType }[],
+): readonly (readonly (Cell | boolean)[])[] {
+  const places = columns.flatMap(({ type }, at) => (type === "boolean" ? [at] : []));
+  // A column says it in the same way in every row: the first one with a value is enough to know.
+  const asNumber = places.some((at) => {
+    const found = rows.find((row) => row[at] !== null && row[at] !== undefined)?.[at];
+    return found !== undefined && typeof found !== "boolean";
+  });
+  if (!asNumber) return rows;
+  return rows.map((row) => {
+    const out: (Cell | boolean)[] = [...row];
+    for (const at of places) {
+      const value = row[at];
+      if (value !== null && value !== undefined) out[at] = Number(value) !== 0;
+    }
+    return out;
+  });
+}
+
 // ── The error ───────────────────────────────────────────────────────────────────────────
 
 /** The result came cut and could not be calculated at the source. */
@@ -387,11 +423,11 @@ class Writer {
   constructor(
     readonly dialect: SqlDialect,
     private readonly access: Access,
-    inner: readonly QueryParam[],
-    /** What the query the columns come from is called. */
+    /** The query the columns come from, and what it is called. */
+    private readonly from: Pick<CompiledQuery, "params" | "clean">,
     private readonly source = "d",
   ) {
-    this.params = [...inner];
+    this.params = [...from.params];
   }
 
   get values(): readonly QueryParam[] {
@@ -440,7 +476,12 @@ class Writer {
   private read(column: SourceColumnRef): string {
     if (column.period !== undefined) return this.period(column, column.period);
     const quoted = this.quoted(column);
-    return column.clean === true ? quoted : columnValueSql(this.dialect, column.type, quoted);
+    return this.isClean(column) ? quoted : columnValueSql(this.dialect, column.type, quoted);
+  }
+
+  /** Whether it already comes as the connector would deliver it. */
+  private isClean(column: SourceColumnRef): boolean {
+    return column.clean === true || this.from.clean?.has(column.name) === true;
   }
 
   private quoted(column: SourceColumnRef): string {
@@ -454,7 +495,7 @@ class Writer {
   private period(column: SourceColumnRef, { from, zone, stretches }: SourcePeriod): string {
     const quoted = this.quoted(column);
     const empty = [`${quoted} IS NULL`];
-    if (column.clean !== true && this.dialect.grouping?.plainValues !== true) {
+    if (!this.isClean(column) && this.dialect.grouping?.plainValues !== true) {
       const { first, last } = dateBoundsSql(this.dialect, from === "date" ? "date" : "datetime");
       empty.push(`${quoted} < ${first}`, `${quoted} > ${last}`);
     }
@@ -555,7 +596,7 @@ class Writer {
   private plainDate(
     column: SourceColumnRef,
   ): { readonly quoted: string; readonly first: string; readonly last: string } | null {
-    if (column.period !== undefined || column.clean === true) return null;
+    if (column.period !== undefined || this.isClean(column)) return null;
     if (column.type !== "date" && column.type !== "datetime") return null;
     if (this.isMasked(column)) throw shapeError("field_masked", { field: column.name });
     return { quoted: this.quoted(column), ...dateBoundsSql(this.dialect, column.type) };
@@ -682,7 +723,7 @@ export function conditionsSql(
   params: QueryParam[],
   dialect: SqlDialect,
 ): string {
-  const writer = new Writer(dialect, { masked: new Set(), hidden: new Set() }, params, from);
+  const writer = new Writer(dialect, { masked: new Set(), hidden: new Set() }, { params }, from);
   const written = filters.map((node) => writer.condition(node)).join(" AND ");
   params.push(...writer.values.slice(params.length));
   return written;
@@ -707,7 +748,7 @@ export function accessibleRows(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const conditions = [
     ...(access === null ? [] : accessConditions(access)).map((node) =>
@@ -719,6 +760,7 @@ export function accessibleRows(
   return {
     sql: rowsWhere(source, dialect, conditions.join(" AND ")),
     params: writer.values,
+    clean: source.clean,
   };
 }
 
@@ -735,11 +777,15 @@ export function rowsThatMeet(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const conditions = filters.map((node) => writer.condition(node));
   if (conditions.length === 0) return source;
-  return { sql: rowsWhere(source, dialect, conditions.join(" AND ")), params: writer.values };
+  return {
+    sql: rowsWhere(source, dialect, conditions.join(" AND ")),
+    params: writer.values,
+    clean: source.clean,
+  };
 }
 
 // ── The row policy in the first read ──────────────────────────────────────────
@@ -804,7 +850,7 @@ export function compilePushdown(
   if (nestedSelects !== undefined && nestedSelectsIn(compiled.sql, dialect) > nestedSelects) {
     throw cannotShapeInSource("too_nested");
   }
-  return compiled;
+  return query.select.kind === "groups" ? { ...compiled, whole: true } : compiled;
 }
 
 /** A policy over a number the source rounds would leave other rows than the engine. */
@@ -816,6 +862,89 @@ export function assertPoliciesFit(
   const policies = access?.rows.kind === "filtered" ? access.rows.filters : [];
   if (dialect.grouping?.textRoundsFloats && policies.some((p) => floats?.includes(p.column))) {
     throw cannotShapeInSource("filter_not_in_source");
+  }
+}
+
+/**
+ * Whether distinct values are counted in two steps (`ordersToCountDistinct`): only of one column, which is what the
+ * rows are grouped by first. Measured over real questions (ADR 0479):
+ *
+ * - With groups it always pays: the source orders by them and by the value, with every other column in tow.
+ * - Without groups, only if nothing else is added up: a total for each distinct value is more work than one order.
+ *
+ * Approximate numbers are added in the order of their rows: in steps the last digit could be another. And a minimum
+ * of rows is looked at over the rows themselves.
+ */
+function countsInSteps(
+  { select, minimum }: PushdownQuery,
+  dialect: SqlDialect,
+  emptyKey: readonly boolean[],
+  emptyMeasure: readonly boolean[],
+): boolean {
+  if (dialect.grouping?.ordersToCountDistinct !== true) return false;
+  if (select.kind !== "groups" || minimum !== undefined) return false;
+  const read = select.measures.filter((_, at) => emptyMeasure[at] !== true);
+  const distinct = read.filter(({ agg }) => agg === "count_distinct");
+  if (new Set(distinct.map(({ column }) => column?.name)).size !== 1) return false;
+  const added = read.filter(({ agg }) => agg === "sum" || agg === "avg");
+  if (added.some(({ column }) => column?.type === "float")) return false;
+  return added.length === 0 || emptyKey.includes(false);
+}
+
+/** The measures of a group written over what each distinct value of it brings. */
+class DistinctSteps {
+  /** What is summarized of each distinct value, by its text, with its name. */
+  private readonly partial = new Map<string, string>();
+  private distinct: string | null = null;
+
+  constructor(
+    private readonly dialect: SqlDialect,
+    private readonly count: string,
+  ) {}
+
+  reads(value: string, total: string, compared: string) {
+    return {
+      count_rows: () => this.counted("*"),
+      count: () => this.counted(value),
+      count_distinct: () => {
+        this.distinct ??= compared;
+        return `${this.count}(u)`;
+      },
+      sum: () => `SUM(${this.of(`SUM(${total})`)})`,
+      min: () => `MIN(${this.of(`MIN(${value})`)})`,
+      max: () => `MAX(${this.of(`MAX(${value})`)})`,
+    };
+  }
+
+  average(total: string, value: string): string {
+    return `SUM(${this.of(`SUM(${total})`)}) / NULLIF(${this.counted(value)}, 0)`;
+  }
+
+  first(name: string): string {
+    return `MIN(${this.of(`MIN(${name})`)})`;
+  }
+
+  /** The rows, grouped by the keys (`by` is what separates them) and by the value that is counted. */
+  from(projected: string, keys: readonly string[], by: readonly string[]): string {
+    const value = this.distinct;
+    if (value === null) throw new AppError("internal", "There is no distinct value to count");
+    const read = [...this.partial].map(([text, name]) => `${text} AS ${name}`);
+    return (
+      `(\nSELECT ${[...keys, `${value} AS u`, ...read].join(", ")}\nFROM (\n${projected}\n) AS e\n` +
+      `GROUP BY ${[...by, value].join(", ")}\n)`
+    );
+  }
+
+  private of(text: string): string {
+    const name = this.partial.get(text) ?? `q${this.partial.size}`;
+    this.partial.set(text, name);
+    return name;
+  }
+
+  /** Adding counts gives another type, and nothing at all without rows. */
+  private counted(what: string): string {
+    const type = this.dialect.parameterTypes?.integer ?? "bigint";
+    return `CAST(COALESCE(SUM(${this.of(`${this.count}(${what})`)}), 0) AS ${type})`;
   }
 }
 
@@ -835,7 +964,7 @@ function writePushdown(
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
-    source.params,
+    source,
   );
   const { select, keepOrder } = query;
   // Numbering the rows does not follow the query's order in all sources: there, a response that
@@ -912,6 +1041,9 @@ function writePushdown(
   let body = projected;
   if (select.kind === "groups") {
     const chosen = keys.map((_, at) => (emptyKey[at] ? `NULL AS k${at}` : `k${at}`));
+    const steps = countsInSteps(query, dialect, emptyKey, emptyMeasure)
+      ? new DistinctSteps(dialect, count)
+      : null;
     measures.forEach((measure, at) => {
       const value = `v${at}`;
       const type = measure.column?.type ?? "integer";
@@ -919,7 +1051,7 @@ function writePushdown(
         type === "integer" && integerTotals !== undefined
           ? `CAST(${value} AS ${integerTotals})`
           : value;
-      const single = {
+      const single = steps?.reads(value, total, comparedSql(dialect, type, value)) ?? {
         count_rows: () => `${count}(*)`,
         count: () => `${count}(${value})`,
         count_distinct: () => `${count}(DISTINCT ${comparedSql(dialect, type, value)})`,
@@ -933,7 +1065,7 @@ function writePushdown(
           ? [
               ["m", single.sum()],
               ["c", single.count()],
-              ["a", `AVG(${total})`],
+              ["a", steps?.average(total, value) ?? `AVG(${total})`],
             ]
           : [["m", single[measure.agg]()]];
       for (const [prefix, whole] of parts) {
@@ -947,7 +1079,7 @@ function writePushdown(
     // Without keys the response is one row, and only an aggregate makes the source give one: with
     // nothing to count, or every measure reading a column that arrives empty, none is written above.
     if (keys.length === 0 && emptyMeasure.every(Boolean)) chosen.push(`${count}(*) AS one`);
-    if (keepOrder) chosen.push("MIN(n) AS n");
+    if (keepOrder) chosen.push(`${steps?.first("n") ?? "MIN(n)"} AS n`);
     const groupBy = keys.flatMap(({ type }, at) => {
       if (emptyKey[at]) return [];
       const name = `k${at}`;
@@ -981,7 +1113,13 @@ function writePushdown(
         params: writer.values,
       };
     }
-    body = `SELECT ${chosen.join(", ")}\nFROM (\n${projected}\n) AS p${closing}`;
+    const grouped =
+      steps?.from(
+        projected,
+        keys.flatMap((_, at) => (emptyKey[at] ? [] : [`k${at}`])),
+        groupBy,
+      ) ?? `(\n${projected}\n)`;
+    body = `SELECT ${chosen.join(", ")}\nFROM ${grouped} AS p${closing}`;
   }
 
   const order = (query.order ?? []).flatMap(({ output, index, direction }) => {

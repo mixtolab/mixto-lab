@@ -19,7 +19,13 @@
  * - Relative dates are resolved with today in the workspace's time zone.
  */
 import { type CommonValue, isCommonValue, type JsonValue, toCommonValue } from "@mixto/connectors";
-import { AppError, isAppError, type QueryParameter, RANGE_PRESETS } from "@mixto/core";
+import {
+  AppError,
+  isAppError,
+  PAGE_RANGE_PRESETS,
+  type QueryParameter,
+  withoutPadding,
+} from "@mixto/core";
 import {
   assertQueryContext,
   brokenTextAt,
@@ -128,7 +134,7 @@ function decimalOf(raw: unknown): string | null {
   try {
     const decimal = toCommonValue("decimal", raw);
     if (decimal === null) return null;
-    const trimmed = decimal.includes(".") ? decimal.replace(/\.?0+$/, "") : decimal;
+    const trimmed = withoutPadding(decimal);
     return trimmed === "-0" ? "0" : trimmed;
   } catch (error) {
     if (isAppError(error)) return null;
@@ -220,7 +226,7 @@ function dateValue(raw: unknown, calendar: () => CalendarContext): string {
 }
 
 function isRangePreset(value: unknown): value is RangePreset {
-  return (RANGE_PRESETS as readonly unknown[]).includes(value);
+  return (PAGE_RANGE_PRESETS as readonly unknown[]).includes(value);
 }
 
 /** Cap of days of "the last N days": a hundred years. */

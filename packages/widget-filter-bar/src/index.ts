@@ -35,6 +35,8 @@ export const widget: WidgetDefinition = {
       options: z.strictObject({}),
       optionLabels: {},
       valueLabels: {},
+      // It has nothing of its own to set: its title, its height and its place are everybody's.
+      panel: { sections: [] },
     },
   },
   upgrades: {},

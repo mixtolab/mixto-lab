@@ -21,7 +21,7 @@ describe("the handles of a widget", () => {
   });
 
   it("ask for nothing without reaching half a cell, or in a grid that is not on screen", () => {
-    expect(cellsOver("move", { x: 40, y: 50 }, grid)).toBeNull();
+    expect(cellsOver("move", { x: 40, y: 39 }, grid)).toBeNull();
     expect(cellsOver("move", { x: 400, y: 400 }, { width: 0, gap: 0 })).toBeNull();
   });
 });

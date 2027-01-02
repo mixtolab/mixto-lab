@@ -1,5 +1,6 @@
 import {
   type DataModel,
+  dataModelOrderOf,
   emptyDataModel,
   serializeDataModel,
   validateDataModel,
@@ -18,6 +19,7 @@ import {
   undone,
   usesLeftBy,
   withCut,
+  withOrder,
   withoutCuts,
   withoutTable,
   withRelation,
@@ -88,6 +90,24 @@ describe("bringing a table", () => {
     const again = withTable(one.model, READINGS, new Set(), START);
     expect(again.table).not.toBe(one.table);
     expect(Object.keys(again.model.tables)).toHaveLength(2);
+  });
+});
+
+describe("by what a cut goes", () => {
+  it("is said of every cut of the column, is a use of the other one, and is taken back", () => {
+    const sky = { name: "sky", label: null, type: "text" } as const;
+    const twice = withCut(one.model, one.table, sky);
+    const ordered = withOrder(twice, one.table, "sky", "year");
+    expect(dataModelOrderOf(ordered, one.table, "sky")).toBe("year");
+    expect(Object.values(ordered.dimensions).map((cut) => cut.orderBy)).toEqual(["year", "year"]);
+    const usedIn = (model: DataModel) =>
+      [...mapOf(model).lookups, ...mapOf(model).facts].flatMap((table) =>
+        table.used.map((column) => column.name),
+      );
+    expect(usedIn(twice)).not.toContain("year");
+    expect(usedIn(ordered)).toContain("year");
+    expect(withOrder(ordered, one.table, "sky", null)).toEqual(twice);
+    expect(dataModelOrderOf(twice, one.table, "sky")).toBeUndefined();
   });
 });
 
@@ -187,12 +207,41 @@ describe("the first measures", () => {
     const offered = offers(one.model, mapOf(one.model), labelOf);
     expect(offered.offers.map((offer) => offer.label)).toEqual([
       "count_rows Readings",
-      "sum station",
-      "avg station",
       "sum Rain",
       "avg Rain",
+      "sum station",
+      "avg station",
     ]);
     expect(Object.keys(offered.model.measures)).toEqual(offered.offers.map((offer) => offer.name));
+  });
+
+  it("leave for the end what is a code, and give a turn to each table", () => {
+    const code = { type: "integer" } as const;
+    const amount = { type: "decimal" } as const;
+    const many = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [name, amount]));
+    const wards = dataset(3, "Wards", { day: { type: "date" }, item: code, beds: code, ...many });
+    const stock = dataset(4, "Stock", { day: { type: "date" }, item: code, left: code });
+    const both = withTable(
+      withTable(emptyDataModel(), wards, new Set(), START).model,
+      stock,
+      new Set(),
+      START,
+    ).model;
+    const datasets = new Map([wards, stock].map((each) => [each.id, each]));
+    const labels = offers(both, modelMap(both, datasets, [], ORDER), labelOf).offers.map(
+      (offer) => offer.label,
+    );
+    // The one with a single amount has its place, and the code of the item comes after it.
+    expect(labels.slice(0, 6)).toEqual([
+      "count_rows Stock",
+      "count_rows Wards",
+      "sum left",
+      "avg left",
+      "sum a",
+      "avg a",
+    ]);
+    expect(labels.indexOf("sum item")).toBeGreaterThan(labels.indexOf("sum left"));
+    expect(labels).toHaveLength(12);
   });
 
   it("do not add up what joins two tables", () => {

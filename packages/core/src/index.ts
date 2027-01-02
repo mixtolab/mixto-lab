@@ -5,6 +5,8 @@ export * from "./audit";
 export * from "./cache-policy";
 export * from "./calendar";
 export * from "./catalog";
+export * from "./chart-theme";
+export * from "./color-contrast";
 export * from "./comparison-rule";
 export * from "./concurrency-limits";
 export * from "./config";

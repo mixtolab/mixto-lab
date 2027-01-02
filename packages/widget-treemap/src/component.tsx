@@ -1,89 +1,180 @@
 import type { WidgetViewProps } from "@mixto/widgets";
-import { WidgetChart } from "@mixto/widgets-kit/chart";
-import { chartShape } from "@mixto/widgets-kit/chart-shape";
-import { chartPicks, pointSelection } from "@mixto/widgets-kit/control";
-import { columnLabel } from "@mixto/widgets-kit/name";
-import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
+import { type Fact, factsOf, wholeFact } from "@mixto/widgets-kit/parts/facts";
+import { coverOf } from "@mixto/widgets-kit/parts/paint";
+import { type Room, useRoom } from "@mixto/widgets-kit/parts/room";
+import {
+  type HeldParts,
+  isEmpty,
+  isHeld,
+  PartsFrame,
+  PartsMessage,
+  seeParts,
+  useParts,
+} from "@mixto/widgets-kit/parts/view";
+import { PLOT_NOTE } from "@mixto/widgets-kit/plot-columns";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo } from "react";
-import { treemapOption } from "./chart";
-import { readTreemap } from "./model";
-import { readOptions } from "./options";
+import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { ALL_OF_IT, type Item, layoutMap, type Opened, type Region, type Tile } from "./layout";
+import { MapView } from "./map-view";
+import { readOptions, type TreemapOptions } from "./options";
+import { belowZero, shapeOf } from "./shape";
 
 /**
- * The treemap (ADR 0193): the parts of a total, in one or two levels, with the area of each
- * according to its value. Each rectangle says its value, its share of the total or only its name
- * (ADR 0204); the tooltip always says the value. What is not greater than zero is not drawn and it
- * is said. States are drawn by the viewer; every text comes from the language keys, every number
- * from the format function and every color from the theme (ADR 0173 and 0194).
+ * The treemap (ADR 0193, 0403 and 0442): how much each part of something is, and what moved it. With
+ * two fields, each part with what is inside it. States are drawn by the viewer.
  */
-export default function Treemap({
-  data,
-  format,
-  options,
-  locale,
-  interactions,
-}: WidgetViewProps<ReactNode>) {
-  const t = useTranslations("widgets.treemap");
+export default function Treemap(view: WidgetViewProps<ReactNode>) {
+  const box = useRef<HTMLDivElement>(null);
+  const room = useRoom(box);
+  return <Treemapped view={view} box={box} room={room} />;
+}
+
+/** Everything but how much room there is: a test says it. */
+export function Treemapped({
+  view: { data, format, options, interactions },
+  box,
+  room,
+}: {
+  view: WidgetViewProps<ReactNode>;
+  box?: RefObject<HTMLDivElement | null>;
+  room: Room | null;
+}) {
+  const t = useTranslations("widgets.parts");
+  const figures = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
-  const write = useMemo(() => makeWriters(format), [format]);
-  const model = useMemo(
-    () => (data ? readTreemap(data.main, chosen.maxItems) : null),
-    [data, chosen.maxItems],
+  const shaped = useMemo(() => (data ? shapeOf(data) : null), [data]);
+  const held = useParts({
+    data: shaped,
+    main: data?.main,
+    format,
+    interactions,
+    chosen,
+    words: { t, figures, shared },
+  });
+  if (!isHeld(held)) return null;
+  if (isEmpty(held.reading)) return <PartsMessage>{t("nothing")}</PartsMessage>;
+  return <Drawn held={held} box={box} room={room} chosen={chosen} />;
+}
+
+function Drawn({
+  held,
+  box,
+  room,
+  chosen,
+}: {
+  held: HeldParts;
+  box: RefObject<HTMLDivElement | null> | undefined;
+  room: Room | null;
+  chosen: TreemapOptions;
+}) {
+  const own = useTranslations("widgets.treemap");
+  const shared = useTranslations("widgets.shared");
+  const { reading, say, theme, shadesOf, main, kept, isOnPage, local, hold, emit } = held;
+  const [opened, setOpened] = useState<Opened>(ALL_OF_IT);
+  const wide = room ? room.width - 2 * room.inset : 0;
+  const tall = room?.height ?? 0;
+  const letters = room?.letters;
+  const layout = useMemo(
+    () =>
+      letters && wide > 0
+        ? layoutMap({ reading, chosen, say, letters, width: wide, height: tall, opened })
+        : null,
+    [reading, chosen, say, letters, wide, tall, opened],
   );
-  const others = shared("others");
-  const option = useMemo(() => {
-    if (!model) return null;
-    const writeGroup = write.of(model.groupColumn);
-    const writeItem = write.of(model.itemColumn);
-    // The largest thing the chart writes: a group in its tooltip or, with one level, a rectangle.
-    const written =
-      model.levels === 2
-        ? model.groups.map((group) => group.value)
-        : model.groups.flatMap((group) => group.leaves.map((leaf) => leaf.value));
-    const largest = Math.max(0, ...written);
-    return treemapOption(
-      model,
-      {
-        groups: model.groups.map((group) => (group.rest ? others : writeGroup(group.name))),
-        leaves: model.groups.map((group) =>
-          group.leaves.map((leaf) => (leaf.rest ? others : writeItem(leaf.name))),
-        ),
-      },
-      { value: shared("value"), label: columnLabel(model.valueColumn, null) },
-      chosen.labels,
-      chartShape(model.valueColumn, chosen, largest),
+
+  const drawn = chosen.says === "change" ? (reading.compares ? "change" : "half") : chosen.says;
+  const total = chosen.showTotal ? wholeFact(reading, say, chosen) : null;
+  const { rest, gone } = reading;
+  const titled = [...(layout?.regions ?? []), ...(layout?.head ? [layout.head] : [])];
+  const seen = seeParts(held, {
+    shown: [
+      ...titled.map(({ part }) => part),
+      ...(layout?.tiles ?? []).map(({ item }) => item.one),
+      ...[rest, gone].filter((part) => part !== null),
+    ],
+    hidden: [],
+    facts: [...(total ? [total] : []), ...factsOf(reading, say, chosen, drawn)],
+  });
+  const { pointed } = seen;
+  /** With others inside it, a part is not a row: what is said of it marks it, and nothing else. */
+  const facts = reading.within
+    ? { ...seen, onFact: ({ key }: Fact) => held.setMarked((one) => (one === key ? null : key)) }
+    : seen;
+  const told = pointed?.kind === "inner" ? new Set([pointed.inner.key]) : seen.lit;
+  const isChosen = ({ key, one: { row } }: Item) =>
+    row !== null && (kept ? isOnPage(row) : key === local);
+  const halves = drawn === "half" && reading.adds && reading.parts.length > 1;
+  const isFull = chosen.says === "none" && chosen.strength === "full";
+  /** What is inside a part has its color. */
+  const colorOf = ({ of, one }: Item) => shadesOf(of ?? one);
+  const colorIn = ({ item, strong }: Tile): string =>
+    coverOf(colorOf(item), { full: isFull, halves, strong, chosen: isChosen(item) });
+  const spoken = ({ of, one, name }: Item): string =>
+    [
+      of ? say.t("inPart", { name, part: say.name(of) }) : name,
+      ...chosen.figures.map(({ says }) => say.cell(says, one).text),
+    ]
+      .filter((text) => text !== "")
+      .join(", ");
+  // What was pointed at is somewhere else, or not there.
+  const closer = ({ part }: Region) => {
+    held.setSpot(null);
+    setOpened((before) =>
+      part.kind === "rest"
+        ? { ...before, deeper: before.deeper + 1 }
+        : { part: part.key, deeper: 0 },
     );
-  }, [model, write, others, shared, chosen]);
-  // With interactions in `select`, a rectangle is chosen with a click (ADR 0195 and 0205): it emits
-  // its row and, as value, the value field. A group and «Otros» have no row and are not chosen.
-  const field = data?.main.slots.value?.[0];
-  const selection = pointSelection(interactions);
-  // The chart says in its accessible name that it is chosen with a click or a tap, not with the
-  // keyboard (ADR 0205): the screen reader reads it on arriving.
-  const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  const onPick = chartPicks(selection, () => field);
-  if (!model || !option) return null;
+  };
+  const back = () => {
+    held.setSpot(null);
+    setOpened(({ part, deeper }) => (deeper > 0 ? { part, deeper: deeper - 1 } : ALL_OF_IT));
+  };
+  const below = belowZero(main);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-      {model.groups.length === 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">{t("nothing")}</p>
-      ) : (
-        <WidgetChart
-          option={option}
-          label={chartLabel(t("label"))}
-          locale={locale}
-          format={format}
-          onPick={onPick}
-        />
-      )}
-      {model.skipped > 0 ? (
-        <p className="m-0 text-caption text-muted-foreground">
-          {t("skipped", { count: model.skipped })}
+    <>
+      <PartsFrame
+        held={held}
+        seen={facts}
+        box={box}
+        room={room}
+        chosen={chosen}
+        titled
+        isDrawn={layout !== null}
+      >
+        {layout ? (
+          <div className="absolute inset-0 px-card">
+            <MapView
+              layout={layout}
+              across={wide}
+              down={tall}
+              theme={theme}
+              label={own(reading.adds ? "label" : "labelApart")}
+              coverOf={colorIn}
+              shadesOf={colorOf}
+              told={told}
+              isChosen={isChosen}
+              spoken={spoken}
+              onPick={({ key, one: { row } }) => {
+                if (row === null) return;
+                emit(row);
+                hold(key);
+              }}
+              opens={({ part }) => say.t("inside", { name: say.name(part) })}
+              onOpen={closer}
+              back={{ label: own("back"), onBack: back }}
+            />
+          </div>
+        ) : null}
+      </PartsFrame>
+      {below.count > 0 ? (
+        <p className={PLOT_NOTE}>
+          {reading.adds
+            ? shared("partsBelow", { count: below.count, value: say.value(below.amount) })
+            : own("skipped", { count: below.count })}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }

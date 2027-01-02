@@ -196,13 +196,18 @@ describe("names", () => {
   const nameOf = ({ name }: { name: unknown }) => String(name);
 
   it("first those furthest out of their range, by what it takes, and last those without a figure", () => {
-    const { rows, even } = as(read(several), "names");
+    const { rows, label, even } = as(read(several), "names");
     expect(even).toBe(false);
     const order = (options: Partial<Parameters<typeof listOf>[1]>) =>
-      listOf(rows, { order: "out", shown: "all", ...options }, nameOf, "en").map(nameOf);
+      listOf({ rows, label }, { order: "out", shown: "all", ...options }, nameOf, "en").map(nameOf);
     expect(order({})).toEqual(["Thyrotropin", "Glucose", "Potassium", "Cholesterol", "Iron"]);
     expect(order({ order: "name" })[0]).toBe("Cholesterol");
     expect(order({ order: "given" })[0]).toBe("Potassium");
+    // By name is as its model says, if it says it.
+    const said = { name: "thing", type: "text", role: null, ordered: ["Iron", "Glucose"] } as const;
+    expect(
+      listOf({ rows, label: said }, { order: "name", shown: "all" }, nameOf, "en").map(nameOf),
+    ).toEqual(["Iron", "Glucose", "Potassium", "Thyrotropin", "Cholesterol"]);
     expect(order({ shown: "out" })).toEqual(["Thyrotropin", "Glucose"]);
   });
 

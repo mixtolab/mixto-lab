@@ -27,6 +27,7 @@ import { shapeError } from "../shape";
 import { type ComparedPeriod, comparedPeriod } from "./compared";
 import { modelError } from "./errors";
 import { checkPolicy, type Prepared, type PreparedTable } from "./prepare";
+import type { SetsRead } from "./sets";
 import type { SummaryPick } from "./summary";
 import { bucketExpression, dateLiteral, dayStartLiteral, daysBetween, localDayOf } from "./time";
 import type { ModelPlace } from "./types";
@@ -59,6 +60,8 @@ const computes = ({ dialect: { grouping, parameters } }: ModelPlace): boolean =>
 
 export class Engine {
   private readonly ranges = new Map<string, Promise<readonly [string, string] | null>>();
+  /** Of each column a dataset calculates, whether the query of its table delivers it clean. */
+  private readonly clean = new Map<string, boolean>();
   /** The place where the question is read: the one the first table that goes in prefers. */
   private source: ModelPlace | null = null;
   /** The tables the question reads or is going to read. */
@@ -66,6 +69,7 @@ export class Engine {
   private clock: { readonly settings: FormulaSettings; readonly timezone: string } | null = null;
   private readonly answers = new Map<string, Promise<unknown>>();
   private compared: ComparedPeriod | null = null;
+  private read: SetsRead = { found: new Map(), told: [] };
 
   private constructor(
     readonly prepared: Prepared,
@@ -83,7 +87,17 @@ export class Engine {
   within(locations: ReadonlySet<string>): Engine {
     const engine = new Engine(this.prepared, locations);
     engine.compared = this.compared;
+    engine.read = this.read;
     return engine;
+  }
+
+  /** The values of the sets the question looks at. They are read once, before calculating. */
+  async readSets(read: () => Promise<SetsRead>): Promise<void> {
+    this.read = await read();
+  }
+
+  get sets(): SetsRead {
+    return this.read;
   }
 
   /** Against which period the question is compared, or `null` if against none. */
@@ -202,16 +216,38 @@ export class Engine {
     return columnValueSql(this.dialect, type, quoted);
   }
 
+  /** A column of a table, already quoted, as the connector would deliver it. */
+  tableColumn(table: string, column: string, quoted: string): string {
+    const type = this.columnType(table, column);
+    return this.isClean(table, column) ? quoted : this.columnValue(type, quoted);
+  }
+
+  /** Whether the query of the table already delivers it clean: only one that its dataset calculates can (ADR 0520). */
+  private isClean(table: string, column: string): boolean {
+    if (this.table(table).columns.get(column)?.formula === undefined) return false;
+    const key = JSON.stringify([table, column]);
+    let known = this.clean.get(key);
+    if (known === undefined) {
+      const { place } = this.use(table);
+      known = place.compile(1, table, new Set([column])).clean?.has(column) === true;
+      this.clean.set(key, known);
+    }
+    return known;
+  }
+
   columnType(table: string, column: string): CommonType {
     const found = this.table(table).columns.get(column);
     if (found === undefined) throw modelError("unknown_name", { name: column });
     return found.type;
   }
 
-  /** The dataset query between parentheses, with its values after those there already are. */
-  embed(name: string, params: QueryParam[]): string {
+  /**
+   * The dataset query between parentheses, with its values after those there already are. `columns`: those that are
+   * read of it.
+   */
+  embed(name: string, params: QueryParam[], columns: Iterable<string>): string {
     const { place } = this.use(name);
-    const compiled = place.compile(params.length + 1, name);
+    const compiled = place.compile(params.length + 1, name, new Set(columns));
     params.push(...compiled.params);
     const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
     return `(\n${inner}\n)`;
@@ -219,14 +255,19 @@ export class Engine {
 
   /**
    * The query of a summary between parentheses, instead of that of its detail (ADR 0289). It is read
-   * in the same place as the detail: `chooseSummary` already looked at it.
+   * in the same place as the detail: `chooseSummary` already looked at it. `columns`: those that are read of it.
    */
-  embedSummary(pick: SummaryPick, detail: string, params: QueryParam[]): string {
+  embedSummary(
+    pick: SummaryPick,
+    detail: string,
+    params: QueryParam[],
+    columns: Iterable<string>,
+  ): string {
     const { place } = pick.summary;
     if (this.source === null || place.location !== this.source.location) {
       throw modelError("needs_saved_copy", { table: detail });
     }
-    const compiled = place.compile(params.length + 1, detail);
+    const compiled = place.compile(params.length + 1, detail, new Set(columns));
     params.push(...compiled.params);
     const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
     return `(\n${inner}\n)`;
@@ -300,9 +341,8 @@ export class Engine {
   ): Promise<readonly [string, string] | null> {
     const { place } = this.use(table);
     const type = this.columnType(table, column);
-    return this.rangeIn(place, place.compile(1, table), column, type, (query) =>
-      this.run(query, null, [table]),
-    );
+    const source = place.compile(1, table, new Set([column]));
+    return this.rangeIn(place, source, column, type, (query) => this.run(query, null, [table]));
   }
 
   /** The first and last value of a column of that query, read with `run`. */
@@ -368,7 +408,7 @@ export class Engine {
     let known = this.ranges.get(key);
     if (known === undefined) {
       const { place } = pick.summary;
-      const source = place.compile(1, detail);
+      const source = place.compile(1, detail, new Set([own.column]));
       known = this.rangeIn(place, source, own.column, type, (query) =>
         this.run(query, null, [], pick),
       );

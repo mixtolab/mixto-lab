@@ -295,6 +295,41 @@ describe("what the gallery does not propose adding up (ADR 0326)", () => {
     });
   });
 
+  it("proposes nothing to be what another is looked at against", () => {
+    const goal: EditorSlot = { ...measure, name: "goal", goalOf: { slot: "value" } };
+    const data = dataset(column("made", "decimal"), column("lent", "decimal"));
+    const asked = (min: number) =>
+      initialPicks(
+        {
+          type: "invented",
+          version: 1,
+          name: { es: "Inventado", en: "Invented" },
+          description: { es: "Inventado", en: "Invented" },
+          category: "indicators",
+          data: {
+            required: true,
+            model: true,
+            compare: false,
+            trend: null,
+            totals: null,
+            asked: { compare: [], trend: [] },
+            slots: [measure, { ...goal, min }],
+          },
+          sizes: { phone: { w: 12, h: 4 }, tablet: { w: 6, h: 4 }, desktop: { w: 6, h: 4 } },
+          minSizes: { phone: { w: 6, h: 3 }, tablet: { w: 4, h: 3 }, desktop: { w: 4, h: 3 } },
+          writes: [],
+          optionSchema: {},
+        },
+        data,
+      );
+    for (const min of [0, 1]) {
+      expect(asked(min)).toEqual({ value: [{ column: "made", agg: "sum" }] });
+    }
+    // Neither on asking for one more: with a single figure it would be that same one.
+    expect(nextPick(goal, data, [])).toBeNull();
+    expect(nextPick({ ...goal, min: 0 }, dataset(column("made", "decimal")), [])).toBeNull();
+  });
+
   it("groups a chosen identifier where the slot allows it", () => {
     expect(pickOf(slot("dimension", "measure"), id)).toEqual({ column: "id", agg: null });
     expect(pickOf(measure, id)).toEqual({ column: "id", agg: "sum" });
@@ -557,10 +592,12 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
   it("con un solo período no lo nombra; con dos, dice cuál", () => {
     expect(added(true, dataset(range("periodo", true)), "periodo").data?.compare).toEqual({
       against: { kind: "previous_period" },
+      until: "same_point",
     });
     const two = dataset(range("periodo", true), range("alta", true));
     expect(added(true, two, "alta").data?.compare).toEqual({
       against: { kind: "previous_period" },
+      until: "same_point",
       rangeParam: "alta",
     });
   });

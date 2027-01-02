@@ -273,6 +273,24 @@ describe("la conexión y los errores", () => {
     expect(answeredByServer(converted)).toBe(answered);
   });
 
+  it("says what to change when the encryption of both does not match", () => {
+    const help = (code: string, message: string) =>
+      toSourceError(failure(code, message)).help?.text.en;
+    expect(
+      help(
+        "EENCRYPT",
+        "Server did not negotiate encryption, but the 'encrypt' config option is set",
+      ),
+    ).toContain("choose «Do not encrypt»");
+    expect(help("EENCRYPT", "Server requires encryption, set 'encrypt' config option")).toContain(
+      "choose «Encrypt and verify the certificate»",
+    );
+    expect(help("EENCRYPT", "Malformed ENCRYPTION option in PRELOGIN response")).toBeUndefined();
+    expect(help("ESOCKET", "self-signed certificate")).toContain(
+      "choose «Encrypt without verifying»",
+    );
+  });
+
   it("si el servidor contesta varios errores, los dice todos", () => {
     const both = new AggregateError([
       failure("EREQUEST", "Invalid column name 'a'.", 207),

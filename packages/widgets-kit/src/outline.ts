@@ -42,3 +42,32 @@ export function stretch(
     "Z",
   ].join("");
 }
+
+/** One that stands, or a rectangle, with the corners of its ends round or not. */
+export function block(
+  left: number,
+  right: number,
+  from: number,
+  to: number,
+  { top = 0, bottom = 0 }: { readonly top?: number; readonly bottom?: number } = {},
+): string {
+  const most = Math.min(right - left, to - from) / 2;
+  if (most <= 0) return "";
+  const [t, b] = [Math.min(top, most), Math.min(bottom, most)];
+  const corner = (radius: number, x: number, y: number) =>
+    radius > 0
+      ? `A${coordinate(radius)} ${coordinate(radius)} 0 0 1 ${coordinate(x)} ${coordinate(y)}`
+      : "";
+  return [
+    `M${coordinate(left + t)} ${coordinate(from)}`,
+    `H${coordinate(right - t)}`,
+    corner(t, right, from + t),
+    `V${coordinate(to - b)}`,
+    corner(b, right - b, to),
+    `H${coordinate(left + b)}`,
+    corner(b, left, to - b),
+    `V${coordinate(from + t)}`,
+    corner(t, left + t, from),
+    "Z",
+  ].join("");
+}

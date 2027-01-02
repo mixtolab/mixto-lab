@@ -74,17 +74,19 @@ test("a goal, the shares and the quadrants are configured on the page", async ({
   await page.screenshot({ path: test.info().outputPath("gauge.png") });
 
   const shares = chart("Shares");
-  await expect(shares.getByRole("list")).toBeVisible();
+  const names = shares.getByRole("group", { name: es.widgets.percentBars.parts });
+  await expect(names).toBeVisible();
   panel = await configure("Shares", "Barras al 100 %");
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
-  await panel.getByRole("button", { name: "De pie", exact: true }).click();
+  await panel.getByRole("button", { name: "Barras", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Sentido" }).selectOption({ label: "De pie" });
   await page.screenshot({ path: test.info().outputPath("shares.png") });
-  await panel.getByLabel("Lista de series", { exact: true }).click();
-  await expect(shares.getByRole("list")).toHaveCount(0);
+  await panel.getByLabel("Nombres de las partes", { exact: true }).click();
+  await expect(names).toHaveCount(0);
 
   const points = chart("Points");
-  panel = await configure("Points", "Dispersión con cuadrantes");
-  await panel.getByRole("button", { name: "Cuadrantes", exact: true }).click();
+  panel = await configure("Points", "Dispersión");
+  const usual = panel.getByRole("button", { name: "Lo normal", exact: true });
+  if ((await usual.getAttribute("aria-expanded")) === "false") await usual.click();
   await panel.getByRole("textbox", { name: "Nombre arriba a la derecha" }).fill("Estrellas");
   await expect(points.getByText(/Estrellas/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("scatter.png") });
@@ -93,6 +95,6 @@ test("a goal, the shares and the quadrants are configured on the page", async ({
   await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
   await page.reload();
   await expect(chart("Progress").locator("meter")).toHaveCount(1);
-  await expect(chart("Shares").getByRole("list")).toHaveCount(0);
+  await expect(names).toHaveCount(0);
   await expect(chart("Points").getByText(/Estrellas/)).toBeVisible();
 });

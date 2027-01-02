@@ -136,8 +136,8 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
 }
 
 /**
- * The bullet drawing takes the width of its cell without asking it for height: the cell measures
- * what its two grid rows ask, and the bar and the goal line stay inside the drawing.
+ * The bullet drawing takes the width of its cell, and the cell ends where its content does: it
+ * measures at least what its two grid rows ask, and no more than what it says.
  */
 export async function comprobarVineta(page: Page, titulo: string): Promise<void> {
   const caja = celda(page, titulo);
@@ -149,6 +149,11 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
     return {
       alto: r.height,
       minimo: Number.parseFloat(estilo.minHeight),
+      // What is left under the last thing it says, without the padding.
+      libre:
+        r.bottom -
+        Number.parseFloat(estilo.paddingBottom) -
+        Math.max(...[...e.querySelectorAll("*")].map((x) => x.getBoundingClientRect().bottom)),
       // The inner width: without the border (`clientWidth`) and without the padding.
       ancho:
         e.clientWidth -
@@ -157,7 +162,8 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
       dibujo: dibujo?.width ?? 0,
     };
   });
-  expect(medida.alto).toBeCloseTo(medida.minimo, 0);
+  expect(medida.alto).toBeGreaterThanOrEqual(medida.minimo);
+  if (medida.alto > medida.minimo + 1) expect(medida.libre).toBeLessThan(6);
   expect(medida.dibujo).toBeCloseTo(medida.ancho, 0);
 }
 

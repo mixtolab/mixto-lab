@@ -25,15 +25,19 @@ const COLUMNAS = [
  * Twelve days from 1 March 2026, one region per day in rotation (Norte, Sur, Centro). Real sales reach
  * day 9 (10.000 + 1.200 per day); the projection, from the 9th (10.000 + 1.500 per day).
  */
-const VENTAS =
-  "select date '2026-03-01' + n as dia, (array['Norte', 'Sur', 'Centro'])[1 + n % 3] as region, " +
+const REGIONES = ["Norte", "Sur", "Centro"] as const;
+const ventas = (regiones: readonly string[]) =>
+  `select date '2026-03-01' + n as dia, (array[${regiones.map((one) => `'${one}'`).join(", ")}])[1 + n % 3] as region, ` +
   "case when n <= 8 then 10000 + 1200 * n end as venta, case when n >= 8 then 10000 + 1500 * n end as proyeccion, " +
   "6000 + 500 * n as costo, 20 + n as margen from generate_series(0, 11) as n";
 
-/** The installation and a published dataset of sales by day and region. */
-export async function prepararSeries(page: Page): Promise<string> {
+/** The installation and a published dataset of sales by day and region, with those names if given. */
+export async function prepararSeries(
+  page: Page,
+  regiones: readonly [string, string, string] = REGIONES,
+): Promise<string> {
   await completarPrimerArranque(page);
-  await crearFuente(FUENTE, { ventas: VENTAS });
+  await crearFuente(FUENTE, { ventas: ventas(regiones) });
   const conexion = await conectarFuente(page.request, FUENTE, "Ventas de series");
   const creado = await page.request.post(`${API}/datasets`, {
     data: { connectionId: conexion, name: "Ventas por día y región" },

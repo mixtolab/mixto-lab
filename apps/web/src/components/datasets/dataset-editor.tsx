@@ -14,9 +14,15 @@ import { Strip } from "@/components/workbench/strip";
 import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/workbench";
 import type { Messages } from "@/i18n/messages";
 import type { PolicyFormState, StaleFormState } from "@/lib/cache-policy-form";
+import { addedColumn, isStarted, NEW_COLUMN } from "@/lib/calculated-column/making";
 import { createCatalogLookup } from "@/lib/catalog-client";
 import { createDataAccessClient } from "@/lib/data-access-client";
-import { type AccessDraft, EMPTY_ACCESS_DRAFT, unsavedClasses } from "@/lib/data-access-form";
+import {
+  type AccessDraft,
+  EMPTY_ACCESS_DRAFT,
+  effectiveClass,
+  unsavedClasses,
+} from "@/lib/data-access-form";
 import {
   type ChainDatasetDto,
   type ConnectionChoiceDto,
@@ -36,7 +42,14 @@ import {
   type ReadConfirmationAsk,
   type RunFailureDetails,
 } from "@/lib/dataset-client";
-import { changedColumns, shownColumns, withOpenTable } from "@/lib/dataset-table/table-data";
+import { datetimesSeen } from "@/lib/dataset-table/looking";
+import {
+  changedColumns,
+  modelOf,
+  withAddedColumn,
+  withColumnsBack,
+  withOpenTable,
+} from "@/lib/dataset-table/table-data";
 import { exampleOf } from "@/lib/dataset-table/write-value";
 import { leavesPage } from "@/lib/leave-guard";
 import { workspaceHref } from "@/lib/nav";
@@ -54,6 +67,8 @@ import { useAppFormat } from "@/lib/use-format";
 import { PublishImpactDialog, usePublishImpact } from "../publish-impact-dialog";
 import { AccessPanel } from "./access-panel";
 import { CachePolicyForm } from "./cache-policy-form";
+import { MakingStrip, useMakingName } from "./calculated/making-strip";
+import { useMaking } from "./calculated/use-making";
 import { DateReview, withDateUnit } from "./date-unit";
 import { type DetailsFields, DetailsForm } from "./details-form";
 import {
@@ -65,7 +80,7 @@ import {
 import { HistoryPanel } from "./history-panel";
 import { LooksLine, LooksProblem } from "./looks-line";
 import { ParametersPanel } from "./parameters-panel";
-import { ResultsGrid, type TableEnvironment } from "./results-grid";
+import { type GridMaking, ResultsGrid, type TableEnvironment } from "./results-grid";
 import { NoRows, ReadingRows } from "./rows-states";
 import { CacheInfo, RunFailureList, StaleNotice } from "./run-info";
 import { RunParameters } from "./run-parameters";
@@ -101,6 +116,8 @@ type Notice = (
 ) & {
   /** What the app wrote in the query, and what there was: it can be left as it was. */
   rewritten?: Rewritten;
+  /** The columns that were taken out, each with its place: they can be put back. */
+  removed?: readonly (readonly [number, DatasetColumn])[];
 };
 
 interface Rewritten {
@@ -114,6 +131,13 @@ const failureNotice = (key: ErrorKey, failure: Pick<ApiFailure, "run">): Notice 
 
 /** How the table is looked at: only its rows, or also the query they come from. */
 type View = "rows" | "sql";
+
+/** Which query is run: the one being written, or the one readers see. */
+type RunSource = "draft" | "published";
+interface VersionInput {
+  readonly note: string | null;
+  readonly publish: boolean;
+}
 
 /** Why there are no rows to see yet, when nothing failed. */
 type Unread = "empty" | "costs" | "values" | "stopped" | "failed" | "blocked";
@@ -200,7 +224,7 @@ export function DatasetEditor({
   const [staleDraft, setStaleDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<VersionSummaryDto | null>(null);
-  const [runSource, setRunSource] = useState<"draft" | "published">("draft");
+  const [runSource, setRunSource] = useState<RunSource>("draft");
   const offerReview = !versions.length && !definition.columns.length && runSource === "draft";
   /** The parameters of the published version, which are those that hold on running it. */
   const [publishedParameters, setPublishedParameters] = useState<{
@@ -220,6 +244,14 @@ export function DatasetEditor({
   const [unread, setUnread] = useState<Unread | null>(null);
   /** The query those rows come from: with another one written, they are from before. */
   const [readQuery, setReadQuery] = useState<string | null>(null);
+  /** The query the columns of the definition are of: with another one, nobody knows its columns. */
+  const [columnsFrom, setColumnsFrom] = useState<string | null>(() =>
+    initial.draft.dirty || initial.draft.definition.columns.length === 0
+      ? null
+      : initial.draft.query,
+  );
+  /** The version that is saved as soon as the columns of its query are known (ADR 0465). */
+  const [waiting, setWaiting] = useState<VersionInput | null>(null);
   /** What was asked for to bring them. */
   const [readWith, setReadWith] = useState<RowsAsked | null>(null);
   /** What the app just wrote in the query, until its rows are read. */
@@ -242,6 +274,7 @@ export function DatasetEditor({
     ask: ReadConfirmationAsk;
     /** The rows were asked for, not running the query. */
     again: boolean;
+    from: RunSource;
   } | null>(null);
   /** What uses the table. `null`: not known yet. */
   const [usages, setUsages] = useState<readonly TableUsage[] | null>(null);
@@ -272,6 +305,15 @@ export function DatasetEditor({
   const policyDraft = useState<TabDraft<PolicyFormState>>(noDraft);
   const staleCacheDraft = useState<TabDraft<StaleFormState>>(noDraft);
   const savedCopyDraft = useState<TabDraft<SavedFormState>>(noDraft);
+  const { columns: drafted } = definition;
+  const desk = useMaking({
+    read: last,
+    drafted,
+    environment,
+    opens: startColumn,
+    onChange: (next) => changeColumn(next),
+  });
+  const { making, shown } = desk;
   const unsavedPanels: Readonly<Record<TablePanel, boolean>> = {
     access: accessUnsaved > 0,
     reading: policyDraft[0].unsaved || staleCacheDraft[0].unsaved || savedCopyDraft[0].unsaved,
@@ -280,9 +322,19 @@ export function DatasetEditor({
     history: false,
   };
   /** Something would be lost on leaving: of the draft or of a panel. */
-  const unsaved = localDirty || Object.values(unsavedPanels).some(Boolean);
+  const unadded = desk.isNew && making !== null && isStarted(making);
+  const unsaved = localDirty || unadded || Object.values(unsavedPanels).some(Boolean);
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;
+  /** The calculated columns that cannot be worked out with what there is now: with them it is not saved. */
+  const unmade = useMemo(
+    () =>
+      definition.columns.filter(
+        ({ formula }, at) =>
+          formula !== undefined && problems.some(({ path }) => path.startsWith(`columns[${at}].`)),
+      ),
+    [definition.columns, problems],
+  );
   const undeclared = useMemo(
     () => undeclaredParameters(query, definition.parameters),
     [query, definition.parameters],
@@ -417,8 +469,6 @@ export function DatasetEditor({
     return response.value;
   }, [client, datasetId, fail]);
 
-  const { columns: drafted } = definition;
-  const shown = useMemo(() => shownColumns(last?.columns ?? null, drafted), [last, drafted]);
   /**
    * The columns the draft is saved with. Opening the table reads its rows without writing anything:
    * those that are seen are kept with the first thing that is saved, if they are of this query.
@@ -435,7 +485,11 @@ export function DatasetEditor({
       const next = measured === drafted ? definition : { ...definition, columns: [...measured] };
       if (!localDirty && !(onPurpose && JSON.stringify(next) !== saved.definition)) return revision;
       if (!definitionValid) {
-        setNotice({ kind: "error", key: "definitionInvalid" });
+        setNotice(
+          unmade.length === 0
+            ? { kind: "error", key: "definitionInvalid" }
+            : { kind: "error", key: "calculatedInvalid" },
+        );
         return null;
       }
       const response = await client.saveDraft(datasetId, {
@@ -470,6 +524,7 @@ export function DatasetEditor({
       fail,
       localDirty,
       measured,
+      unmade,
       query,
       revision,
       saved.definition,
@@ -515,7 +570,7 @@ export function DatasetEditor({
   const { pending: impact, check: checkImpact, close: closeImpact } = usePublishImpact();
 
   /** `warned`: the person already saw what stops working. */
-  const onSaveVersion = (input: { note: string | null; publish: boolean }, warned = false) =>
+  const onSaveVersion = (input: VersionInput, warned = false) =>
     guarded(async () => {
       const current = await saveDraft(true);
       if (current === null) return;
@@ -546,6 +601,26 @@ export function DatasetEditor({
       );
     });
 
+  /**
+   * A version says which columns its query brings, and what uses the table goes by them: with a query
+   * nobody has run yet, it is run first (ADR 0465).
+   */
+  const onFreeze = (input: VersionInput) => {
+    if (columnsFrom === query) return void onSaveVersion(input);
+    setPublishing(false);
+    setWaiting(input);
+    void run("direct", undefined, false, "draft");
+  };
+  /** It could not be read: what waited for it is not saved, and the screen says why. */
+  const stopWaiting = () => setWaiting(null);
+  // The save goes with the columns that have just arrived, which are only there in the next drawing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it waits for is that the run ends
+  useEffect(() => {
+    if (waiting === null || running || columnsFrom !== query) return;
+    setWaiting(null);
+    void onSaveVersion(waiting);
+  }, [waiting, running, columnsFrom, query]);
+
   const onPublish = (version: VersionSummaryDto, warned = false) =>
     guarded(async () => {
       if (!warned) {
@@ -565,6 +640,7 @@ export function DatasetEditor({
       if (!response.ok) return fail(response);
       setQuery(response.value.query);
       setDefinition(response.value.definition);
+      setColumnsFrom(response.value.definition.columns.length === 0 ? null : response.value.query);
       setRevision(response.value.revision);
       setSaved({
         query: response.value.query,
@@ -623,7 +699,8 @@ export function DatasetEditor({
   }, [client, datasetId, chainVersion, schemaChangeKey]);
 
   // Who sees each column is only asked for when a column is looked at.
-  const wantsAccess = canManageAccess && selected !== null && accessDraft.sheet === null;
+  const wantsAccess =
+    canManageAccess && (selected !== null || making !== null) && accessDraft.sheet === null;
   useEffect(() => {
     if (!wantsAccess) return;
     let live = true;
@@ -643,6 +720,7 @@ export function DatasetEditor({
     setLast(result);
     setReadWith(asked);
     setReadQuery(from);
+    if (from !== null) setColumnsFrom(from);
     setUnread(null);
     setReadAt(
       result.saved
@@ -670,7 +748,9 @@ export function DatasetEditor({
     if (signal.aborted) return;
     setOpening(false);
     if (response.ok) return showRows(response.value, draft.query, asked);
-    if (response.confirm) return setPending({ mode: "direct", ask: response.confirm, again: true });
+    if (response.confirm) {
+      return setPending({ mode: "direct", ask: response.confirm, again: true, from: runSource });
+    }
     if (response.reason === "nothing_kept") return setUnread("costs");
     setUnread(unreadBy(errorKey(response), canManageAccess));
     if (response.status === 404 || response.status === 501) {
@@ -706,18 +786,19 @@ export function DatasetEditor({
     mode: "direct" | "background" = "direct",
     accepted?: { bytesRead: number | null },
     again = false,
+    from: RunSource = runSource,
   ) => {
-    if (working.current) return;
+    if (working.current) return stopWaiting();
     // What was asked for goes before what came on its own.
     abortOpening.current?.abort();
     setOpening(false);
     setNotice(null);
     setPending(null);
-    const parameters =
-      runSource === "draft" ? definition.parameters : await loadPublishedParameters();
+    const parameters = from === "draft" ? definition.parameters : await loadPublishedParameters();
     if (parameters === null) return;
     const built = buildRunParams(parameters, inputs);
     if (built.invalid.length > 0) {
+      stopWaiting();
       return setNotice({
         kind: "error",
         key: "invalidParameters",
@@ -725,6 +806,7 @@ export function DatasetEditor({
       });
     }
     if (built.missing.length > 0) {
+      stopWaiting();
       return setNotice({
         kind: "error",
         key: "missingParameters",
@@ -740,8 +822,8 @@ export function DatasetEditor({
     // Running the query, on the other hand, is how its columns are measured.
     const measures = !again || localDirty;
     try {
-      if (runSource === "draft" && (await saveDraft()) === null) return;
-      const asked: RowsAsked = { datasetId, source: runSource, params: built.params };
+      if (from === "draft" && (await saveDraft()) === null) return stopWaiting();
+      const asked: RowsAsked = { datasetId, source: from, params: built.params };
       const request = {
         ...asked,
         ...(accepted === undefined ? {} : { confirmRead: accepted }),
@@ -758,12 +840,15 @@ export function DatasetEditor({
             );
       if (!response.ok) {
         // The engine asks to confirm the read: nothing ran. What it said is shown and it waits.
-        if (response.confirm) return setPending({ mode, ask: response.confirm, again });
+        if (response.confirm) return setPending({ mode, ask: response.confirm, again, from });
         const rewritten = takeRewritten();
         // Without the query engine (yet) the route does not exist: it is said apart, not as an
         // error.
         setUnread(unreadBy(errorKey(response), canManageAccess));
         const unavailable = response.status === 404 || response.status === 501;
+        // Where nothing can be run, the text is kept all the same: there is no other way to know more.
+        if (unavailable) setColumnsFrom(query);
+        else stopWaiting();
         const key: ErrorKey = unavailable ? "unavailable" : errorKey(response);
         setNotice({
           ...(unavailable
@@ -775,7 +860,7 @@ export function DatasetEditor({
       }
       const result = response.value;
       // Those of the published version say nothing of the query that is being written.
-      showRows(result, runSource === "draft" ? query : null, asked);
+      showRows(result, from === "draft" ? query : null, asked);
       const rewritten = takeRewritten();
       if (rewritten !== null) {
         const rows = result.rows.length;
@@ -790,8 +875,7 @@ export function DatasetEditor({
       // The result columns become those of the dataset (they are saved with the draft) and keep
       // their settings. If they do not fit (more columns than the cap), the definition stays the
       // same.
-      const read =
-        runSource === "draft" ? measuredColumns(result.columns, definition.columns) : null;
+      const read = from === "draft" ? measuredColumns(result.columns, definition.columns) : null;
       if (read) {
         setRenamedColumns(read.adjusted);
         if (offerReview && reviewDates) {
@@ -807,7 +891,7 @@ export function DatasetEditor({
         }
       }
       // Running the published one may mark (or unmark) the schema change on the server.
-      if (runSource === "published") await refreshSchemaChange();
+      if (from === "published") await refreshSchemaChange();
     } finally {
       abortRun.current = null;
       // It ended, well or badly: whatever ran is already in the server history.
@@ -833,24 +917,34 @@ export function DatasetEditor({
   // ── Only some of the rows ────────────────────────────────────────────────────────────
   // They are of the query that was read: with another one written, the whole table is another one.
   const isRead = readWith !== null && (readWith.source === "published" || readQuery === query);
+  const isCalculated = (name: string) =>
+    drafted.some((one) => one.name === name && one.formula !== undefined);
   const looking = useLooks(
-    last,
+    desk.table,
     last?.findable === true && isRead
-      ? (looks, confirmRead, signal) =>
-          client.run(
+      ? async (looks, confirmRead, signal) => {
+          // The source calculates with what the draft says, so that is written first.
+          const ownDraft = looks.some((one) => isCalculated(one.column));
+          if (ownDraft && (await saveDraft()) === null) return null;
+          const answer = await client.run(
             {
               ...readWith,
+              ...(ownDraft ? { source: "draft" as const } : {}),
               looks,
+              datetimes: desk.table === null ? {} : datetimesSeen(desk.table),
               skipDateReview: true,
               ...(confirmRead === undefined ? {} : { confirmRead }),
             },
             signal,
-          )
+          );
+          return answer.ok ? { ...answer, value: desk.over(answer.value) } : answer;
+        }
       : null,
   );
   const looks: Looks = {
     ...looking,
     choose: (at, next) => {
+      desk.close();
       setSelected(null);
       looking.choose(at, next);
     },
@@ -935,6 +1029,10 @@ export function DatasetEditor({
 
   // A source error with help says what to do: it replaces the general text of its class.
   const noticeText = (n: Notice): string => {
+    if ("key" in n && n.key === "calculatedInvalid") {
+      const names = format.list(unmade.map((one) => one.label ?? one.name));
+      return t("notices.calculatedInvalid", { count: unmade.length, names });
+    }
     if (!("error" in n)) return t(`notices.${n.key}`, n.values);
     return n.run?.help ? helpText(n.run.help, locale) : t(`errors.${n.error}`);
   };
@@ -962,14 +1060,87 @@ export function DatasetEditor({
           }),
     [datasets, datasetId, connectionName, connectorId],
   );
+  const named = useMakingName();
+  const madeName = making === null ? null : named(making, desk.in.columns, environment.locale);
+  const ownName = desk.isNew ? (madeName?.name ?? null) : null;
+  const added = desk.isNew ? (making?.column ?? null) : null;
   const tables = useMemo(
-    () => withOpenTable(datasets, { id: datasetId, name: dataset.name, columns: shown, source }),
-    [datasets, datasetId, dataset.name, shown, source],
+    () =>
+      withOpenTable(datasets, {
+        id: datasetId,
+        name: dataset.name,
+        // The one that is being made is already among them.
+        columns: added === null ? shown : [...shown, { ...added, label: ownName }],
+        source,
+      }),
+    [datasets, datasetId, dataset.name, shown, added, ownName, source],
   );
-  const column = shown.find((one) => one.name === selected) ?? null;
+  const model = modelOf(models, datasetId);
+  const column = making === null ? (shown.find((one) => one.name === selected) ?? null) : null;
   // A chosen column is what the line talks about; what is looked at goes on being so.
-  const isLooking = column === null && looks.chosen.length > 0;
-  const choose = (name: string) => setSelected((before) => (before === name ? null : name));
+  const isLooking = making === null && column === null && looks.chosen.length > 0;
+  const goTo = (name: string) => {
+    const own = shown.find((one) => one.name === name);
+    if (own?.formula === undefined) {
+      desk.close();
+      return setSelected((before) => (before === name ? null : name));
+    }
+    setSelected(null);
+    looking.clear();
+    desk.openOn(own);
+  };
+  /** A column was touched, over its rows or in the list: it goes where one waits for it, or it is gone to. */
+  const choose = (name: string) => {
+    if (name === NEW_COLUMN || name === making?.of) return;
+    if (desk.takes) return desk.serves(name) === true ? desk.place(name) : undefined;
+    if (!desk.isNew) goTo(name);
+  };
+  const startColumnHere = () => {
+    setSelected(null);
+    setPanel(null);
+    looking.clear();
+    desk.start();
+  };
+  const addColumn = () => {
+    if (making === null) return;
+    const next = addedColumn(making, madeName?.name ?? "", shown);
+    if (next === null) return;
+    setDefinition((before) => ({
+      ...before,
+      columns: withAddedColumn(before.columns, shown, next),
+    }));
+    desk.close();
+  };
+  const removeColumns = (names: readonly string[]) => {
+    const removed = drafted.flatMap((one, at) =>
+      names.includes(one.name) ? [[at, one] as const] : [],
+    );
+    setDefinition((before) => ({
+      ...before,
+      columns: before.columns.filter((one) => !names.includes(one.name)),
+    }));
+    desk.close();
+    const labels = removed.map(([, one]) => one.label ?? one.name);
+    setNotice({
+      kind: "ok",
+      key: "columnsRemoved",
+      values: { count: labels.length, names: format.list(labels) },
+      removed,
+    });
+  };
+  const gridMaking: GridMaking | null =
+    making === null
+      ? null
+      : {
+          name: desk.name,
+          label: madeName?.name ?? "",
+          stale: desk.reading?.problem != null,
+          fresh: desk.fresh,
+          uses: desk.uses,
+          serves: desk.serves,
+          onTouch: desk.takes || !desk.isNew ? choose : null,
+          only: desk.only,
+        };
   const changeColumn = (next: DatasetColumn) =>
     setDefinition((before) => ({
       ...before,
@@ -977,8 +1148,13 @@ export function DatasetEditor({
     }));
   const accessOf = (name: string): ColumnAccess | null => {
     if (accessDraft.sheet === null) return null;
-    const stored = accessDraft.sheet.columns.find((one) => one.column === name)?.class;
-    return accessDraft.choices.get(name) ?? stored ?? "normal";
+    const { sheet, choices } = accessDraft;
+    return effectiveClass(
+      name,
+      added === null ? shown : [...shown, added],
+      (one) =>
+        choices.get(one) ?? sheet.columns.find((rule) => rule.column === one)?.class ?? "normal",
+    );
   };
   const stopping = cancelling || (background !== null && background.jobId === null);
   const stopReading = () => {
@@ -1018,9 +1194,12 @@ export function DatasetEditor({
         })
       : [];
 
+  const [firstUnmade] = unmade;
+  const ofUnmade = notice !== null && "key" in notice && notice.key === "calculatedInvalid";
   const notices = (
     <>
-      {notice ? (
+      {/* Once they are mended there is nothing left to say. */}
+      {notice && !(ofUnmade && firstUnmade === undefined) ? (
         <div
           role={notice.kind === "error" ? "alert" : "status"}
           className={`flex items-start gap-3 rounded-theme border px-3 py-2 text-body ${notice.kind === "error" ? "border-danger text-danger" : ""}`}
@@ -1029,6 +1208,31 @@ export function DatasetEditor({
             <span>{noticeText(notice)}</span>
             {"run" in notice && notice.run ? <RunFailureList run={notice.run} /> : null}
           </div>
+          {ofUnmade && firstUnmade !== undefined && making?.of !== firstUnmade.name ? (
+            <button
+              type="button"
+              onClick={() => goTo(firstUnmade.name)}
+              className={`${buttonSecondary} h-8 px-3`}
+            >
+              {t("calculated.see", { name: firstUnmade.label ?? firstUnmade.name })}
+            </button>
+          ) : null}
+          {notice.removed === undefined ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                const { removed = [] } = notice;
+                setNotice(null);
+                setDefinition((before) => ({
+                  ...before,
+                  columns: withColumnsBack(before.columns, removed),
+                }));
+              }}
+              className={`${buttonSecondary} h-8 px-3`}
+            >
+              {table("looking.undo")}
+            </button>
+          )}
           {notice.rewritten !== undefined && notice.rewritten.after === query ? (
             <button
               type="button"
@@ -1062,7 +1266,7 @@ export function DatasetEditor({
           className="flex flex-col gap-2 rounded-theme border border-warning px-3 py-3 text-body"
         >
           <p>{t("restore.warning", { number: pendingRestore.number })}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void restore(pendingRestore, true)}
@@ -1090,6 +1294,7 @@ export function DatasetEditor({
           ask={pending.ask}
           onCancel={() => {
             setPending(null);
+            stopWaiting();
             if (last === null) setUnread("costs");
             // Without reading it, the table goes on being the one that is seen.
             const own = rewriting.current;
@@ -1097,7 +1302,12 @@ export function DatasetEditor({
             if (own !== null && own.after === query) setQuery(own.before);
           }}
           onConfirm={() =>
-            void run(pending.mode, { bytesRead: pending.ask.estimatedBytesRead }, pending.again)
+            void run(
+              pending.mode,
+              { bytesRead: pending.ask.estimatedBytesRead },
+              pending.again,
+              pending.from,
+            )
           }
         />
       ) : null}
@@ -1161,17 +1371,21 @@ export function DatasetEditor({
               <>
                 {last === null ? null : (
                   <>
-                    <span className="numeric">
+                    <span className="numeric @max-[26rem]/bar:sr-only">
                       {table(last.truncated ? "firstRows" : "rowCount", {
                         rows: last.rows.length,
                         written: format.number(last.rows.length),
                       })}
                     </span>
-                    <span aria-hidden>·</span>
+                    <span aria-hidden className="@max-[26rem]/bar:hidden">
+                      ·
+                    </span>
                   </>
                 )}
                 <span data-testid="draft-state">
-                  {localDirty ? (
+                  {unadded ? (
+                    <UnsavedMark>{t("header.unadded")}</UnsavedMark>
+                  ) : localDirty ? (
                     <UnsavedMark>{t("header.unsaved")}</UnsavedMark>
                   ) : unsavedPanel !== null ? (
                     <button type="button" onClick={() => setPanel(unsavedPanel)}>
@@ -1185,10 +1399,10 @@ export function DatasetEditor({
                     t("header.saved")
                   )}
                 </span>
-                <span aria-hidden className="max-sm:hidden">
+                <span aria-hidden className="@max-[36rem]/bar:hidden">
                   ·
                 </span>
-                <span className="max-sm:sr-only">
+                <span className="@max-[36rem]/bar:sr-only">
                   {dataset.published
                     ? t("header.published", { number: dataset.published.number })
                     : t("header.unpublished")}
@@ -1233,7 +1447,11 @@ export function DatasetEditor({
               open={publishing}
               onOpenChange={setPublishing}
               trigger={
-                <button type="button" disabled={busy || !publishable} className={buttonPrimary}>
+                <button
+                  type="button"
+                  disabled={busy || waiting !== null || !publishable}
+                  className={buttonPrimary}
+                >
                   {t("actions.publish")}
                 </button>
               }
@@ -1241,7 +1459,7 @@ export function DatasetEditor({
               <SaveVersionForm
                 busy={busy}
                 publishedChanged={draftMeta.publishedChanged}
-                onSave={(input) => void onSaveVersion(input)}
+                onSave={onFreeze}
               />
             </Popover>
           </WorkbenchBar>
@@ -1252,7 +1470,7 @@ export function DatasetEditor({
             datasetId={datasetId}
             datasets={tables}
             models={models}
-            selected={selected}
+            selected={making === null ? selected : (making.of ?? NEW_COLUMN)}
             onSelect={choose}
             onClose={() => setListed(false)}
           />
@@ -1265,61 +1483,84 @@ export function DatasetEditor({
         listName={data("label")}
         covered={panel !== null}
         strip={
-          <Strip
-            whole={isLooking}
-            label={
-              isLooking
-                ? table("looking.looking")
-                : column === null
-                  ? table("aboutTable")
-                  : table("aboutColumn", { name: column.label ?? column.name })
-            }
-          >
-            {isLooking ? (
-              <LooksLine
-                looks={looks}
-                shown={shown}
-                environment={environment}
-                keeping={busy || running}
-                onKeep={
-                  isRead && readQuery === query && looks.named ? () => void keepLooked() : null
-                }
-              />
-            ) : column === null ? (
-              <TableSentence
-                slug={slug}
-                source={source}
-                reads={reads}
-                values={definition.parameters.length}
-                undeclared={undeclared.length}
-                usages={usages}
-                readAt={
-                  readAt === null
-                    ? null
-                    : format.relative(readAt, new Date(Math.max(now.getTime(), readAt.getTime())))
-                }
-                running={running || opening}
-                cancelling={stopping}
-                open={panel}
-                onOpen={openPanel}
-                onRead={() => void run("direct", undefined, true)}
-                onCancel={stopReading}
-              />
-            ) : (
-              <ColumnSentence
-                column={column}
-                repeated={shown.filter((one) => one.name === column.name).length > 1}
-                example={exampleOf(last, shown, column, environment)}
-                access={canManageAccess ? accessOf(column.name) : null}
-                running={running || opening}
-                cancelling={stopping}
-                onCancel={stopReading}
-                onAccess={() => openPanel("access")}
-                onChange={changeColumn}
-                onDone={() => setSelected(null)}
-              />
-            )}
-          </Strip>
+          making !== null && madeName !== null ? (
+            <MakingStrip
+              key={making.of ?? NEW_COLUMN}
+              desk={desk}
+              environment={environment}
+              name={madeName.name}
+              proposed={madeName.proposed}
+              slug={slug}
+              datasetId={datasetId}
+              model={model}
+              access={canManageAccess && desk.name !== null ? accessOf(desk.name) : null}
+              onAccess={() => openPanel("access")}
+              onAdd={addColumn}
+              onRemove={removeColumns}
+            />
+          ) : (
+            <Strip
+              whole={isLooking}
+              label={
+                isLooking
+                  ? table("looking.looking")
+                  : column === null
+                    ? table("aboutTable")
+                    : table("aboutColumn", { name: column.label ?? column.name })
+              }
+            >
+              {isLooking ? (
+                <LooksLine
+                  looks={looks}
+                  shown={shown}
+                  environment={environment}
+                  keeping={busy || running}
+                  onKeep={
+                    isRead &&
+                    readQuery === query &&
+                    looks.named &&
+                    // The query does not know what is calculated after it.
+                    !looks.chosen.some((one) => isCalculated(one.of.column))
+                      ? () => void keepLooked()
+                      : null
+                  }
+                />
+              ) : column === null ? (
+                <TableSentence
+                  slug={slug}
+                  source={source}
+                  reads={reads}
+                  values={definition.parameters.length}
+                  undeclared={undeclared.length}
+                  usages={usages}
+                  readAt={
+                    readAt === null
+                      ? null
+                      : format.relative(readAt, new Date(Math.max(now.getTime(), readAt.getTime())))
+                  }
+                  running={running || opening}
+                  cancelling={stopping}
+                  open={panel}
+                  onOpen={openPanel}
+                  onRead={() => void run("direct", undefined, true)}
+                  onCancel={stopReading}
+                />
+              ) : (
+                <ColumnSentence
+                  column={column}
+                  repeated={shown.filter((one) => one.name === column.name).length > 1}
+                  example={exampleOf(desk.table, desk.all, column, environment)}
+                  access={canManageAccess ? accessOf(column.name) : null}
+                  running={running || opening}
+                  cancelling={stopping}
+                  onCancel={stopReading}
+                  onAccess={() => openPanel("access")}
+                  onChange={changeColumn}
+                  onDone={() => setSelected(null)}
+                />
+              )}
+            </Strip>
+          )
         }
         side={
           panel === null ? null : (
@@ -1385,7 +1626,7 @@ export function DatasetEditor({
                       draftColumns={definition.columns}
                       draft={accessDraft}
                       onDraft={setAccessDraft}
-                      chosen={selected}
+                      chosen={making?.of ?? selected}
                     />
                   ) : null}
                   {panel === "reading" ? (
@@ -1434,7 +1675,7 @@ export function DatasetEditor({
           )
         }
       >
-        <div className="flex min-w-0 flex-col lg:h-full">
+        <div className="flex min-w-0 flex-col max-lg:flex-1 lg:h-full">
           <div className="flex shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 empty:hidden lg:max-h-2/5">
             {notices}
           </div>
@@ -1531,15 +1772,16 @@ export function DatasetEditor({
               </button>
             </form>
           ) : null}
-          <div className="relative min-h-0 max-lg:h-[70dvh] lg:flex-1">
+          <div className="relative min-h-0 flex-1 max-lg:min-h-60">
             {last !== null && looks.base !== null ? (
-              <div className={`h-full ${running || looks.seeking ? "opacity-50" : ""}`}>
+              <div className={`absolute inset-0 ${running || looks.seeking ? "opacity-50" : ""}`}>
                 <ResultsGrid
-                  columns={looks.base.columns}
-                  shown={shown}
-                  rows={looks.base.rows}
-                  sample={last.rows}
-                  looks={looks}
+                  table={looks.base}
+                  shown={desk.all}
+                  {...(desk.table === null ? {} : { sample: desk.table })}
+                  looks={making === null ? looks : null}
+                  making={gridMaking}
+                  {...(running || opening ? {} : { onAdd: startColumnHere })}
                   environment={environment}
                   selected={selected}
                   onSelect={choose}

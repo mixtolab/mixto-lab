@@ -147,7 +147,8 @@ test("the page just made is already in the menu, and the bar above says where on
     "aria-current",
     "page",
   );
-  await expect(page.getByRole("banner").getByText("Metas del trimestre")).toBeVisible();
+  // The page brings its own bar (ADR 0421): its name is there, and only once.
+  await expect(page.getByRole("heading", { level: 1, name: "Metas del trimestre" })).toBeVisible();
 });
 
 test("the stores have their place before the data arrive, and keep it", async ({ page }) => {

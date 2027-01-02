@@ -11,6 +11,16 @@ export type OwnColumns = Readonly<Record<string, QuestionColumn>>;
 /** Whether a name is that of one of these columns, and not one of the model. */
 export const isOwnName = (name: string): boolean => name.startsWith("_");
 
+/** By which column of its table the values of a column go, as a cut of it says (ADR 0462). */
+export const dataModelOrderOf = (
+  model: DataModel,
+  table: string,
+  column: string,
+): string | undefined =>
+  Object.values(model.dimensions).find(
+    (cut) => cut.table === table && cut.column === column && cut.orderBy !== undefined,
+  )?.orderBy;
+
 /**
  * The model with those columns declared. Their names start with `_`, which no name of a model does:
  * nothing it declares is replaced. `moments`: the dates whose values turned out to bring their zone,
@@ -37,7 +47,14 @@ export function withOwnColumns(
       const { column, label = column } = one;
       // How a date is read is of the column, not of who draws it: what the model says holds.
       const said = kindOf(table, column) ?? (moments.has(ownDateKey(one)) ? "instant" : "local");
-      dimensions[name] = { label, table, column, ...(one.date === true ? { date: said } : {}) };
+      const order = one.date === true ? undefined : dataModelOrderOf(model, table, column);
+      dimensions[name] = {
+        label,
+        table,
+        column,
+        ...(one.date === true ? { date: said } : {}),
+        ...(order === undefined ? {} : { orderBy: order }),
+      };
       continue;
     }
     const { overTime } = one;
