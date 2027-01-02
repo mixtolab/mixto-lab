@@ -1,7 +1,7 @@
 /** What the thing a widget compares with is called, by itself and with the name of a series. */
 import type { WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
-import { comparedNames, periodName } from "./compared-name";
+import { comparedNames, periodName, periodNames } from "./compared-name";
 import { writers } from "./numbers";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
@@ -27,7 +27,7 @@ const compared: WidgetResult = {
     },
   } as unknown as NonNullable<WidgetResult["comparison"]>,
 };
-const said = (key: string, values: Record<string, string> = {}) =>
+const said = (key: string, values: Record<string, unknown> = {}) =>
   `${key.split(".").at(-1)}: ${values.series ?? ""} ${values.name ?? ""}`.trim();
 
 describe("what it is compared with", () => {
@@ -51,6 +51,26 @@ describe("what it is compared with", () => {
       name: "Mar 2030",
       lead: "Mar 2030",
       whole: true,
+    });
+  });
+
+  it("two whole months say their year only if they are of two", () => {
+    const { comparison } = compared;
+    if (comparison === undefined || "failed" in comparison) throw new Error("it compares");
+    const against = (from: string, to: string): WidgetResult => ({
+      ...compared,
+      comparison: {
+        ...comparison,
+        periods: { ...comparison.periods, comparison: { from, to } },
+      } as typeof comparison,
+    });
+    expect(periodNames(against("2031-02-01", "2031-02-28"), write)).toEqual({
+      current: "Mar",
+      compared: "Feb",
+    });
+    expect(periodNames(against("2030-03-01", "2030-03-31"), write)).toEqual({
+      current: "Mar 2031",
+      compared: "Mar 2030",
     });
   });
 

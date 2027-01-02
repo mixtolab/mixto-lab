@@ -126,7 +126,10 @@ export function sayerOf({
   const ownNow = chosen.nowName.trim();
   const now = ownNow || (dates?.current ?? called);
   const briefNow = ownNow || (dates === null ? called : figures("now"));
-  const briefBefore = period?.name ?? "";
+  // Beside «current», what it is compared with says how long before it is, and not its dates.
+  const briefBefore =
+    (dates === null ? period : periodName(main, false, write, figures, chosen.comparedName.trim()))
+      ?.name ?? "";
   const before = chosen.comparedName.trim() || (dates?.compared ?? briefBefore);
   const total = chosen.totalLabel.trim() || shared("whole", { kind: reading.kind });
   const versus = (what: string) => shared("versus", { value: what });

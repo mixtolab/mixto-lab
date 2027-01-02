@@ -4,6 +4,8 @@ import type { WrittenIn } from "@mixto/core/format";
 
 export interface PeriodText {
   readonly text: string;
+  /** Without its year, for where it is not needed; of whole years, the same. */
+  readonly bare: string;
   /** It is a year or some months, whole: «in 2025», and not «from the 3rd to the 9th». */
   readonly whole: boolean;
 }
@@ -26,17 +28,22 @@ export function periodText(
 ): PeriodText {
   const calendar = calendarWriter(writtenIn);
   if (Number.isNaN(Date.parse(to)) || from.slice(8) !== "01" || !endsMonth(to)) {
-    return { text: calendar.range(from, to, true), whole: false };
+    return {
+      text: calendar.range(from, to, true),
+      bare: calendar.range(from, to, false),
+      whole: false,
+    };
   }
   const [first, last] = [calendar.year(from), calendar.year(to)];
   if (from.slice(5, 7) === "01" && to.slice(5, 7) === "12") {
-    return { text: first === last ? first : `${first}–${last}`, whole: true };
+    const years = first === last ? first : `${first}–${last}`;
+    return { text: years, bare: years, whole: true };
   }
-  return {
-    text:
-      first === last
-        ? `${monthsText(calendar, from, to)} ${first}`
-        : `${monthsText(calendar, from, from)} ${first} – ${monthsText(calendar, to, to)} ${last}`,
-    whole: true,
-  };
+  if (first === last) {
+    const months = monthsText(calendar, from, to);
+    return { text: `${months} ${first}`, bare: months, whole: true };
+  }
+  const [start, end] = [from, to].map((day) => monthsText(calendar, day, day));
+  const both = `${start} ${first} – ${end} ${last}`;
+  return { text: both, bare: both, whole: true };
 }
