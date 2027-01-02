@@ -7,10 +7,10 @@ import type { Letter } from "./room";
 import type { Compared, Written } from "./say";
 
 /** A table says what each of its columns is called and what goes in each of its places. */
-export interface Tells<Key extends string = ColumnKey> {
+export interface Tells<Key extends string = ColumnKey, One = Compared> {
   readonly head: (column: Key) => string;
   readonly brief: (column: Key) => string;
-  readonly cell: (column: Key, one: Compared) => Written;
+  readonly cell: (column: Key, one: One) => Written;
 }
 
 export interface Planned<Key extends string = ColumnKey> {
@@ -41,14 +41,15 @@ interface Told<Key> {
  * The columns that were chosen and have something to say, in every way they can be written: from the
  * one that says the most to the one that takes the least.
  */
-export function planned<Key extends string = ColumnKey>(
+export function planned<Key extends string = ColumnKey, One = Compared>(
   chosen: readonly { readonly says: Key; readonly name: string }[],
-  lines: readonly Compared[],
-  say: Tells<Key>,
+  lines: readonly One[],
+  say: Tells<Key, One>,
   letters: { readonly row: Letter; readonly small: Letter; readonly caption: Letter },
   unit: number,
-  /** What goes out first when there is no room. */
+  /** What goes out first when there is no room, and what is ordered by touching its head. */
   spared: readonly string[] = SPARED,
+  sorted: readonly string[] = Object.keys(SORTED_BY),
 ): readonly (readonly Planned<Key>[])[] {
   const told = chosen.flatMap(({ says, name }): Told<Key>[] => {
     const texts = lines.map((one) => say.cell(says, one).text);
@@ -59,7 +60,9 @@ export function planned<Key extends string = ColumnKey>(
     return [{ key: says, heads: [name || say.head(says), name || say.brief(says)], width }];
   });
   return lighter(told, spared).flatMap((columns) => {
-    const ways = ([0, 1] as const).map((way) => withHeads(columns, way, letters.caption, unit));
+    const ways = ([0, 1] as const).map((way) =>
+      withHeads(columns, way, letters.caption, unit, sorted),
+    );
     return columns.every(({ heads: [long, short] }) => long === short) ? ways.slice(0, 1) : ways;
   });
 }
@@ -86,6 +89,7 @@ function withHeads<Key extends string>(
   way: 0 | 1,
   letter: Letter,
   unit: number,
+  sorted: readonly string[],
 ): readonly Planned<Key>[] {
   const made = columns.map(({ key, heads, width }, at) => {
     const head = heads[way];
@@ -95,7 +99,7 @@ function withHeads<Key extends string>(
     if (column.joins) return column;
     const after = made.slice(at + 1).findIndex(({ joins }) => !joins);
     const group = made.slice(at, after < 0 ? undefined : at + 1 + after);
-    const sorts = column.key in SORTED_BY ? letter.widthOf(ARROW) : 0;
+    const sorts = sorted.includes(column.key) ? letter.widthOf(ARROW) : 0;
     const spare = widthOf(group, unit) - AIR * unit;
     const more = Math.max(0, Math.ceil(letter.widthOf(column.head) + sorts) - spare);
     return { ...column, width: column.width + more };

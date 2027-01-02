@@ -114,6 +114,15 @@ describe("what is known of some parts once they are laid out", () => {
     }));
     expect(all.now).toBeNull();
   });
+
+  it("whoever draws it knows whether the page keeps what is chosen, and which row it is", () => {
+    const held = heldOf(GIVEN, { interactions: listening("Harbor") });
+    expect(held.kept).toBe(true);
+    expect([0, 1, 2, 3].map(held.isOnPage)).toEqual([false, true, false, false]);
+    const alone = heldOf(GIVEN);
+    expect(alone.kept).toBe(false);
+    expect(alone.isOnPage(1)).toBe(false);
+  });
 });
 
 it("there is nothing to draw without a part above zero", () => {

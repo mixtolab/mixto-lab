@@ -96,9 +96,17 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
 
   const treemap = chart("Areas");
   panel = await configure("Areas", "Árbol de rectángulos");
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
-  await panel.getByRole("combobox", { name: "Qué dice cada rectángulo" }).selectOption("share");
-  await expect(treemap.locator("canvas").first()).toBeVisible();
+  await unfold("Rectángulos");
+  const tiles = treemap.getByRole("group", { name: es.widgets.treemap.label });
+  await expect(tiles).toBeVisible();
+  await expect(tiles).not.toContainText("%");
+  // What each one says is a list: the value goes out and its share comes in.
+  await panel.getByRole("button", { name: "La cifra", exact: true }).click();
+  const said = panel.getByRole("group", { name: "Cifra de cada uno", exact: true });
+  await said
+    .getByRole("combobox", { name: "Qué dice" })
+    .selectOption({ label: "Su parte del total" });
+  await expect(tiles).toContainText("%");
   await page.screenshot({ path: test.info().outputPath("treemap.png") });
 
   const heatmap = chart("Crossing");

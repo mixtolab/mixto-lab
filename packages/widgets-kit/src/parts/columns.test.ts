@@ -53,6 +53,40 @@ describe("the columns of a table", () => {
   });
 });
 
+it("the columns of another table go out in the order it says, and only its own are sorted", () => {
+  const say = {
+    head: (key: "age" | "wait") => (key === "age" ? "Age" : "Wait"),
+    brief: (key: "age" | "wait") => key,
+    cell: (key: "age" | "wait", one: { readonly age: string; readonly wait: string }) => ({
+      text: one[key],
+      tone: "plain" as const,
+      word: null,
+    }),
+  };
+  const ways = (spared: readonly string[], sorted: readonly string[]) =>
+    planned(
+      [
+        { says: "age", name: "" },
+        { says: "wait", name: "" },
+      ],
+      [{ age: "7", wait: "3" }],
+      say,
+      letters,
+      4,
+      spared,
+      sorted,
+    );
+  const last = (spared: readonly string[]) =>
+    ways(spared, [])
+      .filter((columns) => columns.length === 1)
+      .map(([only]) => only?.key)[0];
+  expect(last(["age"])).toBe("wait");
+  expect(last(["wait"])).toBe("age");
+  const wide = (sorted: readonly string[]) => ways([], sorted)[0]?.map(({ width }) => width) ?? [];
+  expect(wide(["age"])[0]).toBeGreaterThan(wide([])[0] ?? 0);
+  expect(wide(["age"])[1]).toBe(wide([])[1]);
+});
+
 describe("the room of a name", () => {
   const { row } = letters;
   it("is that of all of it in one line, and in two that of the best place to break it", () => {

@@ -163,9 +163,14 @@ const reader = (options: unknown) => ({
   items: (name: string, max: number) => itemsOf(option(options, name), max),
 });
 
-/** What the viewer delivers already validated, with its own value if one is missing. */
-export function readPartsOptions(options: unknown): PartsOptions {
-  const of = PARTS_DEFAULTS;
+/**
+ * What the viewer delivers already validated, with its own value if one is missing: `of`, those of
+ * the widget, when it starts with others.
+ */
+export function readPartsOptions(
+  options: unknown,
+  of: PartsOptions = PARTS_DEFAULTS,
+): PartsOptions {
   const { pick, yes, word, count, items } = reader(options);
   return {
     ...formOf(options),

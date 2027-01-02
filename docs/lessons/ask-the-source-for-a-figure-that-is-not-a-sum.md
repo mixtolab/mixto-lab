@@ -18,6 +18,6 @@ layer: the library adds up the rectangle around all the others by itself, and sa
 puts rows together is tried with an average, a ratio, a distinct count and a sum.
 
 **Guarded by.** `packages/widgets-kit/src/wholes.test.ts`, `packages/widget-donut/src/component.test.tsx`,
-`packages/widget-treemap/src/component.test.tsx`, `packages/widget-percent-bars/src/model.test.ts`,
+`packages/widget-treemap/src/component.test.tsx`, `packages/widget-percent-bars/src/shape.test.ts`,
 `packages/widget-bar-chart/src/component.test.tsx`, `packages/charts/src/exact-values.test.ts` and
 `apps/web/src/server/page-data.test.ts`.

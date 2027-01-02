@@ -40,9 +40,9 @@ const widget = (
 });
 const sum = (field: string) => ({ name: field, agg: "sum", field });
 
-async function open(page: Page) {
+async function open(page: Page, others: readonly object[] = [], variables = {}) {
   const dataset = await prepararSeries(page);
-  const { pageId } = await crearPagina(page, dataset, "touch", [
+  const widgets = [
     widget("regions", "table", 9, "Regions", 0, {
       shape: { groupBy: ["region"], measures: [sum("costo"), sum("margen")] },
       slots: { columns: ["region", "costo", "margen"] },
@@ -51,7 +51,9 @@ async function open(page: Page) {
       shape: { groupBy: ["dia"], measures: [sum("costo")] },
       slots: { label: ["dia"], value: ["costo"] },
     }),
-  ]);
+    ...others,
+  ];
+  const { pageId } = await crearPagina(page, dataset, "touch", widgets, true, variables);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "Regions") })
@@ -87,6 +89,55 @@ test("a tick in the panel makes the touched row filter another widget, and touch
   await south.click();
   await expect(days).toHaveCount(10);
   await expect(south).toHaveAttribute("aria-pressed", "false");
+});
+
+/**
+ * With a filter of the same on the page, touching a row had its own: two values of the same, one of
+ * them out of sight, and choosing another in the filter left the page empty (ADR 0473).
+ */
+test("touching a row chooses in the filter the page already has", async ({ page }) => {
+  const filter = {
+    ...widget("filter", "control-select", 1, "Region", 7, {
+      shape: { groupBy: ["region"], sort: [{ field: "region", direction: "asc" }] },
+      slots: { value: ["region"] },
+    }),
+    interactions: [{ on: "change", action: "set_variable", variable: "where" }],
+  };
+  await open(page, [filter], { where: { type: "text", label: "Region", default: null } });
+  await openTool(page, es.pages.strip.look);
+  const panel = page.getByRole("region", { name: t.label.replace("{name}", "Tabla") });
+  const touch = panel.getByRole("button", { name: TOUCH, exact: true });
+  if ((await touch.getAttribute("aria-expanded")) === "false") await touch.click();
+  // It filters nothing yet: the filter was written by hand, and the list is connected from here.
+  await panel.getByRole("checkbox", { name: "Days", exact: true }).check();
+  await panel
+    .getByRole("switch", { name: t.touchRow.moves.replace("{filter}", "Region"), exact: true })
+    .check();
+  await page.screenshot({ path: test.info().outputPath("panel.png") });
+  await page.getByRole("button", { name: editor.save, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
+  await page.getByRole("button", { name: editor.publish, exact: true }).click();
+  await page.getByRole("link", { name: editor.open }).click();
+  await expect(page).toHaveURL(`/w/${ESPACIO.direccion}/p/touch`);
+
+  const region = (name: string) => page.getByRole("region", { name, exact: true });
+  const days = region("Days").getByRole("listitem");
+  const rows = region("Regions").locator("tr[data-row]");
+  const chosen = page.getByRole("button", { name: /^Region: / });
+  const south = region("Regions").getByRole("button", { name: /^Sur/ });
+  await expect(days).toHaveCount(10);
+  await south.click();
+  await expect(days).toHaveCount(4);
+  await expect(chosen).toHaveAccessibleName("Region: Sur");
+  await expect(rows).toHaveCount(3);
+  await page.screenshot({ path: test.info().outputPath("moved.png") });
+  // Touching another changes that same one, and the page is not left empty.
+  await region("Regions")
+    .getByRole("button", { name: /^Norte/ })
+    .click();
+  await expect(south).toHaveAttribute("aria-pressed", "false");
+  await expect(chosen).toHaveAccessibleName("Region: Norte");
+  await expect(days).not.toHaveCount(0);
 });
 
 test("a cut added to a table with figures is read before them, also if the table is narrow", async ({

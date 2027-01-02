@@ -154,6 +154,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     not: declared.not,
     orCompared: declared.orCompared,
     orOf: declared.orOf,
+    orFilled: declared.orFilled,
     or: declared.or && condition(declared.or),
   });
   const grayOf = (path: string) => {
@@ -166,6 +167,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     label: panel.labels?.[path] ?? version.optionLabels[path] ?? { es: path, en: path },
     valueLabels: version.valueLabels[valuePath] ?? {},
     when: conditionsOf(panel.when?.[path]).map(condition),
+    filled: panel.filled?.[path] ?? null,
     gray: grayOf(path),
     empty: panel.empty?.[path] ?? null,
   });

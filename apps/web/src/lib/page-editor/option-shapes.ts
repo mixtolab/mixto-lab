@@ -60,7 +60,8 @@ function shapeFor(widget: Dict, type: EditorWidgetType, ask: EditorAsk): Dict | 
   const data = record(widget.data);
   const [shape, main] = [record(data.shape), record(data.slots)];
   const worth = (option: string) => worthOf(widget, type.panel, option);
-  const about = { compared: isCompared(widget) };
+  const fieldsIn = (slot: string) => list(main[slot]).length;
+  const about = { compared: isCompared(widget), fieldsIn };
   if (!ask.when.every((condition) => conditionHolds(condition, worth, about))) return null;
   const groups = list(shape.groupBy);
   const isGroup = (field: unknown) => groups.some((entry) => grouped(entry) === field);

@@ -144,6 +144,11 @@ export function useParts({
     setMarked,
     setTold,
     told,
+    /** What was touched here, when the page does not keep it. */
+    local,
+    /** The page keeps what is chosen, and it says it. */
+    kept,
+    isOnPage: (row: number): boolean => rows?.isChosen(main?.rows[at(row).row] ?? []) ?? false,
     /** A row is chosen, or nobody listens. */
     emit: (row: number) => {
       const { row: own, field } = at(row);
@@ -216,7 +221,8 @@ export function seeParts(
       ? { kind: "inner", inner, part: reading.parts.find(({ key }) => key === inner.of) }
       : null;
   })();
-  const ink = { full: theme.text, soft: theme.text, strong: theme.text, pale: theme.text };
+  const { text } = theme;
+  const ink: Shades = { full: text, soft: text, strong: text, pale: text, faint: text };
   const [fallback] = reading.parts;
   return {
     facts,

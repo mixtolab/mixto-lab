@@ -77,8 +77,8 @@ async function walkPage(page: Page): Promise<void> {
   await north.click();
   const back = page.getByRole("button", { name: es.viewer.variables.reset, exact: true });
   await expect(back).toBeVisible();
-  await readWhole(page, back);
   expect(await placeOf(page, first)).toEqual(atFirst);
+  await readWhole(page, back);
 
   // What is made wider is the last one, so the first keeps its place by itself.
   const last = drawn.getByRole("region", { name: "Última semana", exact: true });
@@ -105,8 +105,8 @@ async function walkPage(page: Page): Promise<void> {
   await save.click();
   const failed = page.getByRole("alert").filter({ hasText: editor.failed });
   await expect(failed).toBeVisible();
-  await readWhole(page, failed);
   expect(await placeOf(page, first)).toEqual(before);
+  await readWhole(page, failed);
   await page.screenshot({ path: test.info().outputPath("failed.png"), scale: "css" });
 
   // Saved, the bar says it, a screen reader hears it and the page stays.
@@ -161,8 +161,8 @@ async function walkModel(page: Page, size: (page: Page) => Promise<void>): Promi
   await save.click();
   const failed = page.getByRole("main").getByRole("alert");
   await expect(failed).toBeVisible();
-  await readWhole(page, failed);
   expect(await placeOf(page, table)).toEqual(before);
+  await readWhole(page, failed);
 
   await page.unroute("**/draft");
   await save.click();

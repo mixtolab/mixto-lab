@@ -17,7 +17,13 @@ import {
   usualCalculation,
 } from "./column-use";
 import { isRecord, nameFrom, toCurrentVersion } from "./document";
-import { connectAdded, type FilterCatalog, filtersColumn, parameterDefault } from "./filters";
+import {
+  clearingAll,
+  connectAdded,
+  type FilterCatalog,
+  filtersColumn,
+  parameterDefault,
+} from "./filters";
 import type {
   DocumentObject,
   EditorBox,
@@ -598,25 +604,6 @@ function filteredColumn(choice: WidgetChoice) {
   return dataset && column ? { dataset, column } : null;
 }
 
-/** Those that return variables to the page value return those of all its controls. */
-function clearingAll(
-  widgets: readonly unknown[],
-  types: readonly EditorWidgetType[],
-): readonly unknown[] {
-  const variables = [...writtenVariables(widgets)];
-  if (variables.length === 0) return widgets;
-  return widgets.map((widget) => {
-    const own = record(widget);
-    if (!types.some((t) => t.type === own.type && t.clears === true)) return widget;
-    const interactions = Array.isArray(own.interactions) ? own.interactions : [];
-    const others = interactions.filter((one) => record(one).action !== "clear_variables");
-    return {
-      ...own,
-      interactions: [...others, { on: "clear", action: "clear_variables", variables }],
-    };
-  });
-}
-
 function dataFor(
   type: EditorWidgetType,
   choice: WidgetChoice,
@@ -888,7 +875,7 @@ export function addWidget(
     toCurrentVersion(next);
   }
   next.variables = variables;
-  next.widgets = clearingAll(widgets, types);
+  next.widgets = clearingAll(widgets, variables, types);
   return connectAdded(withAsked(document, next, [type]), id, {
     datasets: [choice.dataset, choice.filters?.dataset, ...catalog.datasets].flatMap(
       (d) => d ?? [],

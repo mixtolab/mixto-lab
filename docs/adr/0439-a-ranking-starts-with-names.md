@@ -34,3 +34,5 @@ It does not go in the frozen copy of a type: the document it admits is the same.
 ## Consequences
 
 - Bars that somebody wants by month need the date to be chosen. The line, which is offered first for a figure, starts with it.
+- **A new page over a table with dates proposes the line for how it moves** (ADR 0377), and not the first type installed: the
+  bars, that now start with a name, left out the date and also the parts, which would have said the same again.

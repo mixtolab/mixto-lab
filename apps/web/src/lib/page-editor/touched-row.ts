@@ -6,16 +6,22 @@
  *
  * No widget type is named: what can be touched says which point it was, and what separates its points
  * is what they can be filtered by.
+ *
+ * If the page already has a filter that chooses the same, what is touched can move that one
+ * (ADR 0473): then there is a single value, in sight, and not two that may say different things.
  */
 import { type DatasetColumnType, PAGE_MAX_VARIABLES, type PageVariableType } from "@mixto/core";
 import { columnRole } from "./column-use";
 import { isRecord, nameFrom } from "./document";
 import {
   applyFilterOperations,
+  clearingAll,
+  connect,
   connectOperations,
   type FilterCatalog,
   type FilterControl,
   type FilterTarget,
+  filterControls,
   filterTargets,
   reads,
 } from "./filters";
@@ -278,7 +284,109 @@ export function filterByTouched(
   const operations = connectOperations(ready.document, control, target, on, catalog, column);
   if (operations.length === 0) return document;
   const next = applyFilterOperations(ready.document, operations);
-  return next === null || on ? next : withoutIdle(next, control.variable);
+  if (next === null) return null;
+  return on ? returningAll(next, catalog) : withoutIdle(next, control.variable);
+}
+
+/** The page with what returns its filters returning this one too: it is seen in no control. */
+const returningAll = (document: DocumentObject, { types }: TouchCatalog): DocumentObject => ({
+  ...document,
+  widgets: clearingAll(widgetsOf(document), document.variables, types),
+});
+
+/** A filter of the page that chooses the same as what is touched. */
+export interface MovedFilter {
+  readonly id: string;
+  readonly title: string | null;
+  readonly widgetType: string;
+  /** What is touched is chosen in it. */
+  readonly on: boolean;
+}
+
+/** Whether a filter of the page can be given a touched value: one, or one more of those it takes. */
+function takes({ type, itemType }: Dict, touched: DatasetColumnType): boolean {
+  const kept = variableTypeFor(touched);
+  if (kept === null) return false;
+  if (type === "list") return kept === (itemType === "number" ? "number" : "text");
+  return type === kept || (type === "choice" && kept === "text");
+}
+
+/** The filters of the page that what is touched can move: those of the same column of the same data. */
+export function movedFilters(
+  document: DocumentObject,
+  id: string,
+  field: string,
+  catalog: TouchCatalog,
+): readonly MovedFilter[] {
+  const known = knownOf(document, widgetIn(document, id), catalog).find(
+    (one) => one.field === field,
+  );
+  if (known === undefined) return [];
+  return filterControls(document).flatMap((control): MovedFilter[] => {
+    const { variable, title, widgetType } = control;
+    const declared = record(record(document.variables)[variable]);
+    if (control.kind !== "column" || !takes(declared, known.type)) return [];
+    // While it moves it, it is not one of those it filters.
+    const apart = withoutWriting(document, id, variable);
+    const own = filterTargets(apart, control, catalog).find((one) => one.id === id);
+    if (!own?.match || own.param !== null || own.column !== field) return [];
+    return [{ id: control.id, title, widgetType, on: known.variable === variable }];
+  });
+}
+
+/**
+ * The page with what is touched chosen in that filter, or not any more. The widget shows all it has and
+ * marks the chosen one: what it filtered by itself is now filtered by that one. `null`: the page does
+ * not take it.
+ */
+export function moveFilter(
+  document: DocumentObject,
+  id: string,
+  field: string,
+  controlId: string,
+  on: boolean,
+  catalog: TouchCatalog,
+): DocumentObject | null {
+  const control = filterControls(document).find((one) => one.id === controlId);
+  const offered = movedFilters(document, id, field, catalog).find((one) => one.id === controlId);
+  const [event] = pointEvent(widgetIn(document, id) ?? {}, catalog) ?? [];
+  if (control === undefined || offered === undefined || event === undefined) return document;
+  if (offered.on === on) return document;
+  const { variable } = control;
+  if (!on) return connect(withoutWriting(document, id, variable), controlId, id, true, catalog);
+  let out = document;
+  // Two at once would be two values again: the one of another filter, or one of its own.
+  for (const other of movedFilters(out, id, field, catalog)) {
+    if (other.on) out = moveFilter(out, id, field, other.id, false, catalog) ?? out;
+  }
+  const filtered = touchedTargets(out, id, field, catalog).filter((one) => one.on);
+  for (const target of filtered) {
+    out = filterByTouched(out, id, field, target.id, false, catalog) ?? out;
+  }
+  const loose = applyFilterOperations(out, connectOperations(out, control, id, false, catalog));
+  if (loose === null) return null;
+  const from = { kind: "point", field };
+  out = {
+    ...loose,
+    widgets: widgetsOf(loose).map((one) =>
+      one.id === id
+        ? {
+            ...one,
+            interactions: [
+              ...list(one.interactions),
+              { on: event, action: "set_variable", variable, from },
+            ],
+          }
+        : one,
+    ),
+  };
+  for (const { id: target, column } of filtered) {
+    const now = filterTargets(out, control, catalog).find((one) => one.id === target);
+    // By the column it was filtered by: of other data, whoever builds the page already said which.
+    if (now === undefined || now.on || now.locked) continue;
+    out = connect(out, controlId, target, true, catalog, column ?? undefined) ?? out;
+  }
+  return out;
 }
 
 /**
@@ -315,6 +423,14 @@ function followField(
   const now = widgetIn(next, id);
   const said = knownOf(next, now, catalog).find((one) => one.variable === variable);
   if (before === null || said?.field === old.field) return next;
+  const shared = filterControls(next).find((one) => one.variable === variable);
+  if (shared !== undefined) {
+    // It said the value of a filter of the page, and it does not have it any more: it is filtered
+    // by that one as any other.
+    const apart = withoutWriting(next, id, variable);
+    const own = filterTargets(apart, shared, catalog).find((one) => one.id === id);
+    return own?.match ? (connect(apart, shared.id, id, true, catalog) ?? apart) : apart;
+  }
   const others = widgetsOf(next).filter((one) => one.id !== id);
   const written = others.some((one) =>
     list(one.interactions).some((each) => record(each).variable === variable),

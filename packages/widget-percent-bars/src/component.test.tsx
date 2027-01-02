@@ -1,360 +1,295 @@
-import { readFileSync } from "node:fs";
-import { checkChartOption } from "@mixto/charts";
-import { factoryTheme } from "@mixto/core";
-import type { WidgetData, WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
-import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
-import { NextIntlClientProvider } from "next-intl";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+/** What a person reads of the 100 % bars (ADR 0193, 0403 and 0441). */
+import type { WidgetInteractions } from "@mixto/widgets";
+import { dimension, measure, textOf } from "@mixto/widgets-kit/parts/testing";
 import { describe, expect, it, vi } from "vitest";
-import { percentBarsOption } from "./chart";
-import PercentBars, { percentBarsPicks } from "./component";
-import { readPercentBars } from "./model";
+import {
+  CLASS,
+  drawn,
+  type Given,
+  MEASURES,
+  MONTHS,
+  ONE,
+  PLAIN,
+  SEVERAL,
+  SOLD,
+  ZONE,
+} from "./testing";
 
-type Language = "es" | "en";
-const messages = (language: Language): Record<string, unknown> =>
-  JSON.parse(
-    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
-  );
+// There is no page to measure here: the line of the title has room.
+vi.mock("@mixto/widgets-kit/parts/room", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/parts/room")>()),
+  useLineRoom: () => 900,
+}));
 
-const result = (rows: unknown[][]): WidgetResult => ({
-  columns: [
-    { name: "tienda", type: "text", role: "dimension" },
-    { name: "canal", type: "text", role: "dimension" },
-    { name: "venta", type: "decimal", role: "measure" },
-  ],
-  rows,
-  slots: { category: ["tienda"], series: ["canal"], values: ["venta"] },
-  restRow: null,
-  rowsBeforeLimit: rows.length,
-  truncated: false,
-});
+const LOW = [600, 96] as const;
+const TALL = [600, 300] as const;
+const count = (html: string, part: string) => html.split(part).length - 1;
+/** The lines of a list or of several bars, each one as it is read. */
+const linesOf = (html: string, mark = "data-part") =>
+  [...html.matchAll(new RegExp(`<tr[^>]*${mark}=.*?</tr>`, "g"))].map(([row]) => textOf(row));
+/** What is written over two colors is drawn twice, each one where the other is not. */
+const barsOf = (html: string) =>
+  linesOf(html, "data-bar").map((text) => text.replace(/(\S+%) \1/g, "$1"));
 
-const rows = [
-  ["Centro", "Contado", "30"],
-  ["Centro", "Crédito", "70"],
-  ["Norte", "Contado", "50"],
-  ["Norte", "Crédito", "-5"],
-];
-
-function render(
-  language: Language,
-  main: WidgetResult,
-  options: unknown = {},
-  interactions?: WidgetInteractions,
-) {
-  const problems: string[] = [];
-  const props: WidgetViewProps<ReactNode> = {
-    id: "a",
-    type: "percent-bars",
-    options,
-    data: { main, extra: {} },
-    locale: language,
-    format: {
-      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
-      reasonText: (reason) => `(${reason})`,
+const selecting = (fields: Readonly<Record<string, string>>, value: string): WidgetInteractions =>
+  ({
+    events: {
+      select: { writes: Object.keys(fields), selects: [], clears: [], opens: false, fields },
     },
-    areas: {},
-    ...(interactions ? { interactions } : {}),
-  };
-  const html = renderToStaticMarkup(
-    <NextIntlClientProvider
-      locale={language}
-      messages={messages(language)}
-      timeZone="UTC"
-      onError={(error) => problems.push(error.message)}
-    >
-      <ChartThemeProvider tokens={factoryTheme}>
-        <PercentBars {...props} />
-      </ChartThemeProvider>
-    </NextIntlClientProvider>,
-  );
-  return { html, text: html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), problems };
-}
+    variables: Object.fromEntries(
+      Object.keys(fields).map((name) => [name, { type: "text", value }]),
+    ),
+    emit: () => {},
+  }) as unknown as WidgetInteractions;
 
-/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
-const drawn = vi.hoisted(() => [] as unknown[]);
-vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
-  return {
-    ...actual,
-    WidgetChart: (props: Parameters<typeof actual.WidgetChart>[0]) => {
-      drawn.push(props.option);
-      return actual.WidgetChart(props);
-    },
-  };
+describe("a single bar", () => {
+  it("in two rows of the page says each part in its stretch, and lists only what does not fit", () => {
+    const html = drawn(ONE, LOW);
+    expect(html).toContain('aria-label="The parts, in a single bar"');
+    expect(linesOf(html)).toEqual(["Bags 100 10.0% -20 -16.7%"]);
+    for (const word of ["Shoes", "560", "56.0%", "Clothes", "340", "34.0%"]) {
+      expect(textOf(html)).toContain(word);
+    }
+    expect(textOf(html)).toMatch(/^Total 1,000 \+3.1%/);
+  });
+
+  it("with height, says them all in a table under the bar", () => {
+    const html = drawn(ONE, TALL);
+    expect(linesOf(html)).toEqual([
+      "Shoes 560 56.0% -20 -3.4%",
+      "Clothes 340 34.0% +70 +25.9%",
+      "Bags 100 10.0% -20 -16.7%",
+    ]);
+    expect(html).toContain("data-whole");
+  });
+
+  it("draws what moved it, and nothing of before when there was none", () => {
+    const html = drawn(ONE, LOW);
+    expect(count(html, 'data-stretch="lost"')).toBe(2);
+    expect(count(html, 'data-stretch="added"')).toBe(1);
+    const plain = drawn(PLAIN, TALL);
+    expect(plain).not.toMatch(/data-stretch="(lost|added)"/);
+    expect(textOf(plain)).not.toMatch(/vs|Rose|Fell/);
+  });
+
+  it("is reached with the keyboard: in its list or, without it, in the stretch itself", () => {
+    const alone = drawn(ONE, LOW, { showList: false });
+    expect(linesOf(alone)).toEqual([]);
+    expect(alone).toMatch(
+      /<g[^>]*role="button"[^>]*tabindex="0"[^>]*aria-label="Bags, 100, 10.0%/i,
+    );
+    const listed = drawn(ONE, TALL);
+    expect(listed).not.toMatch(/<g[^>]*role="button"/);
+    expect(count(listed, "<button")).toBeGreaterThan(2);
+  });
+
+  it("does not split what does not add up, and says so", () => {
+    const rate = measure("open", { label: "Open", agg: "avg", type: "decimal", format: "percent" });
+    const html = drawn(
+      {
+        values: [rate],
+        rows: [
+          ["North", 0.9],
+          ["South", 0.5],
+        ],
+        whole: [[0.8]],
+      },
+      TALL,
+    );
+    expect(html).not.toContain("data-strip");
+    expect(textOf(html)).toMatch(/doesn’t add up across its parts/);
+    expect(linesOf(html)).toHaveLength(2);
+  });
+
+  it("gathers what does not fit in a line that can be opened", () => {
+    const rows = Array.from({ length: 20 }, (_, at) => [`Class ${at}`, 100 - at]);
+    const html = drawn({ rows }, TALL);
+    expect(linesOf(html).at(-1)).toMatch(/^Others \(\d+\)/);
+    expect(html).toContain('aria-expanded="false"');
+  });
+
+  it("marks the part the page is filtered by", () => {
+    const interactions = selecting({ klass: "class" }, "Clothes");
+    const html = drawn(ONE, TALL, {}, { interactions });
+    const pressed = [...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>(.*?)<\/button>/g)];
+    expect(pressed.map(([, name]) => textOf(name ?? ""))).toContain("Clothes");
+  });
 });
 
-/** What the widget draws: its HTML and the option it passed to the chart, as text. */
-function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
-  drawn.length = 0;
-  const { html, problems } = render(language, main, options);
-  expect(problems).toEqual([]);
-  return html + JSON.stringify(drawn);
-}
+describe("several bars", () => {
+  it("say the share of the same part in each one, from the largest, and that of all of them", () => {
+    const html = drawn(SEVERAL, TALL);
+    expect(html).toContain('aria-label="The share of each part in each bar"');
+    expect(barsOf(html)).toEqual([
+      "Total 52.4% 262 -2.2 pp",
+      "North 62.0% 62 +9.6 pp -4.0 pp",
+      "South 60.0% 120 +7.6 pp +5.0 pp",
+      "Coast 50.0% 50 -2.4 pp -5.0 pp",
+      "East 30.0% 30 -22.4 pp -12.0 pp",
+    ]);
+  });
 
-/** Two measures as series, without a series column: the legend names them. */
-const measures = (labels: readonly (string | undefined)[]): WidgetResult => ({
-  columns: [
-    { name: "tienda", type: "text", role: "dimension" },
-    ...["ventas_netas", "costo_total"].map((name, i) => ({
-      name,
-      type: "decimal" as const,
-      role: "measure" as const,
-      ...(labels[i] === undefined ? {} : { label: labels[i] }),
-    })),
-  ],
-  rows: [
-    ["Centro", "60", "40"],
-    ["Puerto", "30", "70"],
-  ],
-  slots: { category: ["tienda"], values: ["ventas_netas", "costo_total"] },
-  restRow: null,
-  rowsBeforeLimit: 2,
-  truncated: false,
+  it("say what stands out of them: how many are over the total, and which ones moved", () => {
+    const text = textOf(drawn(SEVERAL, [900, 300]));
+    expect(text).toMatch(/Rose the most South \+5.0 pp/);
+    expect(text).toMatch(/Fell the most East -12.0 pp/);
+    expect(text).toMatch(/Over 52.4% 2 of 4/);
+  });
+
+  it("draw what is over the total, strong, and what is missing, empty", () => {
+    const html = drawn(SEVERAL, TALL);
+    expect(count(html, 'data-stretch="added"')).toBe(2);
+    expect(count(html, 'data-stretch="lost"')).toBe(2);
+    expect(count(html, 'data-line=""')).toBe(4);
+    const changed = drawn(SEVERAL, TALL, { against: "change" });
+    expect(count(changed, 'data-stretch="added"')).toBe(1);
+    expect(drawn(SEVERAL, TALL, { against: "none" })).not.toMatch(/data-stretch="(added|lost)"/);
+  });
+
+  it("with little height, all of them together are a figure in the title", () => {
+    const html = drawn(SEVERAL, [620, 100]);
+    expect(barsOf(html)[0]).toMatch(/^North/);
+    expect(barsOf(html).at(-1)).toMatch(/^Others \(\d\)/);
+    expect(textOf(html)).toMatch(/^Total 52.4% -2.2 pp/);
+    expect(textOf(drawn(SEVERAL, [620, 100], { showTotal: false }))).not.toMatch(/^Total/);
+  });
+
+  it("say their measures with their names, in the form of each figure", () => {
+    const html = drawn(MEASURES, TALL);
+    expect(textOf(html)).toMatch(/In store .*Online .*By phone/);
+    expect(barsOf(html)[1]).toMatch(/^North 60.0% 60/);
+  });
+
+  it("start with the part that was asked for, or the largest if it is not there", () => {
+    expect(barsOf(drawn(SEVERAL, TALL, { subject: "Clothes" }))[1]).toMatch(/^East 60.0%/);
+    expect(barsOf(drawn(SEVERAL, TALL, { subject: "Hats" }))[1]).toMatch(/^North 62.0%/);
+  });
+
+  it("stand when they are dates, in their order, each one touched with the keyboard", () => {
+    const html = drawn(MONTHS, TALL);
+    expect(html).toContain("data-standing");
+    const names = [...html.matchAll(/<g[^>]*aria-label="([^"]*)"[^>]*data-bar=/g)].map(
+      ([, name]) => name?.split(":")[0],
+    );
+    expect(names.slice(0, 3)).toEqual(["Jan", "Feb", "Mar"]);
+    expect(names).toHaveLength(12);
+    expect(html).toMatch(/<g[^>]*role="button"[^>]*tabindex="0"/i);
+    expect(drawn(MONTHS, TALL, { orientation: "horizontal" })).not.toContain("data-standing");
+    expect(drawn(SEVERAL, TALL, { orientation: "vertical" })).toContain("data-standing");
+  });
+
+  it("say it when there is nothing to draw, when they do not add up and what was left out", () => {
+    const say = (given: Given) => textOf(drawn(given, TALL));
+    expect(say({ ...SEVERAL, rows: [] })).toBe("There is no bar to draw.");
+    expect(say({ ...SEVERAL, values: [{ ...SOLD, agg: "avg" }] })).toMatch(/doesn’t add up/);
+    const [euros, pesos] = ["EUR", "CLP"].map((currency) =>
+      measure(currency.toLowerCase(), { format: "currency", currency }),
+    );
+    if (!euros || !pesos) throw new Error("no measures");
+    expect(say({ ...MEASURES, values: [euros, pesos], rows: [["North", 1, 2]] })).toMatch(
+      /different currencies or units/,
+    );
+    const rows = [...SEVERAL.rows, ["North", "Returned", -4, 0]];
+    expect(say({ ...SEVERAL, rows })).toMatch(/1 negative value is left out of every bar/);
+  });
+
+  it("never write the name a column has in the source", () => {
+    const given: Given = {
+      ...SEVERAL,
+      category: dimension("zone_id"),
+      series: dimension("class_id"),
+      values: [measure("net_sales")],
+    };
+    for (const language of ["es", "en"] as const) {
+      expect(drawn(given, TALL, {}, { language })).not.toMatch(/zone_id|class_id|net_sales/);
+    }
+  });
+
+  it("mark the bar and the stretch the page is filtered by", () => {
+    const html = drawn(SEVERAL, TALL, {}, { interactions: selecting({ zone: "zone" }, "Coast") });
+    expect(/<tr[^>]*data-chosen=""[^>]*>.*?<\/tr>/.exec(html)?.[0]).toMatch(/Coast/);
+  });
+
+  it("say the share before the bar when it does not fit in all of them, and never half a name", () => {
+    const parts = ["Shoes", "Clothes", "Bags", "Hats", "Socks", "Belts", "Gloves", "Scarves"];
+    const given: Given = {
+      ...SEVERAL,
+      rows: ["North", "South"].flatMap((zone, at) =>
+        parts.map((part, turn) => [zone, part, 20 + ((turn * 5 + at * 3) % 7), 20]),
+      ),
+    };
+    const html = drawn(given, [420, 300]);
+    expect(html).toMatch(/<td class="numeric[^>]*>\d+\.\d%<\/td>/);
+    for (const part of parts) expect(textOf(html)).toContain(part);
+    expect(drawn(SEVERAL, TALL)).not.toMatch(/<td class="numeric[^>]*>62\.0%<\/td>/);
+  });
+
+  it("give two names that start the same the room to be told apart", () => {
+    const nameBox = (zones: readonly string[]) =>
+      drawn(
+        {
+          ...SEVERAL,
+          rows: zones.flatMap((zone) => [
+            [zone, "Shoes", 60, 50],
+            [zone, "Bags", 40, 50],
+          ]),
+        },
+        [300, 300],
+      ).match(/truncate (w-\d+)/)?.[1];
+    expect(nameBox(["Metropolitan area", "The southern islands"])).toBe("w-24");
+    expect(nameBox(["Metropolitan area east", "Metropolitan area west"])).toBe("w-36");
+  });
+
+  it("leave the figures that can be spared out before cutting a name or a bar", () => {
+    const heads = (width: number) =>
+      [...drawn(SEVERAL, [width, 300]).matchAll(/<th scope="col"[^>]*numeric.*?<\/th>/g)].map(
+        ([head]) => textOf(head),
+      );
+    expect(heads(700)).toEqual(["Shoes", "vs total", "vs Jan"]);
+    expect(heads(420).length).toBeLessThan(3);
+    expect(heads(420).at(-1)).toBe("vs Jan");
+    expect(heads(200)).toEqual([]);
+  });
+
+  it("are said in the language of whoever looks", () => {
+    const html = drawn(SEVERAL, TALL, {}, { language: "es" });
+    expect(html).toContain('aria-label="La parte de cada una en cada barra"');
+    expect(textOf(html)).toMatch(/Más subió South/);
+    expect(textOf(html)).toMatch(/vs total/);
+  });
+
+  it("call each thing as whoever made the page calls it", () => {
+    const text = textOf(
+      drawn(SEVERAL, [900, 300], {
+        totalLabel: "Country",
+        facts: [{ says: "up", name: "Star" }],
+        figures: [
+          { says: "value", name: "Sold" },
+          { says: "whole", name: "" },
+        ],
+      }),
+    );
+    for (const word of ["Country", "Star", "Sold", "vs Country"]) expect(text).toContain(word);
+    expect(text).not.toMatch(/Total|Rose/);
+  });
 });
-const alone = (main: WidgetResult): WidgetData => ({ main, extra: {} });
 
-describe("las barras al 100 %", () => {
-  it("dibuja la figura con la leyenda de sus series y dice lo negativo, en es y en en", () => {
-    const es = render("es", result(rows));
-    expect(es.html).toContain('<figure aria-label="La parte de cada serie en cada barra"');
-    expect(es.text).toContain("Contado Crédito");
-    expect(es.text).toContain("1 valor negativo no entra a ninguna barra.");
-    const en = render("en", result(rows), { showLegend: false });
-    expect(en.html).toContain('<figure aria-label="The share of each series in each bar"');
-    expect(en.text).not.toContain("Contado");
-    expect(en.text).toContain("1 negative value is left out of every bar.");
-    expect([...es.problems, ...en.problems]).toEqual([]);
-  });
-
-  it("las series que pasan del tope se juntan en «Otros»", () => {
-    const more = [...rows, ["Centro", "Vale", "5"], ["Centro", "Cheque", "5"]];
-    expect(render("es", result(more), { maxSeries: 2 }).text).toContain("Contado Otros");
-    expect(render("en", result(more), { maxSeries: 2 }).text).toContain("Contado Other");
-  });
-
-  it("sin barras lo dice y no dibuja", () => {
-    const { html, text } = render("es", result([]));
-    expect(html).not.toContain("<figure");
-    expect(text).toContain("No hay ninguna barra que dibujar.");
-  });
-
-  it("su opción la acepta la capa: una pila de valores que la capa dibuja en partes, en las dos orientaciones", () => {
-    const model = readPercentBars(alone(result(rows)), 12, 6);
-    for (const orientation of ["horizontal", "vertical"] as const) {
-      for (const labels of [true, false]) {
-        const option = percentBarsOption(
-          model,
-          ["Centro", "Norte"],
-          ["Contado", "Crédito"],
-          orientation,
-          labels,
+it("keeps every line in the cell, in any size", () => {
+  const many: Given = {
+    ...SEVERAL,
+    rows: Array.from({ length: 30 }, (_, at) => at).flatMap((at) => [
+      [`Zone number ${at}`, "Shoes", 50 + at, 40],
+      [`Zone number ${at}`, "Clothes", 50, 40],
+    ]),
+  };
+  for (const given of [ONE, PLAIN, SEVERAL, MONTHS, MEASURES, many, { ...ONE, category: ZONE }]) {
+    for (const width of [260, 380, 600, 1100]) {
+      for (const height of [96, 160, 320]) {
+        expect(drawn(given, [width, height]), `${width}x${height}`).not.toContain(
+          "overflow-y-auto",
         );
-        expect(() => checkChartOption(option)).not.toThrow();
       }
     }
-    const option = percentBarsOption(
-      model,
-      ["Centro", "Norte"],
-      ["Contado", "Crédito"],
-      "vertical",
-      false,
-    );
-    // The value is the value (the tooltip says it); the layer draws the share and writes it on the
-    // label. Each single-row segment declares it (ADR 0205); that of Norte·Crédito, negative, draws no
-    // row.
-    expect(option.series.map((series) => series.data)).toEqual([
-      [
-        { value: 30, row: 0 },
-        { value: 50, row: 2 },
-      ],
-      [{ value: 70, row: 1 }, 0],
-    ]);
-    expect(option.series.every((s) => s.shareStack === true && s.labelShows === "share")).toBe(
-      true,
-    );
-    expect(option.yAxis).toMatchObject({ min: 0, max: 1 });
-  });
-});
-
-describe("las barras al 100 %: el nombre de una serie que es una medida (ADR 0193)", () => {
-  it("sin rótulo no dibuja el nombre técnico: dice la serie por su lugar", () => {
-    const es = seen("es", measures([undefined, undefined]));
-    expect(es).not.toMatch(/ventas_netas|costo_total/);
-    expect(es).toContain("Serie 1");
-    expect(es).toContain("Serie 2");
-    expect(seen("en", measures([undefined, undefined]))).toContain("Series 2");
-  });
-
-  it("con rótulo, el rótulo; sin él, solo esa va por su lugar", () => {
-    const es = seen("es", measures(["Ventas netas", undefined]));
-    expect(es).not.toMatch(/ventas_netas|costo_total/);
-    expect(es).toContain("Ventas netas");
-    expect(es).toContain("Serie 2");
-  });
-});
-
-describe("las barras al 100 %: el clic (ADR 0205)", () => {
-  /** What the widget emits with each click: the row and, if it goes, the field. */
-  function emitted(model: ReturnType<typeof readPercentBars>, fields: readonly string[]) {
-    const picked: [number, string | undefined][] = [];
-    const onPick = percentBarsPicks(model, fields, {
-      pick: (row, value) => picked.push([row, value]),
-      isChosen: () => false,
-    });
-    return { onPick, picked };
   }
-
-  /**
-   * The category the layer delivers on touching the gap of a bar: the row shared by those of its
-   * segments that declare it (`pick.ts`). With only one among them, that one.
-   */
-  function categoryPicks(model: ReturnType<typeof readPercentBars>) {
-    const option = percentBarsOption(model, model.categories.map(String), [], "vertical", false);
-    return model.categories.flatMap((_, at) => {
-      const rows = new Set(
-        option.series.flatMap((series) => {
-          const item: unknown = Array.isArray(series.data) ? series.data[at] : undefined;
-          const row =
-            item !== null && typeof item === "object" ? (item as { row?: unknown }).row : undefined;
-          return typeof row === "number" ? [row] : [];
-        }),
-      );
-      const [row] = [...rows];
-      return rows.size === 1 && row !== undefined ? [{ row, series: null }] : [];
-    });
-  }
-
-  it("con la ranura de series, tocar la categoría no entrega la fila de una serie que nadie tocó", () => {
-    const cases = [
-      // North with Web (one row) and Tienda (two rows that add up).
-      readPercentBars(
-        alone(
-          result([
-            ["Norte", "Web", "10"],
-            ["Norte", "Tienda", "20"],
-            ["Norte", "Tienda", "30"],
-            ["Sur", "Web", "5"],
-            ["Sur", "Tienda", "5"],
-          ]),
-        ),
-        12,
-        6,
-      ),
-      // Cap of two series with three channels: Web and «Otros».
-      readPercentBars(
-        alone(
-          result([
-            ["Norte", "Web", "10"],
-            ["Norte", "Tienda", "20"],
-            ["Norte", "Teléfono", "30"],
-            ["Sur", "Web", "10"],
-            ["Sur", "Tienda", "20"],
-            ["Sur", "Teléfono", "30"],
-          ]),
-        ),
-        12,
-        2,
-      ),
-      // A channel that only exists in one zone.
-      readPercentBars(
-        alone(
-          result([
-            ["Norte", "Web", "10"],
-            ["Sur", "Web", "10"],
-            ["Sur", "Tienda", "20"],
-          ]),
-        ),
-        12,
-        6,
-      ),
-    ];
-    for (const model of cases) {
-      const categories = categoryPicks(model);
-      // The layer would deliver a row: the test looks at the real case.
-      expect(categories.length).toBeGreaterThan(0);
-      const { onPick, picked } = emitted(model, ["venta"]);
-      for (const pick of categories) onPick?.(pick);
-      expect(picked).toEqual([]);
-      // A single-row segment is chosen, with the measure's field.
-      onPick?.({ row: 0, series: 0 });
-      expect(picked).toEqual([[0, "venta"]]);
-    }
-  });
-
-  it("sin la ranura, cada serie manda el campo de su medida, y una categoría de una sola fila se elige", () => {
-    const model = readPercentBars(alone(measures([])), 12, 6);
-    const { onPick, picked } = emitted(model, ["ventas_netas", "costo_total"]);
-    onPick?.({ row: 1, series: 1 });
-    onPick?.({ row: 0, series: 0 });
-    onPick?.({ row: 1, series: null });
-    expect(picked).toEqual([
-      [1, "costo_total"],
-      [0, "ventas_netas"],
-      [1, undefined],
-    ]);
-  });
-});
-
-describe("las barras al 100 %: el nombre del gráfico dice cómo se elige (ADR 0205)", () => {
-  it("con interacciones en `select`, dice que se elige con un clic o un toque", () => {
-    const interactions: WidgetInteractions = {
-      events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
-      variables: {},
-      emit: () => {},
-    };
-    const label = (language: Language) =>
-      /<figure aria-label="([^"]*)"/.exec(
-        render(language, result(rows), {}, interactions).html,
-      )?.[1];
-    expect(label("es")).toMatch(
-      /\. Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no\.$/,
-    );
-    expect(label("en")).toMatch(/not with the keyboard yet\.$/);
-    expect(render("es", result(rows)).html).not.toContain("Se elige");
-  });
-});
-
-describe("las barras al 100 %: medidas en monedas o unidades distintas (ADR 0223)", () => {
-  const inUnits = (first: string, second: string): WidgetResult => {
-    const base = measures(["Peso", "Bultos"]);
-    const units = [first, second];
-    return {
-      ...base,
-      columns: base.columns.map((column, i) =>
-        i === 0 ? column : { ...column, format: "number" as const, unit: units[i - 1] },
-      ),
-    };
-  };
-
-  it("no dibuja partes de un todo que no existe, y lo dice", () => {
-    const es = render("es", inUnits("kg", "cajas"));
-    expect(es.html).not.toContain("<figure");
-    expect(es.text).toContain("están en monedas o unidades distintas");
-    expect(render("en", inUnits("kg", "cajas")).text).toContain("different currencies or units");
-    expect(es.problems).toEqual([]);
-  });
-
-  it("en la misma unidad sí las dibuja", () => {
-    expect(render("es", inUnits("kg", "kg")).html).toContain("<figure");
-  });
-});
-
-describe("the 100 % bars of what is not added up (ADR 0403)", () => {
-  const average: WidgetResult = {
-    ...result(rows),
-    columns: result(rows).columns.map((column) =>
-      column.role === "measure" ? { ...column, agg: "avg" as const } : column,
-    ),
-  };
-
-  it("say it and which chart serves, instead of drawing a 100 % that is not", () => {
-    const es = render("es", average);
-    expect(es.html).not.toContain("<figure");
-    expect(es.text).toContain("no hace un 100 %. Prueba con las barras.");
-    const en = render("en", average);
-    expect(en.text).toContain("it doesn’t make 100%. Try the bar chart.");
-    expect([...es.problems, ...en.problems]).toEqual([]);
-  });
+  expect(CLASS.label).toBe("Class");
 });

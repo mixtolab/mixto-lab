@@ -8,7 +8,7 @@ import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
  * like any other of the editor.
  */
 import type { WidgetFormat } from "@mixto/widgets";
-import { conditionHolds, type PanelValueControl } from "@mixto/widgets/panel";
+import { conditionHolds, isFilled, type PanelValueControl } from "@mixto/widgets/panel";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
 import { ArrowDown, ArrowUp, ChevronDown, Plus } from "lucide-react";
@@ -93,6 +93,8 @@ import {
 import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
 import {
   filterByTouched,
+  movedFilters,
+  moveFilter,
   touchedFields,
   touchedTargets,
   touchName,
@@ -494,7 +496,13 @@ function TouchedRowSection({
     fields.find((one) => one.variable !== null) ??
     fields[0];
   if (title === null || field === undefined) return null;
+  const moved = movedFilters(document, id, field.field, catalog);
+  const moving = moved.find((one) => one.on);
   const targets = touchedTargets(document, id, field.field, catalog);
+  const apply = (next: DocumentObject | null) => {
+    setRejected(next === null);
+    if (next !== null) change(next);
+  };
   return (
     <Folding name="touch" title={locale.startsWith("es") ? title.es : title.en} opened={opened}>
       {rejected ? (
@@ -510,7 +518,17 @@ function TouchedRowSection({
           onChange={setAsked}
         />
       )}
-      {targets.length === 0 ? (
+      {moved.map((one) => (
+        <PanelSwitch
+          key={one.id}
+          label={t("moves", { filter: name(one) })}
+          checked={one.on}
+          onChange={(on) => apply(moveFilter(document, id, field.field, one.id, on, catalog))}
+        />
+      ))}
+      {moving ? (
+        <p className="text-muted-foreground">{t("moving", { filter: name(moving) })}</p>
+      ) : targets.length === 0 ? (
         <p className="text-muted-foreground">{t("none")}</p>
       ) : (
         <fieldset className="flex flex-col gap-2">
@@ -525,17 +543,7 @@ function TouchedRowSection({
               comparison={false}
               onChange={(checked, column) => {
                 const { id: to } = target;
-                const next = filterByTouched(
-                  document,
-                  id,
-                  field.field,
-                  to,
-                  checked,
-                  catalog,
-                  column,
-                );
-                setRejected(next === null);
-                if (next !== null) change(next);
+                apply(filterByTouched(document, id, field.field, to, checked, catalog, column));
               }}
             />
           ))}
@@ -553,14 +561,16 @@ type Worth = (path: string) => unknown;
  * column it is of holds numbers or not; absent, it is of none.
  */
 const doesSomething = (
-  { when, ofNumbers }: EditorPanelField | EditorPanelOption,
+  { when, filled, ofNumbers }: EditorPanelField | EditorPanelOption,
   { widget }: Editing,
   worth: Worth,
   isNumber?: boolean,
 ): boolean => {
   const of = isNumber === undefined ? undefined : isNumber ? "numbers" : "names";
-  const about = { compared: isCompared(widget), of } as const;
+  const fieldsIn = (slot: string) => fieldsOf(widget, slot).length;
+  const about = { compared: isCompared(widget), of, fieldsIn } as const;
   return (
+    (!filled || isFilled(filled, fieldsIn)) &&
     (ofNumbers !== true || isNumber !== false) &&
     when.every((condition) => conditionHolds(condition, worth, about))
   );
@@ -693,8 +703,13 @@ function SeriesList({
           return beside ? beside.value : worthOfAll(editing)(path);
         };
         const holds = (condition: EditorCondition) =>
-          conditionHolds(condition, worth, { compared: isCompared(widget) });
-        const applies = ({ when }: EditorPanelOption) => when.every(holds);
+          conditionHolds(condition, worth, {
+            compared: isCompared(widget),
+            fieldsIn: (slot) => fieldsOf(widget, slot).length,
+          });
+        const applies = ({ when, filled }: EditorPanelOption) =>
+          when.every(holds) &&
+          (!filled || isFilled(filled, (slot) => fieldsOf(widget, slot).length));
         const isGray = ({ gray }: EditorPanelOption) =>
           gray === "always" || (gray !== null && holds(gray));
         // The name a person gave is a text; what they left empty is that of its column.

@@ -119,6 +119,13 @@ export function proposePage(
     if (TAKES_ALL.includes(kind)) {
       found.sort((a, b) => Number(several(b)) - Number(several(a)));
     }
+    // With dates, what is asked first is how it moves: a type that starts with names leaves it unsaid.
+    if (kind === "series") {
+      const dates = new Set(dataset.columns.filter(isDate).map(({ name }) => name));
+      const overTime = (o: ProposedOption) =>
+        o.type.starts?.question === "over_time" && dates.has(splitBy(o) ?? "");
+      found.sort((a, b) => Number(overTime(b)) - Number(overTime(a)));
+    }
     const [head, ...rest] = found;
     if (head === undefined) continue;
     // The parts of the same column the series is already drawn by would say it twice.

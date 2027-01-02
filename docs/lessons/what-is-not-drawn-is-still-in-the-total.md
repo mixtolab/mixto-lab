@@ -15,4 +15,4 @@ other widgets that say a total or a share: the ranking and the table already cou
 total. A figure a widget says is tried with a row below zero, and compared with the source.
 
 **Guarded by.** `packages/widgets-kit/src/parts/reading.test.ts`, `packages/widget-donut/src/component.test.tsx`,
-`packages/widget-treemap/src/model.test.ts` and `packages/widget-treemap/src/component.test.tsx`.
+and `packages/widget-treemap/src/component.test.tsx`.

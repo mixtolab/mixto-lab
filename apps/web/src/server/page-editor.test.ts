@@ -355,6 +355,16 @@ describe("la galería", () => {
     ]);
   });
 
+  it("says with which slots filled an option does something, in itself or in its condition", () => {
+    const bars = editorWidgetTypes(registry).find(({ type }) => type === "percent-bars");
+    const options = (bars?.panel?.sections ?? []).flatMap((section) => section.options);
+    const of = (option: string) => options.find((one) => one.option === option);
+    const several = [[{ slot: "series", from: 1 }], [{ slot: "values", from: 2 }]];
+    expect(of("barsOrder")?.filled).toEqual(several);
+    expect(of("thickness")?.filled).toBeNull();
+    expect(of("totalLabel")?.when).toMatchObject([{ option: "showTotal", orFilled: several }]);
+  });
+
   it("has a panel for every installed widget, and a control of the page is set without the code", () => {
     const types = editorWidgetTypes(registry);
     // The text is still written in the code (issue 133), and a chart in Vega-Lite is code.
@@ -441,11 +451,11 @@ describe("la galería", () => {
     }
   };
 
-  // It goes over every control of four widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the donut, the heatmap, the treemap and the scatter writes", {
+  // It goes over every control of five widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the donut, the 100 % bars, the maps and the scatter writes", {
     timeout: 30_000,
   }, async () => {
-    await publishesEach(["donut", "heatmap", "treemap", "scatter"]);
+    await publishesEach(["donut", "percent-bars", "heatmap", "treemap", "scatter"]);
   });
 
   // It goes over every control of what happened: its own deadline too (ADR 0411).
@@ -500,12 +510,12 @@ describe("la galería", () => {
     ]);
   });
 
-  // It goes over every control of two widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the gauge and the 100 % bars writes", {
+  // It goes over every control of a widget: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the gauge writes", {
     timeout: 30_000,
   }, async () => {
     const { types, dataset } = await editorContext();
-    for (const name of ["goal-gauge", "percent-bars"]) {
+    for (const name of ["goal-gauge"]) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
       const options = (type.panel?.sections ?? []).flatMap((section) => section.options);

@@ -3349,7 +3349,7 @@
       "label": "Las partes de un total, en rectángulos",
       "labelApart": "La cifra de cada parte, en rectángulos",
       "skipped": "{count, plural, one {# fila sin un valor mayor que cero no se dibuja.} other {# filas sin un valor mayor que cero no se dibujan.}}",
-      "nothing": "No hay ninguna parte mayor que cero."
+      "back": "Volver"
     },
     "scatter": {
       "label": "{x} y {y}: {points}. Con las flechas se pasa de un punto a otro y con Intro se elige.",
@@ -3425,11 +3425,16 @@
       "nothing": "No hay ningún punto con sus dos medidas."
     },
     "percentBars": {
-      "label": "La parte de cada serie en cada barra",
+      "label": "La parte de cada una en cada barra",
       "negatives": "{count, plural, one {# valor negativo no entra a ninguna barra.} other {# valores negativos no entran a ninguna barra.}}",
       "nothing": "No hay ninguna barra que dibujar.",
       "otherUnit": "Estas medidas están en monedas o unidades distintas: no hacen un 100 %.",
-      "apart": "Esta cifra no se suma entre sus partes: no hace un 100 %. Prueba con las barras."
+      "apart": "Esta cifra no se suma entre sus partes: no hace un 100 %. Prueba con las barras.",
+      "one": "Las partes, en una sola barra",
+      "parts": "Partes de las barras: tocar una la pone primero",
+      "bar": "Barra",
+      "split": "De qué está hecha",
+      "versusTotal": "vs total"
     },
     "tabs": {
       "label": "Pestañas"
@@ -4163,7 +4168,9 @@
       "touchRow": {
         "by": "Filtra por",
         "which": "Filtra por «{field}» estas piezas:",
-        "none": "No hay otras piezas que se puedan filtrar todavía."
+        "none": "No hay otras piezas que se puedan filtrar todavía.",
+        "moves": "Elegirlo en el filtro «{filter}» de la página",
+        "moving": "Filtra las mismas piezas que «{filter}». Esta se ve completa y marca lo elegido."
       }
     },
     "data": {

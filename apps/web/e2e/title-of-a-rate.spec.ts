@@ -35,7 +35,7 @@ function rateOf(from: string, to: string): number {
 }
 /** As the app writes it in Spanish, with the decimals it chooses. */
 const said = (value: number) =>
-  new RegExp(`\\b${value.toFixed(2).replace(".", ",").replace(/,?0+$/, "")}\\d*\\s?%`);
+  new RegExp(`(?<![\\d,.])${value.toFixed(2).replace(".", ",").replace(/,?0+$/, "")}\\d*\\s?%`);
 
 test.beforeEach(async () => {
   await resetInstallation();

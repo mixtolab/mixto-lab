@@ -8,17 +8,25 @@ import type { ReactNode } from "react";
 import { PICK_TARGET } from "../control";
 import { coordinate } from "../outline";
 import { FIGURE_TONES } from "../plot-columns";
-import { type Planned, SORTED_BY } from "./columns";
+import type { Planned, SORTED_BY, Tells } from "./columns";
 import type { ColumnKey } from "./options";
 import type { Inner, Order, Part } from "./reading";
 import { CUT, HEAD, type RowSize } from "./rows";
 import type { Compared, Sayer } from "./say";
 
 const LINE = "border-b-(length:--mx-border-thin)";
-const HEAD_TEXT = "p-0 pb-0.5 align-bottom text-caption font-regular whitespace-nowrap";
-const FIGURE = "numeric p-0 pl-2.5 text-right whitespace-nowrap";
+export const HEAD_TEXT = "p-0 pb-0.5 align-bottom text-caption font-regular whitespace-nowrap";
+const FIGURE = "numeric p-0 text-right whitespace-nowrap";
+/** What goes before each figure, in the space unit and as a class: more, where there is plenty. */
+export const AIRS = [
+  { units: 2.5, air: "pl-2.5" },
+  { units: 6, air: "pl-6" },
+  { units: 10, air: "pl-10" },
+  { units: 14, air: "pl-14" },
+] as const;
+export type Air = (typeof AIRS)[number]["air"];
 /** Up to the edge of the cell, with its padding inside: a line that is pointed at is painted whole. */
-const ENDS =
+export const ENDS =
   "[&>*:last-child]:pr-card [&>*:first-child]:pl-1.5 data-wide:[&>*:first-child]:pl-card";
 const NAME = "w-full max-w-0 p-0 text-left font-regular";
 const SORT =
@@ -30,38 +38,60 @@ const SORTS: Readonly<Record<keyof typeof SORTED_BY, readonly [Order, Order]>> =
   change: ["up", "down"],
 };
 
-const isSorted = (key: ColumnKey): key is keyof typeof SORTED_BY => key in SORTED_BY;
-
-export interface Sorting {
-  readonly order: Order;
-  readonly onSort: (order: Order) => void;
+export interface Sorting<Way extends string = Order> {
+  readonly order: Way;
+  readonly onSort: (order: Way) => void;
 }
 
-function Heads({
+/** The head of each column: the ones that are ordered by it say so, and are touched. */
+export function Heads<Key extends string, Way extends string>({
   columns,
-  say,
+  sortBy,
+  before,
   title,
+  wraps = false,
+  lined = true,
+  spans,
   sorting,
+  sorts,
   wide,
+  air = "pl-2.5",
 }: {
-  columns: readonly Planned[];
-  say: Sayer;
+  columns: readonly Planned<Key>[];
+  /** What the button that orders by a column says. */
+  sortBy: (name: string) => string;
+  /** A head before that of the widest column, when that one is not the name of each line. */
+  before?: ReactNode;
   /** What the lines are, when it has to be said. */
   title: ReactNode;
-  sorting: Sorting | null;
+  /** It may take several lines: it is a list, and not a name. */
+  wraps?: boolean;
+  /** With a line under it. */
+  lined?: boolean;
+  /** How many columns it is over, when it is over more than that of the names. */
+  spans?: number | undefined;
+  sorting: Sorting<Way> | null;
+  /** Both ways of each column that can be ordered by. */
+  sorts: Partial<Readonly<Record<Key, readonly [Way, Way]>>>;
   wide: boolean;
+  air?: Air | undefined;
 }) {
   return (
     <tr className={`${HEAD.row} text-muted-foreground ${ENDS}`} data-wide={wide ? "" : undefined}>
-      <th scope="col" className={`${HEAD_TEXT} ${LINE} w-full max-w-0 truncate text-left`}>
+      {before}
+      <th
+        scope="col"
+        colSpan={spans}
+        className={`${HEAD_TEXT} ${lined ? LINE : ""} w-full max-w-0 text-left ${wraps ? "" : "truncate"}`}
+      >
         {title}
       </th>
       {columns.map(({ key, head, joins }, at) => {
         if (joins) return null;
         const after = columns.slice(at + 1).findIndex((one) => !one.joins);
         const span = after < 0 ? columns.length - at : after + 1;
-        const ways = sorting && isSorted(key) ? SORTS[key] : undefined;
-        const turn = ways?.indexOf(sorting?.order ?? "given") ?? -1;
+        const ways = sorting ? sorts[key] : undefined;
+        const turn = ways && sorting ? ways.indexOf(sorting.order) : -1;
         return (
           <th
             // The same column may be there twice, each one with its name.
@@ -70,13 +100,13 @@ function Heads({
             scope="col"
             colSpan={span}
             aria-sort={turn < 0 ? undefined : turn === 0 ? "descending" : "ascending"}
-            className={`${HEAD_TEXT} ${LINE} numeric pl-2.5 text-right`}
+            className={`${HEAD_TEXT} ${lined ? LINE : ""} numeric ${air} text-right`}
           >
             {ways && sorting ? (
               <button
                 type="button"
                 aria-pressed={turn >= 0}
-                aria-label={say.t("sortBy", { name: head })}
+                aria-label={sortBy(head)}
                 onClick={() => sorting.onSort(ways[turn === 0 ? 1 : 0])}
                 className={SORT}
               >
@@ -93,23 +123,29 @@ function Heads({
   );
 }
 
-function Figures({
+/** What a line says in each column. */
+export function Figures<Key extends string, One = Compared>({
   columns,
   one,
   say,
+  lined = true,
+  air = "pl-2.5",
   only,
 }: {
-  columns: readonly Planned[];
-  one: Compared;
-  say: Sayer;
+  columns: readonly Planned<Key>[];
+  one: One;
+  say: Pick<Tells<Key, One>, "cell">;
+  /** With a line under it; between two bars there is none. */
+  lined?: boolean;
+  air?: Air | undefined;
   /** The ones that are written; the others keep their place. */
-  only?: ((key: ColumnKey) => boolean) | undefined;
+  only?: ((key: Key) => boolean) | undefined;
 }) {
   return columns.map(({ key }, at) => {
     const { text, tone, word } = say.cell(key, one);
     return (
       // biome-ignore lint/suspicious/noArrayIndexKey: its place is what it is
-      <td key={at} className={`${FIGURE} ${LINE} ${FIGURE_TONES[tone]}`}>
+      <td key={at} className={`${FIGURE} ${air} ${lined ? LINE : ""} ${FIGURE_TONES[tone]}`}>
         {only && !only(key) ? null : (
           <span className={key === "value" ? "font-emphasis" : undefined}>{text}</span>
         )}
@@ -119,7 +155,7 @@ function Figures({
   });
 }
 
-const CHEVRON = (
+export const CHEVRON = (
   <svg viewBox="0 0 10 10" aria-hidden="true" className="ml-1 inline-block size-2.5">
     <path
       d="M2 3.5 5 6.5 8 3.5"
@@ -152,6 +188,8 @@ export interface PartsTableProps {
   readonly inner: InnerLines | null;
   /** It starts at the edge of the cell, and not beside a drawing. */
   readonly wide: boolean;
+  /** More between its columns: a figure too far from its name is hard to follow. */
+  readonly air?: Air | undefined;
   readonly scrolls: boolean;
 }
 
@@ -163,11 +201,11 @@ export interface InnerLines {
   readonly says: boolean;
 }
 
-const HOVER = "relative hover:bg-muted/60 data-told:bg-muted/60 data-chosen:bg-primary/10";
+export const HOVER = "relative hover:bg-muted/60 data-told:bg-muted/60 data-chosen:bg-primary/10";
 
 export function PartsTable(props: PartsTableProps) {
   const { label, lines, below, columns, row, headed, say, mark, told, chosen, rest, inner } = props;
-  const { wide, scrolls, placeOf, onPick, sorting } = props;
+  const { wide, air, scrolls, placeOf, onPick, sorting } = props;
   const ends = { "data-wide": wide ? "" : undefined };
   const all = columns.length + 1;
   return (
@@ -179,10 +217,12 @@ export function PartsTable(props: PartsTableProps) {
         <thead className={headed ? (scrolls ? "sticky top-0 z-1 bg-card" : undefined) : "sr-only"}>
           <Heads
             columns={columns}
-            say={say}
+            sortBy={(name) => say.t("sortBy", { name })}
             title={<span className="sr-only">{say.part}</span>}
             sorting={sorting}
+            sorts={SORTS}
             wide={wide}
+            air={air}
           />
         </thead>
         <tbody>
@@ -223,7 +263,7 @@ export function PartsTable(props: PartsTableProps) {
                     )}
                   </span>
                 </th>
-                <Figures columns={columns} one={part} say={say} />
+                <Figures columns={columns} one={part} say={say} air={air} />
               </tr>
             );
           })}
@@ -262,7 +302,7 @@ export function PartsTable(props: PartsTableProps) {
                   <span className="line-clamp-2 min-w-0 break-words">{say.name(part)}</span>
                 </span>
               </th>
-              <Figures columns={columns} one={part} say={say} />
+              <Figures columns={columns} one={part} say={say} air={air} />
             </tr>
           ))}
           {inner ? (
@@ -367,9 +407,10 @@ export function InnerTable({
         <thead>
           <Heads
             columns={columns}
-            say={say}
+            sortBy={(name) => name}
             title={<span className="font-emphasis text-foreground">{inner.title}</span>}
             sorting={null}
+            sorts={SORTS}
             wide={false}
           />
         </thead>
