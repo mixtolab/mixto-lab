@@ -8,7 +8,7 @@ import { DATASET_COLUMN_LABEL_MAX_LENGTH, type DatasetColumn, isNumberFormat } f
 import { Popover } from "@mixto/ui";
 import { ChevronDown, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { type KeyboardEvent, useId, useRef } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { DataGlyph } from "@/components/workbench/data-glyph";
 import { Segmented } from "@/components/workbench/segmented";
@@ -35,7 +35,7 @@ export function useMakingName() {
   ): { readonly name: string; readonly proposed: string | null } => {
     // One that is already there has its own name, whatever it is made with.
     if (of !== null) return { name: label.trim() === "" ? of : label, proposed: of };
-    const proposal = recipe === null ? null : proposedName(recipe);
+    const proposal = proposedName(recipe);
     const said = (what: Operand) =>
       what.kind === "number"
         ? writeNumber(what.value, locale)
@@ -84,6 +84,7 @@ export function MakingStrip({
   const table = useTranslations("datasets.table");
   const formats = useTranslations("datasets.columns.formats");
   const saidIn = useId();
+  const strip = useRef<HTMLElement>(null);
   const { making, reading, table: rows, all, shown, seen } = desk;
   if (making === null) return null;
   const { column, of } = making;
@@ -94,13 +95,34 @@ export function MakingStrip({
   const ready = column !== null && reading?.formula != null;
   const change = (next: DatasetColumn) => desk.change({ ...making, column: next });
   const taken = of === null ? [] : comingFrom(of, shown);
+  /** What it still needs or, with everything there, what adds it. */
+  const onward = () =>
+    strip.current?.querySelector<HTMLElement>("[data-missing]") ??
+    strip.current?.querySelector<HTMLElement>("[data-adds]:enabled") ??
+    null;
+  /** Enter in any of its fields: it is added or, if something is missing, one gets to it. */
+  const enter = (event: KeyboardEvent) => {
+    const { target } = event;
+    // What is in a box that opened from here is of that box.
+    const isOwn = target instanceof HTMLInputElement && strip.current?.contains(target) === true;
+    if (!isOwn || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (of !== null) return desk.close();
+    if (ready) return onAdd();
+    const missing = onward();
+    if (missing === null) return desk.editor.current?.focus();
+    missing.focus();
+    if (missing instanceof HTMLButtonElement) missing.click();
+  };
   const numeric = column !== null && column.format !== null && isNumberFormat(column.format);
 
   return (
     <section
+      ref={strip}
       aria-label={of === null ? t("making") : table("aboutColumn", { name })}
       className="sticky top-(--mx-sticky-top) layer-sticky min-w-0 border-b bg-background text-body"
       onKeyDown={(event) => {
+        if (event.key === "Enter") return enter(event);
         if (event.key !== "Escape" || event.defaultPrevented || of !== null) return;
         desk.close();
       }}
@@ -191,7 +213,13 @@ export function MakingStrip({
               <button type="button" className={buttonSecondary} onClick={desk.close}>
                 {t("cancel")}
               </button>
-              <button type="button" disabled={!ready} className={buttonPrimary} onClick={onAdd}>
+              <button
+                type="button"
+                data-adds
+                disabled={!ready}
+                className={buttonPrimary}
+                onClick={onAdd}
+              >
                 {t("add")}
               </button>
             </>
@@ -242,7 +270,13 @@ export function MakingStrip({
           )}
         </div>
       </div>
-      <MakingSentence desk={desk} name={name} environment={environment} saidIn={saidIn} />
+      <MakingSentence
+        desk={desk}
+        name={name}
+        environment={environment}
+        saidIn={saidIn}
+        onward={onward}
+      />
       <MakingSays
         id={saidIn}
         desk={desk}

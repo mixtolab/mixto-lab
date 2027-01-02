@@ -74,7 +74,7 @@ export function useMaking({
 
   const [said, setSaid] = useState<Making | null>(() => {
     const column = drafted.find((one) => one.name === opens);
-    return column?.formula === undefined
+    return column === undefined
       ? null
       : startWith(column, { columns: drafted, currency, numbersOf: () => [], bands });
   });
@@ -176,7 +176,7 @@ export function useMaking({
   /** Its formula is being written: what is touched goes in it. */
   const [writing, setWriting] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
-  const byHand = making?.recipe?.kind === "formula";
+  const byHand = making?.recipe.kind === "formula";
   const problem = reading?.problem ?? null;
   const isNew = making !== null && making.of === null;
   /** A column that is touched goes in the sentence; in one that is already there, only if it waits for it. */

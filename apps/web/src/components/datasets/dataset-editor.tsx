@@ -14,7 +14,7 @@ import { Strip } from "@/components/workbench/strip";
 import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/workbench";
 import type { Messages } from "@/i18n/messages";
 import type { PolicyFormState, StaleFormState } from "@/lib/cache-policy-form";
-import { addedColumn, NEW_COLUMN } from "@/lib/calculated-column/making";
+import { addedColumn, isStarted, NEW_COLUMN } from "@/lib/calculated-column/making";
 import { createCatalogLookup } from "@/lib/catalog-client";
 import { createDataAccessClient } from "@/lib/data-access-client";
 import {
@@ -322,7 +322,7 @@ export function DatasetEditor({
     history: false,
   };
   /** Something would be lost on leaving: of the draft or of a panel. */
-  const unadded = desk.isNew && making?.recipe != null;
+  const unadded = desk.isNew && making !== null && isStarted(making);
   const unsaved = localDirty || unadded || Object.values(unsavedPanels).some(Boolean);
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;

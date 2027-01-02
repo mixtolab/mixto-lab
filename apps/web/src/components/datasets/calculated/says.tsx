@@ -12,7 +12,12 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { Messages } from "@/i18n/messages";
-import { type MakingProblem, NEW_COLUMN, withRecipe } from "@/lib/calculated-column/making";
+import {
+  type Making,
+  type MakingProblem,
+  NEW_COLUMN,
+  withRecipe,
+} from "@/lib/calculated-column/making";
 import { ratioOf, totalRatio } from "@/lib/calculated-column/recipe";
 import { modelPath } from "@/lib/model-map/address";
 import { workspaceHref } from "@/lib/nav";
@@ -56,9 +61,7 @@ const TYPES: Readonly<Record<string, TypeKey>> = {
 const linkClass = "font-emphasis text-primary hover:underline";
 
 /** What is asked for while the sentence is not complete. */
-function askOf({ making, in: place }: MakingDesk): AskKey {
-  const recipe = making?.recipe ?? null;
-  if (recipe === null) return "start";
+function askOf({ recipe }: Making, { in: place }: MakingDesk): AskKey {
   switch (recipe.kind) {
     case "math":
       return recipe.left === null ? "left" : "right";
@@ -105,7 +108,7 @@ export function MakingSays({
   const text =
     problem === null ? null : (
       <Problem problem={problem} desk={desk}>
-        {problem.fix === null || making.recipe?.kind !== "formula" ? null : (
+        {problem.fix === null || making.recipe.kind !== "formula" ? null : (
           <Fix desk={desk} problem={problem} text={making.recipe.text} />
         )}
       </Problem>
@@ -120,13 +123,12 @@ export function MakingSays({
     >
       {text ??
         (incomplete ? (
-          <span
-            className={
-              making.recipe === null ? "text-muted-foreground" : "font-emphasis text-primary"
-            }
-          >
-            {t(`asks.${askOf(desk)}`)}
-          </span>
+          <>
+            <span className="font-emphasis text-primary">{t(`asks.${askOf(making, desk)}`)}</span>
+            {desk.isNew && desk.uses.size === 0 ? (
+              <span className="text-muted-foreground">{t("perRow")}</span>
+            ) : null}
+          </>
         ) : (
           <Result
             desk={desk}

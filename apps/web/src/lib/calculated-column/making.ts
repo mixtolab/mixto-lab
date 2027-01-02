@@ -32,6 +32,7 @@ import {
   type Operand,
   placed,
   proposedLimits,
+  RECIPE_KINDS,
   type Recipe,
   type RecipeKind,
   ratioOf,
@@ -49,8 +50,9 @@ type Look = Pick<DatasetColumn, "role" | "format" | "decimals" | "currency" | "u
 export interface Making {
   /** The column that is being changed; `null`: it is a new one. */
   readonly of: string | null;
-  /** `null`: how it is going to be made has not been said. */
-  readonly recipe: Recipe | null;
+  readonly recipe: Recipe;
+  /** Nobody has said how it is made: the column that goes in first decides it. */
+  readonly open: boolean;
   /** The place that the next touch fills. */
   readonly slot: Slot | null;
   /** The one that was filled last: whoever touches another column changes their mind. */
@@ -153,7 +155,6 @@ function fixOf(
 export function readMaking(making: Making, table: MakingTable): MakingReading {
   const { recipe } = making;
   const none: MakingReading = { formula: null, problem: null };
-  if (recipe === null) return none;
   const check = checkIn(making, table);
   if (recipe.kind === "formula") {
     const words = tableWords(usableColumns(making, table.columns));
@@ -250,7 +251,7 @@ function settled(making: Making, table: MakingTable): Making {
   const { formula } = readMaking(making, table);
   if (formula === null) {
     // One that is being written is worked out again in a moment; a sentence with a place left is another one.
-    const goes = making.of === null && making.recipe?.kind !== "formula";
+    const goes = making.of === null && making.recipe.kind !== "formula";
     return goes ? { ...making, column: null, usual: null } : making;
   }
   const found = usualLook(making.recipe, formula, table);
@@ -274,21 +275,23 @@ function settled(making: Making, table: MakingTable): Making {
 
 // ── What is done ───────────────────────────────────────────────────────────────────────
 
+/** A calculation with two columns, which is what most are: what is there to choose is in sight from the start. */
 export const startNew = (): Making => ({
   of: null,
-  recipe: null,
-  slot: null,
+  recipe: emptyRecipe("math"),
+  open: true,
+  slot: "left",
   last: null,
   label: "",
   column: null,
   usual: null,
 });
 
-/** Opens one that is already there, with the sentence it was made with. */
-export function startWith(column: DatasetColumn, table: MakingTable): Making {
+/** Opens one that is already there, with the sentence it was made with; `null` if it is not calculated. */
+export function startWith(column: DatasetColumn, table: MakingTable): Making | null {
   const { formula } = column;
-  const base: Making = { ...startNew(), of: column.name, label: column.label ?? "", column };
-  if (formula === undefined) return base;
+  if (formula === undefined) return null;
+  const base = { ...startNew(), of: column.name, open: false, label: column.label ?? "", column };
   const recipe = recipeOf(formula, table.columns, column.format) ?? {
     kind: "formula" as const,
     text: tableWords(usableColumns(base, table.columns)).write(formula),
@@ -303,14 +306,38 @@ export function startWith(column: DatasetColumn, table: MakingTable): Making {
   return { ...base, recipe, slot: lost ?? null, usual };
 }
 
+/** Whether there is something in it that would be lost: a name, or something in its sentence. */
+export const isStarted = ({ label, recipe }: Making): boolean =>
+  label.trim() !== "" ||
+  (recipe.kind === "formula"
+    ? recipe.text.trim() !== ""
+    : slotsOf(recipe).some((slot) => inSlot(recipe, slot) !== null));
+
+type Typed = Pick<DatasetColumn, "name" | "type">;
+
+/** The sentence that a column starts by itself: the first one it serves in. By hand it is always chosen. */
+const startedBy = (column: Typed): RecipeKind | null =>
+  RECIPE_KINDS.find((kind) => kind !== "formula" && servesIn(emptyRecipe(kind), column)) ?? null;
+
+/** Whether what goes in that place still decides how it is made. */
+const decides = ({ open, recipe, column }: Making, slot: Slot | null): boolean => {
+  const [first, other] = slotsOf(recipe);
+  return open && slot === first && (column === null || other === undefined);
+};
+
+/** Whether a column can go in a place of the sentence. */
+export const fitsIn = (making: Making, slot: Slot | null, column: Typed): boolean =>
+  servesIn(making.recipe, column) || (decides(making, slot) && startedBy(column) !== null);
+
 /** Whether a column can be put where the next touch goes; `null` if no place is waiting. */
 export function servesNow(
-  { recipe, slot, last }: Making,
-  column: { readonly name: string; readonly type: DatasetColumnType },
+  making: Making,
+  column: Typed,
   usable: ReadonlySet<string>,
 ): boolean | null {
-  if (recipe === null || (recipe.kind !== "formula" && slot === null && last === null)) return null;
-  return usable.has(column.name) && servesIn(recipe, column);
+  const slot = making.slot ?? making.last;
+  if (making.recipe.kind !== "formula" && slot === null) return null;
+  return usable.has(column.name) && fitsIn(making, slot, column);
 }
 
 /** With another sentence, or the same one with something changed. */
@@ -321,7 +348,17 @@ export const withRecipe = (making: Making, recipe: Recipe, table: MakingTable): 
 export function withOperand(making: Making, what: Operand, table: MakingTable): Making {
   const { recipe } = making;
   const slot = making.slot ?? making.last;
-  if (recipe === null || slot === null) return making;
+  if (slot === null) return making;
+  const column =
+    what.kind === "column" ? table.columns.find((one) => one.name === what.name) : undefined;
+  if (column !== undefined && !servesIn(recipe, column) && decides(making, slot)) {
+    const other = startedBy(column);
+    if (other !== null) {
+      const next = emptyRecipe(other);
+      const [first = null] = slotsOf(next);
+      return withOperand({ ...making, recipe: next, slot: first, last: null }, what, table);
+    }
+  }
   const before = inSlot(recipe, slot);
   let next = placed(recipe, slot, what);
   const isOther = before?.kind !== "column" || what.kind !== "column" || before.name !== what.name;
@@ -338,7 +375,9 @@ export function withOperand(making: Making, what: Operand, table: MakingTable): 
   return settled({ ...making, recipe: next, slot: nextSlot(next), last: slot }, table);
 }
 
-/** Starts another sentence. By hand, it starts from what the one before said. */
+/**
+ * Starts another sentence, with what the one before had and serves in it. By hand, it starts from what that one said.
+ */
 export function withKind(making: Making, kind: RecipeKind, table: MakingTable): Making {
   const usable = usableColumns(making, table.columns);
   const before = readMaking(making, table).formula ?? making.column?.formula ?? null;
@@ -352,11 +391,25 @@ export function withKind(making: Making, kind: RecipeKind, table: MakingTable): 
     kind === "formula" && before !== null
       ? (usualLook(null, before, table)?.look ?? null)
       : making.usual;
-  const started: Making = { ...making, recipe, slot: first, last: null, usual };
-  const [only, other] = usable.filter((column) => servesIn(recipe, column));
+  const started: Making = { ...making, recipe, open: false, slot: first, last: null, usual };
+  const serving = new Set(
+    usable.filter((column) => servesIn(recipe, column)).map(({ name }) => name),
+  );
+  const kept = slotsOf(making.recipe).flatMap((slot): readonly Operand[] => {
+    const what = inSlot(making.recipe, slot);
+    if (what === null) return [];
+    return (what.kind === "number" ? kind === "math" : serving.has(what.name)) ? [what] : [];
+  });
+  if (kept.length > 0) {
+    return kept.reduce(
+      (made, what) => (made.slot === null ? made : withOperand(made, what, table)),
+      started,
+    );
+  }
+  const [only, other] = serving;
   // With a single one that serves, there is nothing to choose.
   if (only !== undefined && other === undefined && first !== null) {
-    return withOperand(started, { kind: "column", name: only.name }, table);
+    return withOperand(started, { kind: "column", name: only }, table);
   }
   return settled(started, table);
 }
@@ -369,12 +422,12 @@ export function usedColumns(making: Making): ReadonlySet<string> {
     if (node.kind === "column") names.add(node.name);
     if (node.kind === "call") node.args.forEach(walk);
   };
-  if (recipe?.kind === "formula") {
+  if (recipe.kind === "formula") {
     if (column?.formula !== undefined) walk(column.formula);
     return names;
   }
-  for (const slot of recipe === null ? [] : slotsOf(recipe)) {
-    const what = recipe === null ? null : inSlot(recipe, slot);
+  for (const slot of slotsOf(recipe)) {
+    const what = inSlot(recipe, slot);
     if (what?.kind === "column") names.add(what.name);
   }
   return names;

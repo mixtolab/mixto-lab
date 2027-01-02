@@ -37,6 +37,14 @@ const header = (page: Page, name: string) =>
 const touch = (page: Page, name: string) =>
   header(page, name).getByText(name, { exact: true }).first().click();
 
+/** How it is made, from the list of ways. */
+async function make(page: Page, kind: string): Promise<void> {
+  await button(making(page), new RegExp(`^${words.how}`)).click();
+  await page.getByRole("menuitemradio", { name: kind, exact: true }).click();
+}
+const columnList = (page: Page, slot: string) =>
+  page.getByRole("listbox", { name: slot, exact: true });
+
 async function openTable(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   const query = `select * from ${FUENTE.nombre}.dias order by dia`;
@@ -48,7 +56,6 @@ async function openTable(page: Page): Promise<string> {
 
 async function addTaken(page: Page, operator: string | null = null): Promise<void> {
   await button(rowsOf(page), es.datasets.grid.add).click();
-  await button(making(page), words.kinds.math).click();
   await touch(page, "prestados");
   if (operator !== null) {
     await button(making(page), new RegExp(`^${words.operation}`)).click();
@@ -80,7 +87,7 @@ test("a column is made by touching the others, kept with the table and published
 
   // Another one comes out of it: what is empty is said with its reason.
   await button(rowsOf(page), es.datasets.grid.add).click();
-  await button(making(page), words.kinds.formula).click();
+  await make(page, words.kinds.formula);
   await making(page).getByRole("textbox", { name: words.formula }).fill("[Quedaron] / [prestados]");
   await making(page).getByLabel(words.name).fill("Parte");
   await expect(making(page)).toContainText("Vacía en 8 de 40 filas, porque prestados es cero");
@@ -116,6 +123,45 @@ test("a column is made by touching the others, kept with the table and published
   const [lent, lost, left, part] = [of(1), of(2), of(4), of(5)];
   expect(left).toEqual(lent.map((one, row) => (one ?? 0) - (lost[row] ?? 0)));
   expect(part.filter((one) => one === null)).toHaveLength(8);
+});
+
+test("it is made without leaving the keyboard: its name, its columns from a list, and Enter", async ({
+  page,
+}) => {
+  await openTable(page);
+  await button(rowsOf(page), es.datasets.grid.add).click();
+  const name = making(page).getByLabel(words.name);
+  await expect(name).toBeFocused();
+  // What there is to choose is in sight before touching anything.
+  for (const slot of [words.slots.left, words.slots.right])
+    await expect(button(making(page), `${slot}: ${words.choose}`)).toBeVisible();
+  await name.fill("Quedaron");
+  await name.press("Enter");
+  const first = columnList(page, words.slots.left);
+  await expect(first).toBeFocused();
+  // All of them: the one that is chosen first says how it is made.
+  await expect(first.getByRole("option")).toHaveText(["dia", "prestados", "perdidos", "sede"]);
+  await first.press("ArrowDown");
+  await first.press("Enter");
+  const other = button(making(page), `${words.slots.right}: ${words.choose}`);
+  await expect(other).toBeFocused();
+  await other.press("Enter");
+  const second = columnList(page, words.slots.right);
+  await expect(second.getByRole("option")).toHaveText(["prestados", "perdidos"]);
+  await second.getByRole("option", { name: "perdidos" }).click();
+  await expect(making(page)).toContainText("Calculada en las 40 filas, sin vacías");
+  await expect(button(making(page), words.add)).toBeFocused();
+  // And from its name too, once nothing is missing.
+  await name.press("Enter");
+  await expect(making(page)).toHaveCount(0);
+  await expect(header(page, "Quedaron")).toBeVisible();
+
+  // A date starts its own sentence.
+  await button(rowsOf(page), es.datasets.grid.add).click();
+  await button(making(page), `${words.slots.left}: ${words.choose}`).click();
+  await first.getByRole("option", { name: "dia" }).click();
+  await expect(button(making(page), `${words.slots.of}: dia`)).toBeVisible();
+  await expect(button(making(page), `${words.part}: ${words.parts.weekday}`)).toBeVisible();
 });
 
 test("if the query no longer brings what it uses, it says so and it is mended there", async ({
@@ -154,7 +200,7 @@ test("whoever arrives by its address finds it open, with the number it was made 
 }) => {
   const id = await openTable(page);
   await button(rowsOf(page), es.datasets.grid.add).click();
-  await button(making(page), words.kinds.formula).click();
+  await make(page, words.kinds.formula);
   await making(page)
     .getByRole("textbox", { name: words.formula })
     .fill("IFEMPTY([prestados], 12.5)");

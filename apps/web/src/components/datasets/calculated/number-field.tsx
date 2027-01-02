@@ -38,6 +38,7 @@ export function NumberField({
   return (
     <input
       aria-label={label}
+      data-missing={value === null || undefined}
       inputMode="decimal"
       autoComplete="off"
       // biome-ignore lint/a11y/noAutofocus: it is opened to write in it

@@ -181,6 +181,8 @@ export interface FormulaHandle {
   readonly put: (name: FormulaName) => void;
   /** Starts with that text. Each stretch is an example: what is touched next takes its place. */
   readonly start: (text: string, stretches: readonly Stretch[]) => void;
+  /** Whoever goes on with the keyboard gets to it. */
+  readonly focus: () => void;
 }
 
 /** With a finger, taking the focus would bring up the keyboard over what is being touched. */
@@ -368,6 +370,7 @@ export function FormulaEditor({
     if (!window.matchMedia(TOUCHES).matches) current.focus();
   };
   useImperativeHandle(handle, () => ({
+    focus: () => view.current?.focus(),
     put: (name) => {
       const current = view.current;
       if (!current) return;

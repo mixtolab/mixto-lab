@@ -2,14 +2,14 @@
 
 /** The sentence a calculated column is made with: its shape, its places and what it says as a formula. */
 import { iconButtonClass, Popover } from "@mixto/ui";
-import { Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, Pencil, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { FormulaEditor } from "@/components/formula-editor/formula-editor";
-import { DataGlyph } from "@/components/workbench/data-glyph";
 import { StripMenu } from "@/components/workbench/strip-menu";
 import {
   exampleColumns,
+  fitsIn,
   makingCheck,
   OTHER_FUNCTIONS,
   withKind,
@@ -27,9 +27,9 @@ import {
   type Recipe,
   type RecipeKind,
   type Slot,
-  servesIn,
 } from "@/lib/calculated-column/recipe";
 import type { TableEnvironment } from "../results-grid";
+import { ColumnList } from "./column-list";
 import { fieldClass, NumberField, roomFor } from "./number-field";
 import type { MakingDesk } from "./use-making";
 
@@ -44,6 +44,7 @@ export function MakingSentence({
   name,
   environment,
   saidIn,
+  onward,
 }: {
   desk: MakingDesk;
   /** What it is called now: by hand, its formula does not say it any more. */
@@ -51,6 +52,8 @@ export function MakingSentence({
   environment: TableEnvironment;
   /** Where what is wrong is said. */
   saidIn: string;
+  /** What is missing after a place is filled. */
+  onward: () => HTMLElement | null;
 }) {
   const t = useTranslations("datasets.calculated");
   const { making, in: place, words, usable, reading } = desk;
@@ -59,37 +62,27 @@ export function MakingSentence({
   const { recipe } = making;
   const line =
     "flex min-h-10 flex-wrap items-center gap-2 px-4 pt-0.5 pb-1.5 text-support max-md:px-3";
-  if (recipe === null) {
-    return (
-      <div className={line}>
-        <span className="mr-1 text-muted-foreground max-sm:basis-full">{t("with")}</span>
-        {RECIPE_KINDS.map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            className="h-control whitespace-nowrap rounded-theme bg-muted px-3 font-emphasis motion-colors hover:bg-primary/10 hover:text-primary md:h-8"
-            onClick={() => desk.change(withKind(making, kind, place))}
-          >
-            {t(`kinds.${kind}`)}
-          </button>
-        ))}
-      </div>
-    );
-  }
   const change = (next: Recipe) => desk.change(withRecipe(making, next, place));
-  const slot = (name: Slot) => <Place desk={desk} slot={name} recipe={recipe} locale={locale} />;
+  const slot = (name: Slot) => (
+    <Place desk={desk} slot={name} recipe={recipe} locale={locale} onward={onward} />
+  );
   const start = (next: RecipeKind) => {
     const isNamed = making.of !== null || making.label.trim() !== "";
     const kept = next === "formula" && reading?.formula != null && !isNamed;
     desk.change(withKind(kept ? { ...making, label: name } : making, next, place));
   };
   const kind = (
-    <StripMenu
-      label={t("how")}
-      value={recipe.kind}
-      options={RECIPE_KINDS.map((one) => ({ value: one, label: t(`kinds.${one}`) }))}
-      onChange={start}
-    />
+    <>
+      {making.of === null ? (
+        <span className="text-muted-foreground max-sm:basis-full">{t("with")}</span>
+      ) : null}
+      <StripMenu
+        label={t("how")}
+        value={recipe.kind}
+        options={RECIPE_KINDS.map((one) => ({ value: one, label: t(`kinds.${one}`) }))}
+        onChange={start}
+      />
+    </>
   );
   const formula = reading?.formula ?? null;
   const written = formula === null ? null : words.write(formula);
@@ -185,6 +178,7 @@ export function MakingSentence({
                 <input
                   type="date"
                   aria-label={t("filling")}
+                  data-missing={recipe.with === "" || undefined}
                   className={fieldClass}
                   value={recipe.with}
                   onChange={({ target }) => change({ ...recipe, with: target.value })}
@@ -192,6 +186,7 @@ export function MakingSentence({
               ) : type === "text" ? (
                 <input
                   aria-label={t("filling")}
+                  data-missing={recipe.with === "" || undefined}
                   className={fieldClass}
                   size={roomFor(recipe.with, 10)}
                   value={recipe.with}
@@ -322,21 +317,25 @@ export function MakingSentence({
   }
 }
 
-/** A place of the sentence: it is filled by touching the table, or from its own list. */
+/** A place of the sentence: it is filled from its list, or by touching the table. */
 function Place({
   desk,
   slot,
   recipe,
   locale,
+  onward,
 }: {
   desk: MakingDesk;
   slot: Slot;
   recipe: Recipe;
   locale: string;
+  onward: () => HTMLElement | null;
 }) {
   const t = useTranslations("datasets.calculated");
   const [open, setOpen] = useState(false);
   const [number, setNumber] = useState<string | null>(null);
+  /** It closes because something was chosen: whoever uses the keyboard goes on to what is missing. */
+  const filled = useRef(false);
   const { making, in: place, usable } = desk;
   if (making === null) return null;
   const what = inSlot(recipe, slot);
@@ -347,26 +346,28 @@ function Place({
   };
   const text =
     what === null
-      ? t("touch")
+      ? t("choose")
       : what.kind === "column"
         ? nameOf(what.name)
         : writeNumber(what.value, locale);
   const put = (next: Operand) => {
+    filled.current = true;
     setOpen(false);
     desk.change(withOperand({ ...making, slot }, next, place));
   };
-  const fits = usable.filter((column) => servesIn(recipe, column));
   const look = waits
     ? "border-primary text-primary ring-3 ring-primary/30"
     : what === null
-      ? "border-dashed border-input-border text-muted-foreground"
-      : "border-transparent bg-primary/10 text-primary";
+      ? "border-input-border text-muted-foreground"
+      : "border-transparent bg-primary/10 font-emphasis text-primary";
   return (
     <Popover
       label={t(`slots.${slot}`)}
       open={open}
       menu
+      returnsTo={() => (filled.current ? onward() : null)}
       onOpenChange={(next) => {
+        filled.current = false;
         setOpen(next);
         setNumber(what?.kind === "number" ? what.value : null);
         if (next) desk.change({ ...making, slot });
@@ -374,35 +375,21 @@ function Place({
       trigger={
         <button
           type="button"
+          data-missing={what === null || undefined}
           aria-label={`${t(`slots.${slot}`)}: ${text}`}
-          className={`inline-flex h-control min-w-23 max-w-60 items-center rounded-theme border px-2.5 text-left motion-colors md:h-8 ${what === null ? "" : "font-emphasis"} ${look}`}
+          className={`inline-flex h-control max-w-60 items-center gap-1.5 rounded-theme border px-2.5 text-left motion-colors md:h-8 ${look}`}
         >
           <span className="truncate">{text}</span>
+          <ChevronDown aria-hidden className="size-4 shrink-0" />
         </button>
       }
     >
-      <ul className="max-h-72 w-60 overflow-y-auto text-support">
-        {fits.length === 0 ? (
-          <li className="px-2 py-1.5 text-muted-foreground">{t("noneFits")}</li>
-        ) : null}
-        {fits.map((column) => (
-          <li key={column.name}>
-            <button
-              type="button"
-              aria-pressed={what?.kind === "column" && what.name === column.name}
-              className="flex min-h-control w-full items-center gap-2 rounded-theme px-2 text-left hover:bg-accent hover:text-accent-foreground aria-pressed:bg-accent"
-              onClick={() => put({ kind: "column", name: column.name })}
-            >
-              <DataGlyph
-                type={column.type}
-                calculated={column.formula !== undefined}
-                className="text-muted-foreground"
-              />
-              <span className="min-w-0 truncate">{column.label ?? column.name}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <ColumnList
+        label={t(`slots.${slot}`)}
+        columns={usable.filter((column) => fitsIn(making, slot, column))}
+        chosen={what?.kind === "column" ? what.name : null}
+        onChoose={(name) => put({ kind: "column", name })}
+      />
       {recipe.kind === "math" ? (
         <form
           className="mt-1 flex items-center gap-2 border-t px-2 pt-2 pb-1 text-support"

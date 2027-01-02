@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   addedColumn,
   comingFrom,
+  isStarted,
   type Making,
   type MakingTable,
   readMaking,
@@ -43,6 +44,11 @@ const table = (columns: readonly DatasetColumn[] = QUERIED): MakingTable => ({
 const TABLE = table();
 const touch = (making: Making, name: string, within = TABLE) =>
   withOperand(making, { kind: "column", name }, within);
+const opened = (column: DatasetColumn, within: MakingTable): Making => {
+  const making = startWith(column, within);
+  if (making === null) throw new Error("no es calculada");
+  return making;
+};
 const written = ({ column }: Making) =>
   column?.formula === undefined ? null : printFormula(column.formula);
 const math = (...names: string[]) =>
@@ -73,7 +79,39 @@ describe("hacer una columna tocando las que hay", () => {
       return column === undefined ? undefined : servesNow(waiting, column, usable);
     };
     expect([serves("lluvia"), serves("huerto")]).toEqual([true, false]);
-    expect(servesNow(startNew(), plainColumn("lluvia", "decimal"), usable)).toBeNull();
+  });
+
+  it("una nueva parte con una cuenta, y la primera columna decide cómo se hace", () => {
+    const usable = new Set(QUERIED.map(({ name }) => name));
+    const serves = (making: Making) =>
+      QUERIED.filter((one) => servesNow(making, one, usable) === true).map(({ name }) => name);
+    const fresh = startNew();
+    expect([fresh.recipe.kind, fresh.slot, isStarted(fresh)]).toEqual(["math", "left", false]);
+    // All of them serve while nobody has said anything; after a number, another number.
+    expect(serves(fresh)).toEqual(["lluvia", "riego", "plantas", "huerto", "dia"]);
+    const one = touch(fresh, "lluvia");
+    expect([isStarted(one), serves(one)]).toEqual([true, ["lluvia", "riego", "plantas"]]);
+    expect(written(touch(fresh, "dia"))).toBe("WEEKDAY([dia])");
+    expect(touch(fresh, "huerto").recipe).toMatchObject({ kind: "texts", first: "huerto" });
+    // Whoever changes their mind before going on is not left with the sentence of the one before.
+    expect(touch(touch(fresh, "dia"), "riego").recipe).toMatchObject({
+      kind: "math",
+      left: { kind: "column", name: "riego" },
+    });
+    // Said by someone, it is not changed by a column.
+    const said = withKind(fresh, "math", TABLE);
+    expect(serves(said)).toEqual(["lluvia", "riego", "plantas"]);
+    expect(isStarted({ ...fresh, label: "Falta" })).toBe(true);
+  });
+
+  it("al cambiar cómo se hace se queda con las columnas que sirven también ahí", () => {
+    const bands = withKind(math("lluvia"), "bands", TABLE);
+    expect(bands.recipe).toMatchObject({ kind: "bands", of: "lluvia", rest: "Alto" });
+    expect(bands.column?.type).toBe("text");
+    const back = withKind(bands, "math", TABLE);
+    expect([back.slot, back.column]).toEqual(["right", null]);
+    // A text does not go in a calculation.
+    expect(withKind(touch(startNew(), "huerto"), "math", TABLE).slot).toBe("left");
   });
 
   it("los tramos parten repartidos como los datos de esa columna, con sus nombres", () => {
@@ -156,7 +194,7 @@ describe("una que ya está", () => {
   const open = (name: string, of = within) => {
     const column = of.columns.find((one) => one.name === name);
     if (column === undefined) throw new Error(name);
-    return startWith(column, of);
+    return opened(column, of);
   };
 
   it("se abre con su frase, sin que un toque la cambie", () => {
