@@ -54,6 +54,8 @@ widgets is drawn or says what state it is in.
 - `composition`: the donut, the treemap, the 100% bars, the scatter and the heat map are drawn and say
   underneath what they do not draw (rows without a value, what goes over the cap). The scatter also says
   which dots go out of the usual, with their name and by how much, and choosing one filters the page.
+  The bridge says how a figure got to be another one, cause by cause: a cause opens in its place, and
+  what does not fit is gathered in a row that opens too.
 
 ## How to get there
 

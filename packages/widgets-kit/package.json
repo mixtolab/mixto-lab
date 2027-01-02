@@ -49,6 +49,7 @@
     "./parts/beside": "./src/parts/beside.tsx",
     "./parts/card": "./src/parts/card.tsx",
     "./parts/columns": "./src/parts/columns.ts",
+    "./parts/dates": "./src/parts/dates.ts",
     "./parts/fact-line": "./src/parts/fact-line.tsx",
     "./parts/facts": "./src/parts/facts.ts",
     "./parts/ink": "./src/parts/ink.tsx",

@@ -487,6 +487,11 @@ describe("la galería", () => {
     await publishesEach(["donut", "percent-bars", "heatmap", "treemap", "scatter"]);
   });
 
+  // And every control of the bridge (ADR 0443).
+  it("publishes whatever each control of the bridge writes", { timeout: 30_000 }, async () => {
+    await publishesEach(["bridge"]);
+  });
+
   // It goes over every control of what happened: its own deadline too (ADR 0411).
   it("publishes whatever each control of the findings writes", { timeout: 30_000 }, async () => {
     await publishesEach(["findings"]);

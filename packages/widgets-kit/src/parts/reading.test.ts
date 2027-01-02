@@ -106,6 +106,53 @@ describe("the parts of something", () => {
     expect([whole.now.value, whole.before.value]).toEqual([670, 590]);
   });
 
+  it("are also told as they came, with what has no size in it (ADR 0443)", () => {
+    const { parts, below, arrived } = read({
+      compared: true,
+      whole: [550, 1000],
+      rows: [
+        ["Harbour", -50, 250],
+        ["Central", 600, 700],
+        ["Closed", 0, -20],
+        ["Empty", 0, 0],
+      ],
+      rest: { row: 3, of: 4 },
+    });
+    expect([parts.length, below.length]).toEqual([1, 1]);
+    expect(arrived.parts.map(told)).toEqual([
+      ["Harbour", -50, 250],
+      ["Central", 600, 700],
+      ["Closed", 0, -20],
+    ]);
+    expect(told(arrived.rest)).toEqual(["rest", 0, 0]);
+    expect(arrived.whole).toMatchObject({ now: { value: 550 }, before: { value: 1000 } });
+    const inside = read({
+      compared: true,
+      within: dimension("genre"),
+      rows: [
+        ["Central", "Novel", -30, -10],
+        ["Central", "Poetry", 50, 0],
+      ],
+    });
+    expect(inside.inner.map(({ name }) => name)).toEqual(["Poetry"]);
+    expect(inside.arrived.inner.map(({ name }) => name)).toEqual(["Novel", "Poetry"]);
+  });
+
+  it("make what the source says of all of them, also when it cut some and did not gather them", () => {
+    const { arrived } = read({
+      compared: true,
+      whole: [1000, 900],
+      rows: [
+        ["Central", 600, 500],
+        ["Harbour", 250, 280],
+      ],
+    });
+    // What the rows do not say is not gone: there is as much of it as before, and somewhat more.
+    expect(arrived.gone).toBeNull();
+    expect(told(arrived.rest)).toEqual(["rest", 150, 120]);
+    expect(arrived.whole.now.value).toBe(1000);
+  });
+
   it("are also the one without a name, which is not what was gathered", () => {
     const { parts, rest } = read({
       rows: [

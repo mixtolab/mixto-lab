@@ -54,6 +54,26 @@ const OF_PARTS: Readonly<Record<string, string>> = {
 const PARTS: readonly string[] = ["donut"];
 
 const WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  bridge: {
+    label: NOTICE,
+    labelSteps: NOTICE,
+    notAdded: NOTICE,
+    noBefore: NOTICE,
+    nothing: NOTICE,
+    up: "upName",
+    adds: "upName",
+    down: "downName",
+    takes: "downName",
+    more: "restName",
+    ofSide: "columns.name",
+    change: "showCard",
+    step: "showCard",
+    goes: "cardFigures",
+    ofUp: "cardShare",
+    ofDown: "cardShare",
+    ofAdds: "cardShare",
+    ofTakes: "cardShare",
+  },
   donut: { ...OF_PARTS, label: NOTICE, labelApart: NOTICE },
   heatmap: {
     label: NOTICE,
