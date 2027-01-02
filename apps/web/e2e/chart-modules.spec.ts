@@ -12,10 +12,11 @@ test.beforeEach(async () => {
 });
 
 /**
- * All the script of the page, compressed, in kB. On the day it was set the page took 503 kB, and
- * 554 kB with the whole chart library: the margin is for the rest of the app to grow.
+ * All the script of the page, compressed, in kB. On the day it was set the page took 461 kB, 526 kB
+ * with the checks of the documents, and some 50 kB more with the whole chart library: the margin is
+ * for the rest of the app to grow.
  */
-const BUDGET_KB = 525;
+const BUDGET_KB = 485;
 
 /** The name each series type registers in the library, which survives minification. */
 const OF_OTHER_TYPES = [
@@ -28,6 +29,9 @@ const OF_OTHER_TYPES = [
   "series.tree",
   "series.treemap",
 ];
+
+/** What only who writes or saves a document needs: a name of the library of the checks (ADR 0475). */
+const OF_THE_CHECKS = "ZodISODateTime";
 
 async function publishedLine(page: Page) {
   const dataset = await prepararDataset(page);
@@ -72,6 +76,7 @@ test("a page with one line chart downloads only what a line takes", async ({ pag
   const all = scripts.join("\n");
   expect(all).toContain("series.line");
   expect(OF_OTHER_TYPES.filter((name) => all.includes(`"${name}"`))).toEqual([]);
+  expect(all).not.toContain(OF_THE_CHECKS);
   const compressed = scripts.reduce((sum, script) => sum + gzipSync(script).length, 0);
   console.log(
     `script of the page: ${(compressed / 1000).toFixed(1)} kB in ${scripts.length} files`,
