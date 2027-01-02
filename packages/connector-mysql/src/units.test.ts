@@ -3,12 +3,7 @@
  * classes.
  */
 
-import {
-  ENCRYPTION_REQUIRED_HELP,
-  NOT_ENCRYPTED_HELP,
-  shortestFloat32,
-  UNVERIFIED_CERTIFICATE_HELP,
-} from "@mixto/connectors";
+import { shortestFloat32 } from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import { sessionSqlMode } from "./connection";
 import { timedOut, toSourceError } from "./errors";
@@ -228,13 +223,13 @@ describe("las clases de error", () => {
   });
 
   it("says what to change when the encryption of both does not match", () => {
-    const client = (code: string) => toSourceError(Object.assign(new Error("x"), { code })).help;
-    expect(client("HANDSHAKE_NO_SSL_SUPPORT")).toBe(NOT_ENCRYPTED_HELP);
-    expect(client("HANDSHAKE_SSL_ERROR")).toBe(UNVERIFIED_CERTIFICATE_HELP);
-    expect(toSourceError(server(3159, "HY000"))).toMatchObject({
-      errorClass: "configuration",
-      help: ENCRYPTION_REQUIRED_HELP,
-    });
+    const client = (code: string) =>
+      toSourceError(Object.assign(new Error("x"), { code })).help?.text.en;
+    expect(client("HANDSHAKE_NO_SSL_SUPPORT")).toContain("choose «Do not encrypt»");
+    expect(client("HANDSHAKE_SSL_ERROR")).toContain("choose «Encrypt without verifying»");
+    const required = toSourceError(server(3159, "HY000"));
+    expect(required.errorClass).toBe("configuration");
+    expect(required.help?.text.en).toContain("choose «Encrypt and verify the certificate»");
     expect(toSourceError(server(1045, "28000")).help).toBeUndefined();
   });
 });
