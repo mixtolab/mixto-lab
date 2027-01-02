@@ -3,8 +3,8 @@
  * it. Whoever has it finds the same parts with the same colors, and turns on the rest when they want.
  */
 import { choice, flag } from "@mixto/widgets-kit/choices";
+import type { ColumnChoice } from "@mixto/widgets-kit/parts/options";
 import { type DonutOptions, LEGEND_VALUES, SHAPES_BEFORE, SLICES_BEFORE } from "./options";
-import type { ColumnChoice } from "./parts/options";
 
 type Options = Readonly<Record<string, unknown>>;
 

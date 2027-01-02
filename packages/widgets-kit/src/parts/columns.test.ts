@@ -1,13 +1,14 @@
 /** What a table needs: the words of a name are never cut because of a figure or of a head. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Given, roomOf, saying } from "../testing";
 import { linesOf, needs, planned, widthOf } from "./columns";
+import { readListOptions } from "./options";
 import { letterOf } from "./room";
+import { type Given, roomOf, saying } from "./testing";
 
 const { letters } = roomOf(400, 300);
 const columnsOf = (given: Given, options: Readonly<Record<string, unknown>> = {}) => {
-  const { reading, chosen, say } = saying(given, options);
-  return planned(chosen.columns, reading.parts, say, letters, 4);
+  const { reading, say } = saying(given, options);
+  return planned(readListOptions(options).columns, reading.parts, say, letters, 4);
 };
 const GIVEN: Given = {
   compared: true,

@@ -4,17 +4,10 @@
  * drawn: a donut, a bar or a map of areas read them the same.
  */
 import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
-import { decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
-import { comparedValue, comparisonPending, toNumber } from "@mixto/widgets-kit/numbers";
-import {
-  cell,
-  gatheredIn,
-  partKey,
-  type SlotColumn,
-  slotColumn,
-  slotSize,
-} from "@mixto/widgets-kit/parts";
-import { type WholeKind, wholeOf } from "@mixto/widgets-kit/wholes";
+import { decimalsIn, toDecimals } from "../columns";
+import { comparedValue, comparisonPending, toNumber } from "../numbers";
+import { cell, gatheredIn, partKey, type SlotColumn, slotColumn, slotSize } from "../parts";
+import { type WholeKind, wholeOf } from "../wholes";
 
 /** A figure as it arrived, which is how it is written, and as a number. */
 export interface Amount {

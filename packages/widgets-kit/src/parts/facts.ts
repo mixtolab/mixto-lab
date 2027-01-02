@@ -1,5 +1,5 @@
 /** What is known of the parts before looking at them one by one. */
-import type { FigureTone } from "@mixto/widgets-kit/plot-columns";
+import type { FigureTone } from "../plot-columns";
 import type { FactKey, PartsOptions } from "./options";
 import { changeOf, halfOf, type Part, type Reading } from "./reading";
 import type { Sayer } from "./say";

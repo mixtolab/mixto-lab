@@ -1,11 +1,11 @@
 /** The hoop on the page, and the mark of each part beside its name. */
 import { ENTRANCE_EASING, EntranceContext } from "@mixto/widgets-kit/entrance";
 import { coordinate, stretch } from "@mixto/widgets-kit/outline";
+import type { Mark } from "@mixto/widgets-kit/parts/options";
+import type { Shades } from "@mixto/widgets-kit/parts/paint";
+import type { Part } from "@mixto/widgets-kit/parts/reading";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Hoop, type Piece, slice } from "./hoop";
-import type { Mark } from "./parts/options";
-import type { Shades } from "./parts/paint";
-import type { Part } from "./parts/reading";
 
 const DASHES = "3 2.5";
 const DOT = stretch(0, 8, 0, 8, { left: 2, right: 2 });

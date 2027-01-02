@@ -4,10 +4,10 @@
  * them points at both.
  */
 
-import { PICK_TARGET } from "@mixto/widgets-kit/control";
-import { coordinate } from "@mixto/widgets-kit/outline";
-import { FIGURE_TONES } from "@mixto/widgets-kit/plot-columns";
 import type { ReactNode } from "react";
+import { PICK_TARGET } from "../control";
+import { coordinate } from "../outline";
+import { FIGURE_TONES } from "../plot-columns";
 import { type Planned, SORTED_BY } from "./columns";
 import type { ColumnKey } from "./options";
 import type { Inner, Order, Part } from "./reading";

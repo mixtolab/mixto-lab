@@ -5,11 +5,33 @@
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { MAX_PARTS, MIN_PARTS } from "@mixto/widgets-kit/parts/options";
+import { INNER_ORDERS } from "@mixto/widgets-kit/parts/reading";
+import {
+  count,
+  FACTS_SECTION,
+  LIST_FIELDS,
+  LIST_LABELS,
+  LIST_PANEL,
+  LIST_SECTION,
+  LIST_VALUE_LABELS,
+  LOOK_SECTIONS,
+  PARTS_ASKS,
+  PARTS_FIELDS,
+  PARTS_LABELS,
+  PARTS_PANEL,
+  PARTS_SLOTS,
+  PARTS_VALUE_LABELS,
+  PARTS_WHOLES,
+  WHOLE_SECTION,
+  word,
+} from "@mixto/widgets-kit/parts/schema";
 import { z } from "zod";
 import { load } from "./client";
 import {
   DEFAULT_OPTIONS,
   LEGEND_VALUES,
+  MAX_INNER,
   SAYS,
   SHAPES,
   SHAPES_BEFORE,
@@ -19,17 +41,6 @@ import {
   THICKNESS,
   TOTAL_LABEL_MAX,
 } from "./options";
-import { MAX_PARTS, MIN_PARTS } from "./parts/options";
-import {
-  PARTS_ASKS,
-  PARTS_FIELDS,
-  PARTS_LABELS,
-  PARTS_PANEL,
-  PARTS_SLOTS,
-  PARTS_VALUE_LABELS,
-  PARTS_WHOLES,
-  WHOLE_SECTION,
-} from "./parts/schema";
 import { fromVersion1 } from "./upgrade";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
@@ -141,6 +152,8 @@ const v1: WidgetVersion = {
   },
 };
 
+const LISTED = { option: "showList", is: true } as const;
+const WITHIN = { option: "showWithin", is: true } as const;
 const HOLLOW = { option: "shape", is: ["auto", "donut", "half"] } as const;
 
 /**
@@ -168,7 +181,12 @@ const v2: WidgetVersion = {
     says: z.enum(SAYS).default(DEFAULT_OPTIONS.says),
     strength: z.enum(STRENGTHS).default(DEFAULT_OPTIONS.strength),
     showShares: z.boolean().default(DEFAULT_OPTIONS.showShares),
+    showWithin: z.boolean().default(DEFAULT_OPTIONS.showWithin),
+    withinName: word,
+    withinOrder: z.enum(INNER_ORDERS).default(DEFAULT_OPTIONS.withinOrder),
+    withinRows: count(1, MAX_INNER),
     ...PARTS_FIELDS,
+    ...LIST_FIELDS,
   }),
   optionLabels: {
     shape: t("Forma", "Shape"),
@@ -177,7 +195,12 @@ const v2: WidgetVersion = {
     says: t("Qué dice la fuerza del color", "What the strength of the color says"),
     strength: t("Fuerza del color, si no dice nada", "Strength of the color, if it says nothing"),
     showShares: t("Escribir la parte de cada una en el dibujo", "Write each share in the drawing"),
+    showWithin: t("Mostrar lo que hay dentro de cada parte", "Show what is inside each part"),
+    withinName: t("Título de lo de adentro", "Title of what is inside"),
+    withinOrder: t("Qué va primero de lo de adentro", "What goes first of what is inside"),
+    withinRows: t("Cuántos se ven de lo de adentro", "How many of what is inside are seen"),
     ...PARTS_LABELS,
+    ...LIST_LABELS,
   },
   valueLabels: {
     shape: {
@@ -202,7 +225,12 @@ const v2: WidgetVersion = {
       none: t("Nada, solo las partes", "Nothing, only the parts"),
     },
     strength: { soft: t("Suave", "Soft"), full: t("Llena", "Full") },
+    withinOrder: {
+      change: t("Lo que más cambió", "What changed the most"),
+      value: t("Lo mayor", "The largest"),
+    },
     ...PARTS_VALUE_LABELS,
+    ...LIST_VALUE_LABELS,
   },
   askOnAdd: PARTS_ASKS,
   panel: {
@@ -213,21 +241,44 @@ const v2: WidgetVersion = {
         options: ["shape", "thickness", "size", "says", "strength", "showShares"],
       },
       WHOLE_SECTION,
-      ...PARTS_PANEL.sections,
+      FACTS_SECTION,
+      LIST_SECTION,
+      {
+        label: t("Dentro de cada parte", "Inside each part"),
+        options: ["showWithin", "withinName", "withinOrder", "withinRows"],
+      },
+      ...LOOK_SECTIONS,
     ],
+    ordered: ["facts", "columns"],
+    add: { ...PARTS_PANEL.add, ...LIST_PANEL.add },
+    empty: {
+      ...PARTS_PANEL.empty,
+      ...LIST_PANEL.empty,
+      withinName: t("Automático", "Automatic"),
+    },
     labels: {
       ...PARTS_PANEL.labels,
+      ...LIST_PANEL.labels,
       thickness: t("Grosor", "Thickness"),
       size: t("Tamaño", "Size"),
       says: t("El color fuerte dice", "The strong color says"),
       strength: t("Color", "Color"),
       showShares: t("Parte de cada una en el dibujo", "Each share in the drawing"),
+      showWithin: t("Mostrarlo", "Show it"),
+      withinName: t("Título", "Title"),
+      withinOrder: t("Primero va", "First goes"),
+      withinRows: t("Cuántos", "How many"),
     },
     when: {
       ...PARTS_PANEL.when,
+      ...LIST_PANEL.when,
       thickness: HOLLOW,
-      size: { option: "showList", is: true },
+      size: LISTED,
       strength: { option: "says", is: "none" },
+      showWithin: LISTED,
+      withinName: [LISTED, WITHIN],
+      withinOrder: [LISTED, WITHIN],
+      withinRows: [LISTED, WITHIN],
     },
   },
 };

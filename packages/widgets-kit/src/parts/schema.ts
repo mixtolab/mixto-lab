@@ -1,29 +1,29 @@
 /**
- * What the definition of a widget of parts adds to its options, with its names and its panel. It
- * carries Zod, so only `index.ts` imports it, never the component: there it is read with
- * `readPartsOptions`.
+ * What the definition of a widget of parts adds to its options, with its names and its panel; what is
+ * of their list goes apart, because not all of them have one. It carries Zod, so only `index.ts`
+ * imports it, never the component: there it is read with `readPartsOptions` and `readListOptions`.
  */
 import type { LocalizedText, SlotDeclaration } from "@mixto/widgets";
-import { ACCENTS, GOOD_WHEN, MAX_DECIMALS, MAX_WORD } from "@mixto/widgets-kit/choices";
-import { CHANGE_OPTION_LABELS, CHANGE_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
-import { LOOKS, looksLabels, looksValueLabels } from "@mixto/widgets-kit/names-schema";
+import { z } from "zod";
+import { ACCENTS, GOOD_WHEN, MAX_DECIMALS, MAX_WORD } from "../choices";
+import { CHANGE_OPTION_LABELS, CHANGE_OPTIONS } from "../comparison-schema";
+import { LOOKS, looksLabels, looksValueLabels } from "../names-schema";
 import {
   ABBREVIATE_VALUE_LABELS,
   ACCENT_VALUE_LABELS,
   FORMAT_VALUE_LABELS,
   GOOD_WHEN_VALUE_LABELS,
-} from "@mixto/widgets-kit/option-labels";
-import { FORM_FIELDS } from "@mixto/widgets-kit/series-schema";
-import { z } from "zod";
+} from "../option-labels";
+import { FORM_FIELDS } from "../series-schema";
 import {
   CHANGES,
   COLUMNS,
   FACTS,
   HEIGHTS,
+  LIST_DEFAULTS as LIST,
   MARKS,
   MAX_COLUMNS,
   MAX_FACTS,
-  MAX_INNER,
   MAX_PARTS,
   MIN_PARTS,
   NEW_COLUMN,
@@ -31,11 +31,13 @@ import {
   PARTS_DEFAULTS as OF,
   PAINTS,
 } from "./options";
-import { INNER_ORDERS, ORDERS } from "./reading";
+import { ORDERS } from "./reading";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
-const word = z.string().max(MAX_WORD).default("");
-const count = (min: number, max: number) =>
+/** What somebody calls something; empty, as the widget calls it in each language. */
+export const word = z.string().max(MAX_WORD).default("");
+/** How many of something; without a number, as many as fit. */
+export const count = (min: number, max: number) =>
   z.number().int().min(min).max(max).nullable().default(null);
 
 const NAMES_TYPES = ["text", "integer", "boolean", "date", "datetime"] as const;
@@ -88,21 +90,8 @@ export const PARTS_FIELDS = {
     )
     .max(MAX_FACTS)
     .default([...OF.facts]),
-  showList: z.boolean().default(OF.showList),
-  columns: z
-    .array(z.strictObject({ says: z.enum(COLUMNS).default(NEW_COLUMN), name: word }))
-    .max(MAX_COLUMNS)
-    .default([...OF.columns]),
-  rows: z.enum(HEIGHTS).default(OF.rows),
-  order: z.enum(ORDERS).default(OF.order),
-  maxParts: count(MIN_PARTS, MAX_PARTS),
   restName: word,
   goneName: word,
-  mark: z.enum(MARKS).default(OF.mark),
-  showWithin: z.boolean().default(OF.showWithin),
-  withinName: word,
-  withinOrder: z.enum(INNER_ORDERS).default(OF.withinOrder),
-  withinRows: count(1, MAX_INNER),
   paint: z.enum(PAINTS).default(OF.paint),
   accent: z.enum(ACCENTS).default(OF.accent),
   names: LOOKS,
@@ -112,6 +101,18 @@ export const PARTS_FIELDS = {
   cardShare: z.boolean().default(OF.cardShare),
   cardPart: z.boolean().default(OF.cardPart),
   ...FORM_FIELDS,
+} as const;
+
+export const LIST_FIELDS = {
+  showList: z.boolean().default(LIST.showList),
+  columns: z
+    .array(z.strictObject({ says: z.enum(COLUMNS).default(NEW_COLUMN), name: word }))
+    .max(MAX_COLUMNS)
+    .default([...LIST.columns]),
+  rows: z.enum(HEIGHTS).default(LIST.rows),
+  order: z.enum(ORDERS).default(LIST.order),
+  maxParts: count(MIN_PARTS, MAX_PARTS),
+  mark: z.enum(MARKS).default(LIST.mark),
 } as const;
 
 /** Each option as it is understood in the code of a page. */
@@ -131,23 +132,11 @@ export const PARTS_LABELS: Readonly<Record<string, LocalizedText>> = {
   "facts.*.says": t("Qué dice", "What it says"),
   "facts.*.name": t("Cómo se llama", "What it is called"),
   "facts.*.detail": t("Decir también cuánto", "Say how much too"),
-  showList: t("Mostrar la tabla de partes", "Show the table of parts"),
-  columns: t("Las columnas de la tabla, en su orden", "The columns of the table, in their order"),
-  "columns.*.says": t("Qué dice", "What it says"),
-  "columns.*.name": t("Cómo se llama", "What it is called"),
-  rows: t("Alto de las filas", "Height of the rows"),
-  order: t("Qué partes van primero", "Which parts go first"),
-  maxParts: t("Partes a la vista (el resto se junta)", "Parts shown (the rest are gathered)"),
   restName: t("Cómo se llama lo que se junta", "What the gathered ones are called"),
   goneName: t(
     "Cómo se llama lo que había antes y ya no está",
     "What there was before and is not there now is called",
   ),
-  mark: t("Qué va antes de cada nombre", "What goes before each name"),
-  showWithin: t("Mostrar lo que hay dentro de cada parte", "Show what is inside each part"),
-  withinName: t("Título de lo de adentro", "Title of what is inside"),
-  withinOrder: t("Qué va primero de lo de adentro", "What goes first of what is inside"),
-  withinRows: t("Cuántos se ven de lo de adentro", "How many of what is inside are seen"),
   paint: t("Colores de las partes", "Colors of the parts"),
   accent: t("Color", "Color"),
   ...looksLabels("names"),
@@ -167,6 +156,17 @@ export const PARTS_LABELS: Readonly<Record<string, LocalizedText>> = {
   abbreviate: t("Abreviar el valor", "Abbreviate the value"),
 };
 
+export const LIST_LABELS: Readonly<Record<string, LocalizedText>> = {
+  showList: t("Mostrar la tabla de partes", "Show the table of parts"),
+  columns: t("Las columnas de la tabla, en su orden", "The columns of the table, in their order"),
+  "columns.*.says": t("Qué dice", "What it says"),
+  "columns.*.name": t("Cómo se llama", "What it is called"),
+  rows: t("Alto de las filas", "Height of the rows"),
+  order: t("Qué partes van primero", "Which parts go first"),
+  maxParts: t("Partes a la vista (el resto se junta)", "Parts shown (the rest are gathered)"),
+  mark: t("Qué va antes de cada nombre", "What goes before each name"),
+};
+
 export const PARTS_VALUE_LABELS = {
   goodWhen: GOOD_WHEN_VALUE_LABELS,
   totalChange: {
@@ -183,6 +183,14 @@ export const PARTS_VALUE_LABELS = {
     over: t("Las que están sobre el promedio", "The ones over the average"),
     under: t("Las que están bajo el promedio", "The ones under the average"),
   },
+  paint: { one: t("Uno solo", "Only one"), many: t("Uno por parte", "One for each part") },
+  accent: ACCENT_VALUE_LABELS,
+  ...looksValueLabels("names"),
+  format: FORMAT_VALUE_LABELS,
+  abbreviate: ABBREVIATE_VALUE_LABELS,
+} as const;
+
+export const LIST_VALUE_LABELS = {
   "columns.*.says": {
     value: t("La cifra", "The figure"),
     before: t("La cifra anterior", "The previous figure"),
@@ -204,58 +212,50 @@ export const PARTS_VALUE_LABELS = {
     dot: t("Su color", "Its color"),
     none: t("Nada", "Nothing"),
   },
-  withinOrder: {
-    change: t("Lo que más cambió", "What changed the most"),
-    value: t("Lo mayor", "The largest"),
-  },
-  paint: { one: t("Uno solo", "Only one"), many: t("Uno por parte", "One for each part") },
-  accent: ACCENT_VALUE_LABELS,
-  ...looksValueLabels("names"),
-  format: FORMAT_VALUE_LABELS,
-  abbreviate: ABBREVIATE_VALUE_LABELS,
 } as const;
 
 const LISTED = { option: "showList", is: true } as const;
 const WITH_CARD = { option: "showCard", is: true } as const;
-/** Without a table they are still said on pointing. */
+/** Without a list they are still said on pointing. */
 const NAMED = { ...LISTED, or: WITH_CARD } as const;
-const WITHIN = { option: "showWithin", is: true } as const;
 
 /** What is asked when it is added comparing. */
 export const PARTS_ASKS = { compare: ["goodWhen", "judgeOpenPeriod", "showPeriods"] } as const;
 
-/** What is said of the whole: each widget puts it after its own shape. */
+/**
+ * The sections of their panels that are the same for all of them. Each widget puts its own shape
+ * first, and then these in this order.
+ */
 export const WHOLE_SECTION = {
   label: t("Total", "Total"),
   options: ["showTotal", "totalLabel"],
 } as const;
-
-/** What of its panel is the same for all of them: each widget puts its own sections before. */
-export const PARTS_PANEL = {
-  sections: [
-    { label: t("Lo que se dice arriba", "What is said above"), options: ["facts"] },
-    {
-      label: t("Tabla", "Table"),
-      options: [
-        "showList",
-        "columns",
-        "nowName",
-        "rows",
-        "order",
-        "maxParts",
-        "restName",
-        "goneName",
-        "mark",
-      ],
-    },
-    {
-      label: t("Dentro de cada parte", "Inside each part"),
-      options: ["showWithin", "withinName", "withinOrder", "withinRows"],
-    },
-    { label: t("Colores", "Colors"), options: ["paint", "accent", "names"] },
-    { label: t("Al señalar", "On pointing"), options: ["showCard", "cardShare"] },
-    { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+export const FACTS_SECTION = {
+  label: t("Lo que se dice arriba", "What is said above"),
+  options: ["facts"],
+} as const;
+export const LIST_SECTION = {
+  label: t("Tabla", "Table"),
+  options: [
+    "showList",
+    "columns",
+    "nowName",
+    "rows",
+    "order",
+    "maxParts",
+    "restName",
+    "goneName",
+    "mark",
   ],
+} as const;
+export const LOOK_SECTIONS = [
+  { label: t("Colores", "Colors"), options: ["paint", "accent", "names"] },
+  { label: t("Al señalar", "On pointing"), options: ["showCard", "cardShare"] },
+  { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+] as const;
+
+/** What the panel says of the options of all of them. */
+export const PARTS_PANEL = {
   // With these go the ones that are asked on adding it (`PARTS_ASKS`).
   compared: [
     "comparedName",
@@ -265,21 +265,14 @@ export const PARTS_PANEL = {
     "cardChange",
     "cardPart",
   ],
-  ordered: ["facts", "columns"],
-  add: {
-    facts: t("Agregar cifra", "Add a figure"),
-    columns: t("Agregar columna", "Add a column"),
-    names: t("Agregar un nombre", "Add a name"),
-  },
+  add: { facts: t("Agregar cifra", "Add a figure"), names: t("Agregar un nombre", "Add a name") },
   empty: {
     nowName: t("Automático", "Automatic"),
     comparedName: t("Automático", "Automatic"),
     totalLabel: t("Total, promedio…", "Total, average…"),
     restName: t("Otras", "Others"),
     goneName: t("Ya no están", "No longer there"),
-    withinName: t("Automático", "Automatic"),
     "facts.*.name": t("Automático", "Automatic"),
-    "columns.*.name": t("Automático", "Automatic"),
     "names.*.icon": t("Sin ícono", "No icon"),
   },
   labels: {
@@ -294,19 +287,8 @@ export const PARTS_PANEL = {
     facts: t("Cifra", "Figure"),
     "facts.*.name": t("Nombre", "Name"),
     "facts.*.detail": t("Decir también cuánto", "Say how much too"),
-    showList: t("Mostrar la tabla", "Show the table"),
-    columns: t("Columna", "Column"),
-    "columns.*.name": t("Nombre", "Name"),
-    rows: t("Filas", "Rows"),
-    order: t("Primero van", "First go"),
-    maxParts: t("Partes a la vista", "Parts shown"),
     restName: t("Nombre del resto", "Name of the rest"),
     goneName: t("Nombre de las que ya no están", "Name of the ones that are gone"),
-    mark: t("Antes de cada nombre", "Before each name"),
-    showWithin: t("Mostrarlo", "Show it"),
-    withinName: t("Título", "Title"),
-    withinOrder: t("Primero va", "First goes"),
-    withinRows: t("Cuántos", "How many"),
     paint: t("Colores", "Colors"),
     "names.*.value": t("Nombre, como viene", "Name, as it comes"),
     "names.*.icon": t("Ícono", "Icon"),
@@ -323,20 +305,33 @@ export const PARTS_PANEL = {
     judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
     totalLabel: { option: "showTotal", is: true },
     totalChange: { option: "showTotal", is: true },
+    accent: { option: "paint", is: "one" },
+    cardBefore: WITH_CARD,
+    cardChange: WITH_CARD,
+    cardShare: WITH_CARD,
+    cardPart: WITH_CARD,
+  },
+} as const;
+
+/** And of those of their list. */
+export const LIST_PANEL = {
+  add: { columns: t("Agregar columna", "Add a column") },
+  empty: { "columns.*.name": t("Automático", "Automatic") },
+  labels: {
+    showList: t("Mostrar la tabla", "Show the table"),
+    columns: t("Columna", "Column"),
+    "columns.*.name": t("Nombre", "Name"),
+    rows: t("Filas", "Rows"),
+    order: t("Primero van", "First go"),
+    maxParts: t("Partes a la vista", "Parts shown"),
+    mark: t("Antes de cada nombre", "Before each name"),
+  },
+  when: {
     columns: LISTED,
     nowName: NAMED,
     rows: LISTED,
     restName: NAMED,
     goneName: NAMED,
     mark: LISTED,
-    showWithin: LISTED,
-    withinName: [LISTED, WITHIN],
-    withinOrder: [LISTED, WITHIN],
-    withinRows: [LISTED, WITHIN],
-    accent: { option: "paint", is: "one" },
-    cardBefore: WITH_CARD,
-    cardChange: WITH_CARD,
-    cardShare: WITH_CARD,
-    cardPart: WITH_CARD,
   },
 } as const;

@@ -1,7 +1,7 @@
 /** The colors of each part, all of them from the theme. */
 import { type ChartTheme, contrastRatio, mixThemeColors, themeColorToHex } from "@mixto/core";
-import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
-import { lookOf } from "@mixto/widgets-kit/names";
+import { ACCENTS, type Accent } from "../choices";
+import { lookOf } from "../names";
 import type { PartsOptions } from "./options";
 import type { Part } from "./reading";
 

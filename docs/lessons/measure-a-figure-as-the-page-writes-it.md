@@ -16,4 +16,4 @@ figures with a canvas too, and that one is still to be done.
 A piece that decides what fits is looked at in every size and with both the longest name and the largest figure before its
 tests are called enough.
 
-**Guarded by.** `packages/widget-donut/src/parts/columns.test.ts`.
+**Guarded by.** `packages/widgets-kit/src/parts/columns.test.ts`.

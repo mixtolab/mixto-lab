@@ -2,12 +2,19 @@
  * Which columns the table has, how wide each one is and which go out when there is no room. And how
  * much room a name needs: a word is never cut because of a figure.
  */
-import type { ColumnChoice, ColumnKey } from "./options";
+import type { ColumnKey } from "./options";
 import type { Letter } from "./room";
-import type { Compared, Sayer } from "./say";
+import type { Compared, Written } from "./say";
 
-export interface Planned {
-  readonly key: ColumnKey;
+/** A table says what each of its columns is called and what goes in each of its places. */
+export interface Tells<Key extends string = ColumnKey> {
+  readonly head: (column: Key) => string;
+  readonly brief: (column: Key) => string;
+  readonly cell: (column: Key, one: Compared) => Written;
+}
+
+export interface Planned<Key extends string = ColumnKey> {
+  readonly key: Key;
   readonly head: string;
   /** It says the same over it as the one before: they go under a single head. */
   readonly joins: boolean;
@@ -23,8 +30,8 @@ const ARROW = " ↓";
 /** What each one can spare: what is said again by another goes out first. */
 const SPARED: readonly ColumnKey[] = ["percent", "share", "before", "change"];
 
-interface Told {
-  readonly key: ColumnKey;
+interface Told<Key> {
+  readonly key: Key;
   /** With its dates, and without them. */
   readonly heads: readonly [string, string];
   readonly width: number;
@@ -34,14 +41,16 @@ interface Told {
  * The columns that were chosen and have something to say, in every way they can be written: from the
  * one that says the most to the one that takes the least.
  */
-export function planned(
-  chosen: readonly ColumnChoice[],
+export function planned<Key extends string = ColumnKey>(
+  chosen: readonly { readonly says: Key; readonly name: string }[],
   lines: readonly Compared[],
-  say: Sayer,
+  say: Tells<Key>,
   letters: { readonly row: Letter; readonly small: Letter; readonly caption: Letter },
   unit: number,
-): readonly (readonly Planned[])[] {
-  const told = chosen.flatMap(({ says, name }): Told[] => {
+  /** What goes out first when there is no room. */
+  spared: readonly string[] = SPARED,
+): readonly (readonly Planned<Key>[])[] {
+  const told = chosen.flatMap(({ says, name }): Told<Key>[] => {
     const texts = lines.map((one) => say.cell(says, one).text);
     if (texts.every((text) => text === "")) return [];
     // The figure of now is written a little stronger than the others.
@@ -49,17 +58,20 @@ export function planned(
     const width = Math.ceil(Math.max(...texts.map(letter.widthOf)));
     return [{ key: says, heads: [name || say.head(says), name || say.brief(says)], width }];
   });
-  return lighter(told).flatMap((columns) => {
+  return lighter(told, spared).flatMap((columns) => {
     const ways = ([0, 1] as const).map((way) => withHeads(columns, way, letters.caption, unit));
     return columns.every(({ heads: [long, short] }) => long === short) ? ways.slice(0, 1) : ways;
   });
 }
 
 /** The same table with fewer columns each time, the one that says the most last. */
-function lighter(columns: readonly Told[]): readonly (readonly Told[])[] {
+function lighter<Key>(
+  columns: readonly Told<Key>[],
+  spared: readonly string[],
+): readonly (readonly Told<Key>[])[] {
   const steps = [columns];
   let left = columns;
-  for (const key of SPARED) {
+  for (const key of spared) {
     const next = left.filter((column) => column.key !== key);
     if (next.length === left.length || next.length === 0) continue;
     left = next;
@@ -69,12 +81,12 @@ function lighter(columns: readonly Told[]): readonly (readonly Told[])[] {
 }
 
 /** A head that is wider than what is under it takes its room from the first of its columns. */
-function withHeads(
-  columns: readonly Told[],
+function withHeads<Key extends string>(
+  columns: readonly Told<Key>[],
   way: 0 | 1,
   letter: Letter,
   unit: number,
-): readonly Planned[] {
+): readonly Planned<Key>[] {
   const made = columns.map(({ key, heads, width }, at) => {
     const head = heads[way];
     return { key, head, joins: at > 0 && columns[at - 1]?.heads[way] === head, width };
@@ -91,7 +103,7 @@ function withHeads(
 }
 
 /** What all of them take, with the air before each one. */
-export const widthOf = (columns: readonly Planned[], unit: number): number =>
+export const widthOf = (columns: readonly Pick<Planned, "width">[], unit: number): number =>
   columns.reduce((sum, { width }) => sum + width + AIR * unit, 0);
 
 /** In pixels: a browser rounds the places of a table, and a name on its edge would be cut. */

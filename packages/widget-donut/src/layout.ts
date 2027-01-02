@@ -5,10 +5,8 @@
  * end the smallest parts are gathered into one.
  */
 
-import { AROUND, type Form, type Hoop, hoopOf } from "./hoop";
-import type { DonutOptions } from "./options";
-import { linesOf, needs, type Planned, widthOf } from "./parts/columns";
-import { MAX_PARTS } from "./parts/options";
+import { linesOf, needs, type Planned, widthOf } from "@mixto/widgets-kit/parts/columns";
+import { MAX_PARTS } from "@mixto/widgets-kit/parts/options";
 import {
   arrange,
   type Inner,
@@ -16,10 +14,12 @@ import {
   type Order,
   type Part,
   type Reading,
-} from "./parts/reading";
-import type { Room } from "./parts/room";
-import { CUT, HEAD, lowest, type RowSize, rowFor } from "./parts/rows";
-import type { Sayer } from "./parts/say";
+} from "@mixto/widgets-kit/parts/reading";
+import type { Room } from "@mixto/widgets-kit/parts/room";
+import { CUT, HEAD, lowest, type RowSize, rowFor } from "@mixto/widgets-kit/parts/rows";
+import type { Sayer } from "@mixto/widgets-kit/parts/say";
+import { AROUND, type Form, type Hoop, hoopOf } from "./hoop";
+import type { DonutOptions } from "./options";
 import { sizeFor } from "./sizes";
 
 /** From how wide the cell is each way of sharing it goes. */
