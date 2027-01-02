@@ -669,8 +669,8 @@ describe("un modelo guardado en la versión 1 del documento", () => {
     expect(before).toMatchObject({ id: versionId, schemaVersion: 1, document });
     expect(after).toMatchObject({
       id: second,
-      schemaVersion: 2,
-      document: { ...changed, schemaVersion: 2 },
+      schemaVersion: 3,
+      document: { ...changed, schemaVersion: 3 },
     });
     expect(await statusOf(modelId, "venta")).toBe("verified");
 
