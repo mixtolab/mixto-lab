@@ -152,6 +152,9 @@ export function chartAfterFonts(
     resize() {
       chart?.resize();
     },
+    repaint() {
+      chart?.repaint();
+    },
     point(index) {
       chart?.point(index);
     },
