@@ -76,10 +76,10 @@ export const dropsUnpaired = (level: ComparedLevel): boolean =>
  * The days the question asks for in the common date. A bound it does not say comes as `null`, and the
  * whole as `null` if what it asks for is not a stretch of days.
  */
-function rangeAsked({
-  model,
-  question,
-}: Prepared): { readonly from: string | null; readonly to: string | null } | null {
+export function rangeAsked({ model, question }: Pick<Prepared, "model" | "question">): {
+  readonly from: string | null;
+  readonly to: string | null;
+} | null {
   const field = model.time?.dimension ?? "";
   let from: string | null = null;
   let to: string | null = null;

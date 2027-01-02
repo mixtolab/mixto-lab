@@ -169,6 +169,15 @@ const periodComparisons = [
   z.strictObject({ kind: z.literal("rule"), name: nameSchema }),
 ] as const;
 export const comparisonSchema = z.discriminatedUnion("kind", [...periodComparisons]);
+/**
+ * How far back a widget also looks, before the period chosen (ADR 0457). Without `unit`, in the periods
+ * its date is cut by: changing a chart from months to weeks leaves it with as many weeks.
+ */
+export const lookBackSchema = z.strictObject({
+  amount: z.number().int().min(1).max(1000),
+  unit: z.enum(PERIOD_LEVELS).optional(),
+});
+export type LookBack = z.output<typeof lookBackSchema>;
 /** What comparing adds to a figure: what it was worth in the other period, and how much it changed. */
 export const COMPARED_PARTS = ["comparison", "difference", "change"] as const;
 export type ComparedPart = (typeof COMPARED_PARTS)[number];
@@ -716,6 +725,7 @@ export type PageModelCompare = z.output<typeof modelCompareSchema>;
 
 const modelDataV9Schema = modelDataV8Schema.extend({
   compare: modelCompareSchema.optional(),
+  before: lookBackSchema.optional(),
   /**
    * Only with the rows of those sets of the model (ADR 0430). A variable says which one, so a control can
    * turn it on and off: with nothing chosen it is not applied.
@@ -1067,6 +1077,11 @@ export const PAGE_PROBLEM_REASONS = [
    * period, ADR 0283) or `variable` (in a measure of the page, worth the same in every widget).
    */
   "formula_not_in_widget",
+  /**
+   * It looks before the period chosen and also compares with another (ADR 0457): each date would have
+   * two others to be looked at against.
+   */
+  "before_and_compare",
   /** A measure of the page that uses itself, directly or through another. */
   "formula_cycle",
   /** The range starts after it ends. */
@@ -2070,6 +2085,9 @@ export function checkPage(page: Page): PageProblem[] {
       out.push(problem([...at, "compare", "against", "field"], "unknown_field", { name }));
     }
     const comparesPeriods = against !== undefined && against.kind !== "measure";
+    if (data.before !== undefined && comparesPeriods) {
+      out.push(problem([...at, "before"], "before_and_compare"));
+    }
     data.sort?.forEach((one, j) => {
       use(one.field, [...at, "sort", j, "field"]);
       // Without another period there is nothing it changed from. With a variable, whoever looks can

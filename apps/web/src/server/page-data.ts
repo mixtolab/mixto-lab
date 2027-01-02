@@ -736,6 +736,7 @@ function questionOf(
     sets: [...new Set(sets)],
     compare: period,
     until: period === null ? null : (data.compare?.until ?? null),
+    before: data.before ?? null,
     sort: data.sort,
     limit: data.limit ?? null,
   };
@@ -917,6 +918,7 @@ export function modelResult(
     rowsBeforeLimit: answer.rowsBeforeLimit,
     truncated: answer.notices.some((notice) => notice.code === "truncated"),
     ...(comparison === undefined ? {} : { comparison }),
+    ...(answer.before === undefined ? {} : { before: answer.before }),
   };
 }
 

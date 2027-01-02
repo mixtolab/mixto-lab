@@ -21,10 +21,14 @@ import {
   type Against,
   againstOf,
   comparedPeriod,
+  LOOK_BACK_UNITS,
+  type LookBack,
+  lookBackOf,
   MAX_SHIFT,
   missingInModel,
   STARTING_SHIFT,
   setComparison,
+  setLookBack,
   setSamePoint,
   setWithin,
   stopsAtSamePoint,
@@ -517,6 +521,7 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
         </Folding>
       )}
       {!(type.data?.compare === true && (dataset !== null || model !== null)) &&
+      !(type.data?.before !== undefined && model !== null) &&
       (model?.sets ?? []).length === 0 ? null : (
         <Folding name={COMPARE_SECTION} title={t("comparison")} opened={opened}>
           <ComparisonFields editing={editing} />
@@ -841,7 +846,55 @@ function ComparisonFields({ editing }: { editing: Editing }) {
       ) : (
         <Comparing editing={editing} period={period} waits={missing === "filter"} />
       )}
+      {type.data?.before === undefined || model === null || missing === "date" ? null : (
+        <LookingBack editing={editing} starting={type.data.before} />
+      )}
       {(model?.sets ?? []).length === 0 ? null : <Within editing={editing} />}
+    </>
+  );
+}
+
+/** How far back it also looks, before the period chosen (ADR 0457). */
+function LookingBack({ editing, starting }: { editing: Editing; starting: number }) {
+  const { document, id, widget, numbers, change } = editing;
+  const t = useTranslations("pages.panel");
+  const before = lookBackOf(widget);
+  const set = (next: LookBack | null) => change(setLookBack(document, id, next));
+  return (
+    <>
+      <PanelSwitch
+        label={t("lookBack")}
+        checked={before !== null}
+        onChange={(on) => set(on ? { amount: starting } : null)}
+      />
+      {before === null ? null : (
+        <div className="grid grid-cols-2 gap-2">
+          <PanelNumber
+            label={t("howFarBack")}
+            value={before.amount}
+            control={SHIFT_AMOUNT}
+            numbers={numbers}
+            onChange={(amount) => {
+              if (amount !== null) set({ ...before, amount });
+            }}
+          />
+          <PanelSelect
+            label={t("shiftUnit")}
+            value={before.unit ?? ""}
+            options={[
+              { value: "", label: t("asItIsCut") },
+              ...LOOK_BACK_UNITS.map((unit) => ({
+                value: unit,
+                label: t(`shiftUnits.${unit}`, { amount: before.amount }),
+              })),
+            ]}
+            onChange={(value) => {
+              const unit = LOOK_BACK_UNITS.find((one) => one === value);
+              set({ amount: before.amount, ...(unit === undefined ? {} : { unit }) });
+            }}
+          />
+        </div>
+      )}
     </>
   );
 }

@@ -31,6 +31,7 @@ describe("la pregunta a un modelo", () => {
         sets: [],
         compare: null,
         until: null,
+        before: null,
         sort: [],
         limit: null,
       },

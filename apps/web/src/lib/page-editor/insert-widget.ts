@@ -27,7 +27,7 @@ import type {
   EditorSlot,
   EditorWidgetType,
 } from "./model";
-import { type ModelChoice, modelDataFor } from "./model-widget";
+import { type ModelChoice, modelDataFor, startingLookBack } from "./model-widget";
 import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
 import { boundOf } from "./widget-options";
@@ -821,6 +821,7 @@ export function addWidget(
     Object.values(asked.picks).some((list) => list.length > 0)
       ? modelDataFor(type, asked, aliasOf(models, asked.model, "model"))
       : null;
+  const before = asked === undefined ? null : startingLookBack(type, asked.model);
   const isControl = type.category === "controls" && type.writes.length > 0;
   const sets =
     offersChoices(type) && (choice.sets?.sets ?? []).length > 0 ? choice.sets : undefined;
@@ -857,7 +858,9 @@ export function addWidget(
       types,
     ),
     ...(data === null ? {} : { data }),
-    ...(modelData === null ? {} : { modelData }),
+    ...(modelData === null
+      ? {}
+      : { modelData: { ...modelData, ...(before === null ? {} : { before }) } }),
     ...(filtersBy === null ? {} : { filtersBy }),
     options: {
       ...starterOptions(type.optionSchema, title === "" ? choice.typeName : title),

@@ -3,7 +3,13 @@
  * look at (ADR 0430): what its panel reads and writes. It is the same for a dataset and for a model; only
  * where the period comes from is different.
  */
-import { type GroupEntry, groupField, type SHIFT_UNITS } from "@mixto/core";
+import {
+  type GroupEntry,
+  groupField,
+  type LookBack,
+  PERIOD_LEVELS,
+  type SHIFT_UNITS,
+} from "@mixto/core";
 import { isDate } from "./column-use";
 import { isRecord, toCurrentVersion } from "./document";
 import { parameterVariable, periodParameters } from "./insert-widget";
@@ -126,6 +132,7 @@ export function setComparison(
       withoutParts(bound);
       return;
     }
+    delete bound.before;
     const { rangeParam: _rangeParam, ...before } = record(bound.compare);
     const periods = dataset === null ? [] : periodParameters(dataset);
     bound.compare = {
@@ -211,6 +218,37 @@ export function startCompared(
     .filter((name) => dataset.columns.some((one) => one.name === name && isDate(one)));
   if (dates.some((name) => name !== column)) return document;
   return turnComparisonOn(document, id, dataset, period);
+}
+
+// ── What came before ───────────────────────────────────────────────────────────────────
+
+export type { LookBack };
+export const LOOK_BACK_UNITS = PERIOD_LEVELS;
+
+/** How far back it looks before the period chosen (ADR 0457); `null`, only at that period. */
+export function lookBackOf(widget: Dict | null): LookBack | null {
+  const { amount, unit } = record(record(widget?.modelData).before);
+  if (typeof amount !== "number") return null;
+  const level = PERIOD_LEVELS.find((one) => one === unit);
+  return level === undefined ? { amount } : { amount, unit: level };
+}
+
+/** Looks that far back, or only at the period chosen. It does not go together with another period. */
+export function setLookBack(
+  document: DocumentObject,
+  id: string,
+  before: LookBack | null,
+): DocumentObject {
+  return asking(document, id, (bound) => {
+    if (before === null) {
+      delete bound.before;
+      return;
+    }
+    bound.before = before;
+    if (bound.compare === undefined) return;
+    delete bound.compare;
+    withoutParts(bound);
+  });
 }
 
 // ── The sets ───────────────────────────────────────────────────────────────────────────

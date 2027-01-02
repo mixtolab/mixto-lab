@@ -33,8 +33,11 @@ import {
   FILTER_RANGE_OPS,
   FILTER_SCALAR_OPS,
   isStorableText,
+  lookBackSchema,
   modelNameSchema,
   nameSchema,
+  PERIOD_LEVELS,
+  type PeriodLevel,
   questionColumnsSchema,
   type SHIFT_UNITS,
 } from "./page-document";
@@ -100,6 +103,12 @@ export const dataModelQuestionSchema = z.strictObject({
    */
   until: z.literal("same_point").nullable().default(null),
   /**
+   * How far back it also looks, before the days it asks for (ADR 0457): what happened now is unusual or
+   * not by what came before. Without `unit`, in the periods the common date is cut by: a question that
+   * is not cut by them has none to bring, and looks only at its days.
+   */
+  before: lookBackSchema.nullable().default(null),
+  /**
    * `part`: by what the measure was worth in the other period, or by how much it changed. In a question
    * that does not compare there is none of that, and it goes by the figure.
    */
@@ -120,6 +129,15 @@ export const dataModelQuestionSchema = z.strictObject({
     .default(null),
 });
 export type DataModelQuestion = z.output<typeof dataModelQuestionSchema>;
+
+/** What a question looks back in: its unit or, without one, the level its common date is cut by. */
+export function lookBackUnit(
+  { before, by }: Pick<DataModelQuestion, "before" | "by">,
+  common: string | undefined,
+): PeriodLevel | null {
+  const level = before?.unit ?? by.find((one) => one.dimension === common)?.level;
+  return PERIOD_LEVELS.find((one) => one === level) ?? null;
+}
 
 export const DATA_MODEL_QUESTION_REASONS = [
   /** The model has no measure, dimension, level or relationship with that name. `params.name`. */
@@ -142,6 +160,8 @@ export const DATA_MODEL_QUESTION_REASONS = [
   "conflicting_relations",
   /** A comparison in a model without `time`: there is no date to move. */
   "time_required",
+  /** It looks back and also compares: each date would have two others to be looked at against. */
+  "before_and_compare",
   /**
    * A column of a snapshot table that does not say how it is put together over time, or one of
    * movements that does.
@@ -224,6 +244,11 @@ export function validateDataModelQuestion(
   });
 
   if (question.compare && !model.time) bad(["compare"], "time_required");
+  if (question.before) {
+    if (!model.time) bad(["before"], "time_required");
+    // Each date would have two others: the one it is compared with, and those that came before it.
+    else if (question.compare) bad(["before"], "before_and_compare");
+  }
 
   question.filters.forEach((filter, i) => {
     if (!("value" in filter)) return;
@@ -517,6 +542,11 @@ export interface DataModelAnswer {
   readonly rowsBeforeLimit: number;
   /** `null` if the question does not compare. */
   readonly comparison: DataModelAnswerComparison | null;
+  /**
+   * If it also looked before the days it was asked for (ADR 0457): which days those were, and since
+   * when it looked. Without it, every row is of the days asked for.
+   */
+  readonly before?: { readonly current: DateRange; readonly from: string };
   /** The sets that were looked at, if there was any. */
   readonly sets?: readonly DataModelAnswerSet[];
   readonly notices: readonly DataModelNotice[];
