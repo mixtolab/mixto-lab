@@ -21,6 +21,10 @@
  *   the fix" and "Changes from the review of the fix").
  * - The text of whoever writes the query always travels inside a prepared statement, where the
  *   server does not accept more than one statement: never in a simple request.
+ * - What is only known once all of it has been read (a total, one row for each group) is not read with a
+ *   cursor: the server plans a cursor to be stopped at any moment, and so it never shares its work among
+ *   several processors. It is left prepared and executed (`prepare`, `execute`): the server works out the
+ *   whole answer, keeps it on its side and delivers it in the same batches (ADR 0482).
  * - What does not fit in a cursor (what is not a read) runs only once, so that the server says why
  *   it is not a read, and never delivers rows.
  * - Cancelling cuts what runs on the server (from another connection) and leaves the session
@@ -133,15 +137,17 @@ interface SourceSettings {
   readonly transaction: TransactionTimeout;
   /** How many bytes of what runs the server shows in `pg_stat_activity`. */
   readonly shownBytes: number;
+  /** Does the server know how to compile to machine code (`jit`, since version 11)? If not, it is not named. */
+  readonly compiles: boolean;
 }
 
 /**
- * The two settings, in their base unit (milliseconds and bytes). Without the `transaction_timeout`
- * row, the server does not have it.
+ * The settings, in their base unit (milliseconds and bytes). Without the `transaction_timeout` or the `jit` row,
+ * the server does not have it.
  */
 const SOURCE_SETTINGS_SQL = `
 select name, setting from pg_catalog.pg_settings
-where name in ('transaction_timeout', 'track_activity_query_size')`;
+where name in ('transaction_timeout', 'track_activity_query_size', 'jit')`;
 
 /** What the server shows if it does not say otherwise (`track_activity_query_size`). */
 const DEFAULT_SHOWN_BYTES = 1024;
@@ -182,12 +188,20 @@ function setTimeouts(timeoutMs: number, transaction: TransactionTimeout): string
  *
  * A cursor is planned, by default, to deliver the first rows fast. Here all the requested ones are
  * read: it is planned like any query (`cursor_tuple_fraction`).
+ *
+ * The server compiles to machine code (`jit`) what it believes expensive, and here that is almost everything: what
+ * it spends compiling is not won back even reading millions of rows (ADR 0479).
  */
-export function beginReadOnly(timeoutMs: number, transaction: TransactionTimeout): string {
+export function beginReadOnly(
+  timeoutMs: number,
+  transaction: TransactionTimeout,
+  compiles = false,
+): string {
   return [
     "begin read only",
     setTimeouts(timeoutMs, transaction),
     "set local cursor_tuple_fraction = 1",
+    ...(compiles ? ["set local jit = off"] : []),
     SERVER_ACCESS_SQL,
   ].join("; ");
 }
@@ -216,6 +230,32 @@ function declareRead(sql: string, values: Text[]): PreparedStatement {
   };
 }
 
+/** The name under which the query of a whole answer is prepared. It is released with its transaction. */
+const WHOLE_STATEMENT = '"mixto_read"';
+/** Where the server keeps a whole answer while its batches are requested. It lives as long as its transaction. */
+const WHOLE_PORTAL = "mixto_rows";
+
+/**
+ * Leaves the query prepared, without running it. As with the cursor: one statement, and only a read. What
+ * writes and can be prepared (`delete`, `insert`…) is rejected by the read-only transaction on running it.
+ */
+function prepareRead(sql: string): PreparedStatement {
+  return { text: `prepare ${WHOLE_STATEMENT} as ${sql}`, values: [], queryMode: "extended" };
+}
+
+/**
+ * A text with a null character cannot be written inside a statement. Separately the server rejects it and
+ * says why, so that query is read with the cursor.
+ */
+const canBeWritten = (values: readonly Text[]): boolean =>
+  values.every((value) => value === null || !value.includes("\0"));
+
+/** A whole answer: its values, written for the server, and whether its first batch was already requested. */
+export interface WholeAnswer {
+  readonly values: readonly string[];
+  readonly started: boolean;
+}
+
 /**
  * The copy of the query that goes with each batch, already cleaned. Only `activityCopy` builds it.
  */
@@ -236,16 +276,20 @@ function batchRowsOf(count: number): number {
 }
 
 /** What the session writes in a batch request before the copy of the query. */
-function fetchHead(count: number): string {
-  return `fetch forward ${batchRowsOf(count)} from ${READ_CURSOR} -- `;
+function fetchHead(count: number, whole?: WholeAnswer): string {
+  if (whole === undefined) return `fetch forward ${batchRowsOf(count)} from ${READ_CURSOR} -- `;
+  const values = whole.values.length === 0 ? "" : `(${whole.values.join(", ")})`;
+  return `execute ${WHOLE_STATEMENT}${values} -- `;
 }
 
 /**
  * How many bytes of the copy the server gets to show in a batch of up to `count` rows: what it
  * shows (`track_activity_query_size`) minus what the session writes before and the end of the text.
  */
-export function activityCopyRoom(shownBytes: number, count: number): number {
-  return Math.max(0, Math.floor(shownBytes) - 1 - fetchHead(count).length);
+export function activityCopyRoom(shownBytes: number, count: number, whole?: WholeAnswer): number {
+  let head = 0;
+  for (const char of fetchHead(count, whole)) head += utf8Bytes(char.codePointAt(0) ?? 0);
+  return Math.max(0, Math.floor(shownBytes) - 1 - head);
 }
 
 /**
@@ -345,6 +389,11 @@ export interface BatchPlan {
    * `PINNED_SETTINGS`.
    */
   readonly reads: readonly number[];
+  /**
+   * Of a whole answer, where the server keeps it, how many rows are requested now and whether it has
+   * to be worked out (the first batch) or only read on.
+   */
+  readonly portal?: { readonly name: string; readonly rows: number; readonly started: boolean };
 }
 
 /**
@@ -365,24 +414,32 @@ export interface BatchPlan {
  * The statement deadline is set earlier, in another request (`setTimeouts`): the server arms the
  * `fetch` deadline when it starts reading it, with the value there is at that moment, and there the
  * query has not run yet (the statements that go before in this request are the session's).
+ *
+ * In a whole answer the place of the `fetch` is taken by the `execute`. It holds the same: the server runs the
+ * query to its end, keeps its rows and only then writes them. The batches that follow write more of what it
+ * kept, and nothing of the query runs in them.
  */
 export function fetchStatements(
   count: number,
   timeoutMs: number,
   transaction: TransactionTimeout,
   copy: ActivityCopy,
+  whole?: WholeAnswer,
 ): BatchPlan {
   const fetch = PINNED_SETTINGS.length;
   return {
     statements: [
       ...PINNED_SETTINGS.map(pinSetting),
-      `${fetchHead(count)}${copy.line}`,
+      `${fetchHead(count, whole)}${copy.line}`,
       ...PINNED_SETTINGS.map(showSetting),
       ...withoutTransactionTimeout(transaction),
       `set local idle_in_transaction_session_timeout = ${serverTimeout(timeoutMs)}`,
     ],
     fetch,
     reads: PINNED_SETTINGS.map((_, index) => fetch + 1 + index),
+    ...(whole === undefined
+      ? {}
+      : { portal: { name: WHOLE_PORTAL, rows: batchRowsOf(count), started: whole.started } }),
   };
 }
 
@@ -444,12 +501,22 @@ export class BatchRequest implements Submittable {
     // Everything goes out in a single write, with the close at the end.
     connection.stream.cork();
     try {
+      const { fetch, portal } = this.#plan;
       this.#plan.statements.forEach((text, index) => {
+        if (index === fetch && portal !== undefined) {
+          if (!portal.started) {
+            connection.parse({ name: "", text, types: [] }, true);
+            connection.bind({ portal: portal.name }, true);
+          }
+          connection.describe({ type: "P", name: portal.name }, true);
+          connection.execute({ portal: portal.name, rows: String(portal.rows) }, true);
+          return;
+        }
         connection.parse({ name: "", text, types: [] }, true);
         connection.bind({}, true);
         // Only the `fetch` delivers rows of the query: it is the only one whose description is
         // requested.
-        if (index === this.#plan.fetch) connection.describe({ type: "P" }, true);
+        if (index === fetch) connection.describe({ type: "P" }, true);
         connection.execute({}, true);
       });
       connection.sync();
@@ -472,7 +539,9 @@ export class BatchRequest implements Submittable {
   }
 
   handleCommandComplete(message: { text: string }): void {
-    if (this.#completed === this.#plan.fetch) this.#fetched = /^FETCH\b/.test(message.text);
+    // An `execute` answers with the name of what it ran, and only what reads says `SELECT`.
+    const ran = this.#plan.portal === undefined ? /^FETCH\b/ : /^SELECT\b/;
+    if (this.#completed === this.#plan.fetch) this.#fetched = ran.test(message.text);
     const read = this.#reads.get(this.#completed);
     if (read) read.shown = /^SHOW\b/.test(message.text);
     this.#completed += 1;
@@ -481,8 +550,15 @@ export class BatchRequest implements Submittable {
   /** An empty statement does not count as finished: the request did not run as sent. */
   handleEmptyQuery(): void {}
 
-  /** The `fetch` is requested without a row cap: the server does not leave it halfway. */
-  handlePortalSuspended(): void {}
+  /**
+   * Of a whole answer, there are rows left for another batch. A `fetch` is requested without a row cap: the
+   * server does not leave it halfway.
+   */
+  handlePortalSuspended(): void {
+    if (this.#plan.portal === undefined || this.#completed !== this.#plan.fetch) return;
+    this.#fetched = true;
+    this.#completed += 1;
+  }
 
   /** This session only delivers rows: an inward copy is rejected right there. */
   handleCopyInResponse(connection: { sendCopyFail(message: string): void }): void {
@@ -523,6 +599,13 @@ function notInACursor(error: unknown): boolean {
   const state = sqlStateOf(error);
   return state === "42601" || state === "0A000";
 }
+
+/**
+ * The server could not reserve what it needs to answer. Processes that share a query also share memory, which
+ * comes out of a place of its own that can be small (a container gives it 64 MB) whatever memory the server has.
+ * One that works alone does not need it.
+ */
+const lacksResources = (error: unknown): boolean => sqlStateOf(error) === "53100";
 
 /**
  * The query left changed a setting with which the server writes rows: what arrived is not what is
@@ -631,6 +714,7 @@ async function sourceSettingsOf(client: Client, signal: AbortSignal): Promise<So
       shownBytes !== undefined && Number.isFinite(shownBytes) && shownBytes > 0
         ? shownBytes
         : DEFAULT_SHOWN_BYTES,
+    compiles: settings.has("jit"),
   };
 }
 
@@ -683,12 +767,13 @@ export async function openPostgresSession(
   client.on("error", (error) => {
     broken = error;
   });
-  const { transaction, shownBytes } = await sourceSettingsOf(client, context.signal).catch(
-    (error: unknown) => {
-      dispose(client);
-      throw context.signal.aborted ? error : toSourceError(error);
-    },
-  );
+  const { transaction, shownBytes, compiles } = await sourceSettingsOf(
+    client,
+    context.signal,
+  ).catch((error: unknown) => {
+    dispose(client);
+    throw context.signal.aborted ? error : toSourceError(error);
+  });
   /**
    * The deadline of a call, as the session counts it: the requested one, but never longer than the
    * transaction deadline set by whoever administers the source. The session disarms that deadline
@@ -747,7 +832,7 @@ export async function openPostgresSession(
    */
   const begin = async (call: CallOptions, timeoutMs: number): Promise<void> => {
     const answers: unknown = await guarded(call, () =>
-      client.query(beginReadOnly(timeoutMs, transaction)),
+      client.query(beginReadOnly(timeoutMs, transaction, compiles)),
     );
     // Several statements in one request: the library answers one response for each.
     const last: unknown = Array.isArray(answers) ? answers.at(-1) : undefined;
@@ -845,13 +930,26 @@ export async function openPostgresSession(
       // and without time nothing more is asked of it.
       const deadline = performance.now() + callTimeout(limits.timeoutMs);
       const batchRows = Math.max(1, limits.maxBatchRows);
-      const copy = activityCopy(request.sql, activityCopyRoom(shownBytes, batchRows));
+      const values = request.params.map(paramText);
+      let written =
+        request.whole === true && canBeWritten(values)
+          ? values.map((value) => (value === null ? "null" : client.escapeLiteral(value)))
+          : undefined;
+      let started = false;
+      /** The server could not share the work out, and not a row has been delivered yet. */
+      let alone = false;
+      const whole = (): WholeAnswer | undefined =>
+        written === undefined ? undefined : { values: written, started };
+      const copied = () =>
+        activityCopy(request.sql, activityCopyRoom(shownBytes, batchRows, whole()));
+      let copy = copied();
       const left = (): number => {
         const ms = Math.floor(deadline - performance.now());
         if (ms < 1) throw timedOut();
         return ms;
       };
       let released = false;
+      let prepared = false;
       const release = async (): Promise<void> => {
         if (released) return;
         released = true;
@@ -859,7 +957,10 @@ export async function openPostgresSession(
         try {
           // Rolling back the transaction closes its cursor and everything the query set in it. With
           // the connection lost there is nothing left to roll back: the server no longer answers.
-          if (broken === undefined) await withTimeout(client.query("rollback"), RELEASE_TIMEOUT_MS);
+          // What was prepared outlives its transaction: it is released in the same request, so that
+          // both reach the same server also through something that shares connections out.
+          const leaving = prepared ? `rollback; deallocate ${WHOLE_STATEMENT}` : "rollback";
+          if (broken === undefined) await withTimeout(client.query(leaving), RELEASE_TIMEOUT_MS);
         } catch {
           lose();
         } finally {
@@ -875,10 +976,14 @@ export async function openPostgresSession(
             // Cancelled between the two requests: the server has nothing to cut yet, and the batch
             // must not go out.
             call.signal.throwIfAborted();
-            const fetched = await client.query(
-              new BatchRequest(fetchStatements(count, left(), transaction, copy)),
-            ).answer;
+            const fetched = await client
+              .query(new BatchRequest(fetchStatements(count, left(), transaction, copy, whole())))
+              .answer.catch((error: unknown) => {
+                alone = written !== undefined && !started && lacksResources(error);
+                throw error;
+              });
             if (fetched === undefined) throw lostConnection();
+            started = true;
             // The rows came out with the settings the server says now: with another encoding they
             // would come badly decoded, and with fewer digits, rounded. Both, without an error.
             PINNED_SETTINGS.forEach((setting, index) => {
@@ -889,8 +994,8 @@ export async function openPostgresSession(
         } catch (error) {
           // A batch that fails leaves the transaction aborted: it is rolled back now, and not when
           // the reader closes, so that it is not left waiting with the deadline the query may have
-          // set.
-          await release();
+          // set. What is going to be tried again rolls it back on its own.
+          if (!alone) await release();
           throw error;
         }
       };
@@ -926,20 +1031,37 @@ export async function openPostgresSession(
       try {
         let delivered = 0;
         const wanted = () => Math.max(1, Math.min(batchRows, limits.maxRows - delivered));
-        const values = request.params.map(paramText);
-        await begin(call, left());
-        const declared = await guarded(call, async () => {
-          try {
-            await client.query(declareRead(request.sql, values));
-            return true;
-          } catch (error) {
-            if (notInACursor(error)) return false;
-            throw error;
-          }
-        });
-        if (!declared) await runOnceAndRefuse(values);
+        const declare = async () => {
+          await begin(call, left());
+          return guarded(call, async () => {
+            try {
+              if (written === undefined) await client.query(declareRead(request.sql, values));
+              else {
+                await client.query(prepareRead(request.sql));
+                prepared = true;
+              }
+              return true;
+            } catch (error) {
+              if (notInACursor(error)) return false;
+              throw error;
+            }
+          });
+        };
         let asked = wanted();
-        const first = await readBatch(asked);
+        const read = async (): Promise<Fetched> => {
+          if (!(await declare())) await runOnceAndRefuse(values);
+          return readBatch(asked);
+        };
+        const first = await read().catch(async (error: unknown) => {
+          if (!alone) throw error;
+          // With a cursor the server shares nothing out: slower, but it answers.
+          await guarded(call, () => client.query(`rollback; deallocate ${WHOLE_STATEMENT}`));
+          alone = false;
+          prepared = false;
+          written = undefined;
+          copy = copied();
+          return read();
+        });
         const columns = columnsOf(first.fields);
         const convert = createRowConverter(columns);
 

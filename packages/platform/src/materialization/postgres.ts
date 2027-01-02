@@ -75,7 +75,7 @@
  */
 import { createHash, createHmac } from "node:crypto";
 import type { Capability, CommonValue, SqlDialect } from "@mixto/connectors";
-import { POSTGRES_FORMULAS, SourceError } from "@mixto/connectors";
+import { POSTGRES_FORMULAS, POSTGRES_GROUPING, SourceError } from "@mixto/connectors";
 import {
   AppError,
   createLogger,
@@ -2051,11 +2051,7 @@ export const POSTGRES_STORE_DIALECT: SqlDialect = {
     time: "time",
   },
   rowLimit: "limit",
-  // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
-  // bytes, whatever collation the column has (ADR 0226).
-  grouping: {
-    exactText: `CASE WHEN num_nulls({x}) = 0 THEN format('%s', {x}) COLLATE "C" END`,
-  },
+  grouping: POSTGRES_GROUPING,
   formulas: POSTGRES_FORMULAS,
 };
 

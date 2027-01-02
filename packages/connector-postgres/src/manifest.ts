@@ -2,7 +2,12 @@
  * What the Postgres connector declares about itself. From the manifest come the connection form,
  * the validation and which field is stored encrypted: this connector brings no screen of its own.
  */
-import { type ConnectorField, type ConnectorManifest, POSTGRES_FORMULAS } from "@mixto/connectors";
+import {
+  type ConnectorField,
+  type ConnectorManifest,
+  POSTGRES_FORMULAS,
+  POSTGRES_GROUPING,
+} from "@mixto/connectors";
 
 export const POSTGRES_CONNECTOR_ID = "postgres";
 
@@ -133,11 +138,7 @@ export const POSTGRES_MANIFEST = {
     // A collation that takes different texts as equal has to be created on purpose, and given to the
     // column: the ones the server comes with do not.
     writtenText: { exact: true },
-    // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
-    // bytes, whatever collation the column has (ADR 0226).
-    grouping: {
-      exactText: `CASE WHEN num_nulls({x}) = 0 THEN format('%s', {x}) COLLATE "C" END`,
-    },
+    grouping: POSTGRES_GROUPING,
     formulas: POSTGRES_FORMULAS,
   },
   capabilities: ["catalog", "estimate", "cancel", "streaming", "read_only_session"],

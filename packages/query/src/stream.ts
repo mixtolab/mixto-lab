@@ -143,6 +143,7 @@ export async function streamQuery<T>(
           timeoutMs: Math.max(1, Math.ceil(budget - (now() - started))),
           maxBytesRead: limits.maxBytesRead,
         },
+        ...(query.whole === true ? { whole: true } : {}),
       },
       call,
     );

@@ -1489,6 +1489,7 @@ function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): Pre
     values: new Map(),
     sql: statement.sql,
     params: statement.params,
+    ...(statement.whole === true ? { whole: true } : {}),
     normalized: [statement.sql, statement.params.map(({ type, value }) => [type, value])],
     context: {},
     skeleton: statement.sql,

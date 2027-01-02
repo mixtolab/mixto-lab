@@ -55,9 +55,12 @@ export function columnValueSql(dialect: SqlDialect, type: CommonType, quoted: st
       );
       return `CASE WHEN ${bare} = 'null' THEN NULL ELSE ${quoted} END`;
     }
-    case "decimal":
+    case "decimal": {
+      const finite = dialect.grouping?.finiteNumber;
+      if (finite !== undefined) return finite.replaceAll("{x}", () => quoted);
       // `x - x = 0` is met only by a finite number.
       return `CASE WHEN ${quoted} - ${quoted} = 0 THEN ${quoted} END`;
+    }
     case "float": {
       // If the source's text rounds, the value as is is what the connector delivers.
       if (dialect.grouping?.textRoundsFloats === true) return quoted;
