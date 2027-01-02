@@ -74,13 +74,13 @@ export interface ReadColumn {
   readonly at: number;
   readonly write: (value: unknown) => string;
   /** Everything a row says in it, when it is not only its value (ADR 0400). */
-  readonly words?: ((row: readonly unknown[]) => string) | undefined;
+  readonly words?: ((row: readonly unknown[], index: number) => string) | undefined;
 }
 
 export interface ColumnFilter extends ReadColumn {
   readonly filter: Filter;
   /** The figure a row says in it, when it is not its value (ADR 0400). */
-  readonly figure?: ((row: readonly unknown[]) => number | null) | undefined;
+  readonly figure?: ((row: readonly unknown[], index: number) => number | null) | undefined;
   /** By how much what is written is divided to compare it with the value: 100 in a percentage. */
   readonly scale: number;
 }
@@ -88,6 +88,7 @@ export interface ColumnFilter extends ReadColumn {
 function matches(
   { at, filter, scale, write, figure }: ColumnFilter,
   row: readonly unknown[],
+  index: number,
   locale: string,
 ): boolean {
   const value = row[at];
@@ -97,7 +98,7 @@ function matches(
     case "text":
       return fold(write(value), locale).includes(fold(filter.text.trim(), locale));
     case "range": {
-      const number = figure ? (figure(row) ?? Number.NaN) : numeric(value);
+      const number = figure ? (figure(row, index) ?? Number.NaN) : numeric(value);
       if (Number.isNaN(number)) return false;
       const min = numeric(filter.min);
       const max = numeric(filter.max);
@@ -147,13 +148,13 @@ export function matching(
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i];
     if (!row || (only && !only.has(i))) continue;
-    if (!active.every((each) => matches(each, row, locale))) continue;
+    if (!active.every((each) => matches(each, row, i, locale))) continue;
     if (terms.length > 0) {
       let text = written[i];
       if (text === undefined) {
         // The break between columns keeps a word from matching astride two.
         text = columns
-          .map((col) => fold(col.words ? col.words(row) : col.write(row[col.at]), locale))
+          .map((col) => fold(col.words ? col.words(row, i) : col.write(row[col.at]), locale))
           .join("\n");
         written[i] = text;
       }

@@ -3,10 +3,9 @@
  * `index.ts` uses; `options.test.ts` checks that both give the same (ADR 0173 and 0191).
  */
 import {
-  ABBREVIATE,
-  type Abbreviate,
   ACCENTS,
   type Accent,
+  ABBREVIATE as ANY_ABBREVIATE,
   choice,
   decimalsOf,
   FORMATS,
@@ -101,8 +100,64 @@ export const PHONE_MODES = ["cards", "pinned"] as const;
 export type PhoneMode = (typeof PHONE_MODES)[number];
 
 /** How the table looks: with a line between columns, or only between rows and with more air. */
-export const LOOKS = ["lines", "plain"] as const;
+/** When a figure is written short. `fit`: in the compact look, if the columns do not fit whole. */
+export const ABBREVIATE = ["fit", ...ANY_ABBREVIATE] as const;
+export type Shorten = (typeof ABBREVIATE)[number];
+
+export const LOOKS_V6 = ["lines", "plain"] as const;
+/**
+ * Since version 9 (ADR 0450): `compact`, where many rows and columns fit and the column they are
+ * sorted by is the one that is seen first.
+ */
+export const LOOKS = ["compact", ...LOOKS_V6] as const;
 export type TableLook = (typeof LOOKS)[number];
+
+/** What touching a row does. `auto`: what the page says and, if it says nothing, it opens. */
+export const TOUCHES = ["auto", "open", "filter", "nothing"] as const;
+export type Touch = (typeof TOUCHES)[number];
+
+/** When the search is there. `auto`: with more rows than are seen at a glance. */
+export const SEARCHES = ["auto", "always", "never"] as const;
+export type Search = (typeof SEARCHES)[number];
+/** Up to how many rows are seen at a glance. */
+export const AT_A_GLANCE = 12;
+
+/**
+ * What is told of a figure besides itself, on pointing at it or opening its row, and of a column on
+ * pointing at its name (`high`, `low`, `missing`).
+ */
+export const FACTS = [
+  "before",
+  "change",
+  "left",
+  "rank",
+  "median",
+  "share",
+  "high",
+  "low",
+  "missing",
+] as const;
+export type Fact = (typeof FACTS)[number];
+export interface FactChoice {
+  readonly says: Fact;
+  /** What it is called. Empty: the word of the table. */
+  readonly name: string;
+}
+
+/** What of a column the rows are sorted by: its figure, or how much it changed. */
+export const SORTS_OF = ["value", "change"] as const;
+export type SortOf = (typeof SORTS_OF)[number];
+
+/** What a column says when it is compared with another period. */
+export const SHOWS = ["both", "value", "change"] as const;
+export type Shows = (typeof SHOWS)[number];
+
+/**
+ * How a change is said. `auto`: in percent, and between two percentages in points. `percent`: always
+ * as a part of what it was. `difference`: what there is between one and the other.
+ */
+export const CHANGES_AS = ["auto", "percent", "difference"] as const;
+export type ChangeAs = (typeof CHANGES_AS)[number];
 
 /** How wide a column is. `auto`: what its longest value asks for. */
 export const WIDTHS = ["auto", "narrow", "medium", "wide"] as const;
@@ -154,6 +209,8 @@ export interface Mark {
 export interface ColumnOptions {
   /** Its name. Empty: that of its field. */
   readonly label: string;
+  /** What it has in common with those beside it, written over them once. */
+  readonly group: string;
   readonly format: FormatChoice;
   /** `null`: those of the dataset column. */
   readonly decimals: number | null;
@@ -162,6 +219,9 @@ export interface ColumnOptions {
   /** Which field of the `against` slot it is compared with (its place). `null`: with none. */
   readonly against: number | null;
   readonly goodWhen: GoodWhen;
+  /** Compared with another period: its figure, how much it changed, or both. */
+  readonly shows: Shows;
+  readonly changeAs: ChangeAs;
   /** The color of the bar and of the sparkline, within the theme palette. */
   readonly accent: Accent;
   /** Conditional formatting: the first rule that is met wins. */
@@ -195,12 +255,15 @@ export interface ColumnOptions {
 
 export const DEFAULT_COLUMN: ColumnOptions = {
   label: "",
+  group: "",
   format: "auto",
   decimals: null,
   display: "auto",
   align: "auto",
   against: null,
   goodWhen: "up",
+  shows: "both",
+  changeAs: "auto",
   accent: "chart1",
   rules: [],
   hidden: false,
@@ -221,7 +284,7 @@ export interface TableOptions {
   /** Whoever looks goes from one to another; the first one opens. */
   readonly views: readonly TableView[];
   readonly columns: readonly ColumnOptions[];
-  readonly abbreviate: Abbreviate;
+  readonly abbreviate: Shorten;
   readonly rows: RowMode;
   readonly pageSize: number;
   readonly height: Height;
@@ -238,7 +301,20 @@ export interface TableOptions {
   /** The column the rows start sorted by (its place). `null`: as they arrive. */
   readonly sortBy: number | null;
   readonly sortDirection: Direction;
+  readonly sortOf: SortOf;
   readonly rowSpace: RowSpace;
+  readonly touch: Touch;
+  /** Each row starts with the initials of a name, to find it before reading it. */
+  readonly initials: boolean;
+  /** The column whose name they are of (its place). `null`: the first one. */
+  readonly initialsOf: number | null;
+  /** Behind the column the rows are sorted by goes the outline its figures draw. */
+  readonly silhouette: boolean;
+  readonly silhouetteColor: Accent;
+  /** A card follows the pointer, with what is told of each figure. */
+  readonly showCard: boolean;
+  /** What is told, in its order. What is not here is not said. */
+  readonly facts: readonly FactChoice[];
   /** One row yes and one no carry a tint. */
   readonly striped: boolean;
   /** The name of a group says how many rows it has. */
@@ -252,7 +328,7 @@ export interface TableOptions {
   /** The groups start open. */
   readonly expanded: boolean;
   /** Whoever looks can search the rows. */
-  readonly search: boolean;
+  readonly search: Search;
   /** Whoever looks can filter by column. */
   readonly columnFilters: boolean;
   /** Whoever looks can choose rows. */
@@ -267,12 +343,12 @@ export interface TableOptions {
 }
 
 export const DEFAULT_OPTIONS: TableOptions = {
-  look: "lines",
+  look: "compact",
   showHeader: true,
   views: [],
   columns: [],
-  // In a table figures are compared between rows: whole, not abbreviated.
-  abbreviate: "never",
+  // In a table figures are compared between rows: whole while there is room for them.
+  abbreviate: "fit",
   rows: "scroll",
   pageSize: DEFAULT_PAGE_SIZE,
   height: "medium",
@@ -280,20 +356,28 @@ export const DEFAULT_OPTIONS: TableOptions = {
   pinFirst: true,
   sortable: true,
   showTotals: true,
-  totalsPlace: "end",
+  totalsPlace: "start",
   totalsName: "",
   sortBy: null,
   sortDirection: "descending",
+  sortOf: "value",
   rowSpace: "auto",
+  touch: "auto",
+  initials: true,
+  initialsOf: null,
+  silhouette: true,
+  silhouetteColor: "chart1",
+  showCard: true,
+  facts: FACTS.map((says) => ({ says, name: "" })),
   striped: false,
   groupCount: true,
   headerIcons: true,
   smooth: true,
   chooseColumns: true,
   expanded: false,
-  search: true,
+  search: "auto",
   columnFilters: true,
-  selectable: true,
+  selectable: false,
   bars: true,
   showChange: true,
   showPeriods: true,
@@ -347,12 +431,15 @@ function readColumn(given: unknown): ColumnOptions {
   const upTo = option(given, "upTo");
   return {
     label: text(option(given, "label"), DEFAULT_COLUMN.label),
+    group: text(option(given, "group"), DEFAULT_COLUMN.group),
     format: choice(FORMATS, option(given, "format"), DEFAULT_COLUMN.format),
     decimals: decimalsOf(option(given, "decimals")),
     display: choice(DISPLAYS, option(given, "display"), DEFAULT_COLUMN.display),
     align: choice(ALIGNS, option(given, "align"), DEFAULT_COLUMN.align),
     against: whole(option(given, "against"), 0, MAX_COLUMNS - 1),
     goodWhen: choice(GOOD_WHEN, option(given, "goodWhen"), DEFAULT_COLUMN.goodWhen),
+    shows: choice(SHOWS, option(given, "shows"), DEFAULT_COLUMN.shows),
+    changeAs: choice(CHANGES_AS, option(given, "changeAs"), DEFAULT_COLUMN.changeAs),
     accent: choice(ACCENTS, option(given, "accent"), DEFAULT_COLUMN.accent),
     rules: Array.isArray(rules)
       ? rules.slice(0, MAX_RULES).flatMap((rule) => readRule(rule) ?? [])
@@ -369,6 +456,14 @@ function readColumn(given: unknown): ColumnOptions {
     width: choice(WIDTHS, option(given, "width"), DEFAULT_COLUMN.width),
     total: flag(option(given, "total"), DEFAULT_COLUMN.total),
   };
+}
+
+function readFacts(given: unknown): readonly FactChoice[] {
+  if (!Array.isArray(given)) return DEFAULT_OPTIONS.facts;
+  return given.slice(0, FACTS.length).flatMap((one) => {
+    const says = FACTS.find((fact) => fact === option(one, "says"));
+    return says ? [{ says, name: text(option(one, "name"), "") }] : [];
+  });
 }
 
 /**
@@ -404,6 +499,18 @@ export function readOptions(options: unknown): TableOptions {
       option(options, "sortDirection"),
       DEFAULT_OPTIONS.sortDirection,
     ),
+    sortOf: choice(SORTS_OF, option(options, "sortOf"), DEFAULT_OPTIONS.sortOf),
+    touch: choice(TOUCHES, option(options, "touch"), DEFAULT_OPTIONS.touch),
+    initials: flag(option(options, "initials"), DEFAULT_OPTIONS.initials),
+    initialsOf: whole(option(options, "initialsOf"), 0, MAX_COLUMNS - 1),
+    silhouette: flag(option(options, "silhouette"), DEFAULT_OPTIONS.silhouette),
+    silhouetteColor: choice(
+      ACCENTS,
+      option(options, "silhouetteColor"),
+      DEFAULT_OPTIONS.silhouetteColor,
+    ),
+    showCard: flag(option(options, "showCard"), DEFAULT_OPTIONS.showCard),
+    facts: readFacts(option(options, "facts")),
     rowSpace: choice(ROW_SPACES, option(options, "rowSpace"), DEFAULT_OPTIONS.rowSpace),
     striped: flag(option(options, "striped"), DEFAULT_OPTIONS.striped),
     groupCount: flag(option(options, "groupCount"), DEFAULT_OPTIONS.groupCount),
@@ -411,7 +518,7 @@ export function readOptions(options: unknown): TableOptions {
     smooth: flag(option(options, "smooth"), DEFAULT_OPTIONS.smooth),
     chooseColumns: flag(option(options, "chooseColumns"), DEFAULT_OPTIONS.chooseColumns),
     expanded: flag(option(options, "expanded"), DEFAULT_OPTIONS.expanded),
-    search: flag(option(options, "search"), DEFAULT_OPTIONS.search),
+    search: choice(SEARCHES, option(options, "search"), DEFAULT_OPTIONS.search),
     columnFilters: flag(option(options, "columnFilters"), DEFAULT_OPTIONS.columnFilters),
     selectable: flag(option(options, "selectable"), DEFAULT_OPTIONS.selectable),
     bars: flag(option(options, "bars"), DEFAULT_OPTIONS.bars),

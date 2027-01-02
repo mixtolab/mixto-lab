@@ -37,7 +37,24 @@ describe("las opciones de la tabla", () => {
         ],
       },
       { columns: Array.from({ length: MAX_COLUMNS }, (_, i) => ({ label: `Columna ${i}` })) },
-      { search: false, columnFilters: false, selectable: false },
+      { search: "never", columnFilters: false, selectable: true },
+      {
+        look: "compact",
+        touch: "nothing",
+        initials: false,
+        initialsOf: 2,
+        silhouette: false,
+        silhouetteColor: "chart4",
+        sortBy: 1,
+        sortOf: "change",
+        showCard: false,
+        facts: [{ says: "rank", name: "Place" }, { says: "before" }],
+        columns: [
+          { group: "Sales", shows: "change", changeAs: "difference" },
+          { shows: "value", changeAs: "percent" },
+        ],
+      },
+      { facts: [] },
       {
         columns: [
           {

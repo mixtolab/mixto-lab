@@ -167,6 +167,13 @@ widgets is drawn or says what state it is in.
   (`@widgets.table.from{name=<columna>}`) or open its list (button with the column's name).
   Select: `marcar rol=checkbox nombre=@widgets.table.selectAll` and
   `clic rol=button nombre=@widgets.table.onlySelected`.
+  That is the table with lines. The compact one, with which a table is born, has its tools as icons in
+  the line of the title: to search, first `clic rol=button nombre=@widgets.table.search`. Its rows
+  are touched by their name: `clic rol=button nombre=<nombre> parcial=si` opens what there is to know of
+  that one (`ver texto=@widgets.table.facts.median`) or filters the page, as the panel says; another
+  one closes it. By the change: `clic rol=button "nombre=@widgets.table.sortByChange{name=<columna>}"`.
+  On a phone it is the same table and not cards. With a table of thousands of rows, `tecla tecla=End`
+  on a name goes to the last one.
 
 - **Composition and relationship.** The page of `e2e/composicion.ts` (the dataset of sales by zone,
   channel and store, and the five widgets), created through the API. The donut is an image with its

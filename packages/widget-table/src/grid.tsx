@@ -18,7 +18,7 @@ import {
   SumContent,
   type TableColumn,
 } from "./cell";
-import type { RowSpace, Width } from "./options";
+import type { RowSpace, SortOf, Width } from "./options";
 import { FIRST_PAINT_ROWS, type Group, rowWindow, type SortDirection } from "./rows";
 
 /** What each column of a total or subtotal says, by the column key. */
@@ -28,13 +28,17 @@ export type Totals = ReadonlyMap<string, Sum>;
 export interface SortedBy {
   readonly id: string;
   readonly direction: SortDirection;
+  /** By its figure, or by how much it changed. */
+  readonly of: SortOf;
 }
 
 /** A foot row: its name and what it says in each column that has a total. */
 export interface TotalRow {
-  readonly key: "filtered" | "all";
+  readonly key: "picked" | "filtered" | "all";
   readonly label: string;
   readonly cells: Totals;
+  /** Lets go of the rows it is of. */
+  readonly onClear?: (() => void) | undefined;
 }
 
 export interface GroupView {
@@ -146,7 +150,8 @@ const PLAIN_LIST = "[--mx-table-row-height:calc(var(--spacing)*10)]";
 /** The room somebody chose for the rows, over that of the look. */
 const ROWS: Readonly<Record<RowSpace, string>> = {
   auto: "",
-  tight: "[--mx-table-row-height:calc(var(--spacing)*8)]",
+  // A step under a grid where data is worked on: lower than the row of the theme, whatever it is.
+  tight: "[--mx-table-row-height:calc(var(--mx-data-row-height)-var(--spacing))]",
   loose: "[--mx-table-row-height:calc(var(--spacing)*14)]",
 };
 /**
@@ -360,6 +365,7 @@ export function Grid({
             {c === 0 && selection ? (
               <span className={`flex items-center gap-2 ${groupView ? "pl-5" : ""}`}>
                 <RowCheck
+                  inRow
                   label={selection.labels.row(col.write(row[col.at]))}
                   checked={chosen}
                   onChange={() => selection.onToggle(entry)}
@@ -463,6 +469,7 @@ export function Grid({
                   ? {
                       lead: (
                         <RowCheck
+                          inRow
                           label={selection.labels.all}
                           checked={selection.all === "all"}
                           indeterminate={selection.all === "some"}

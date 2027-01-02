@@ -3176,7 +3176,29 @@
       "selectRow": "Elegir {name}",
       "selectAll": "Elegir todas las filas",
       "balance": "{name}, paso a paso",
-      "views": "Qué filas ver"
+      "views": "Qué filas ver",
+      "searchHint": "Buscar",
+      "closeSearch": "Cerrar la búsqueda",
+      "left": "{left} de {total}",
+      "picked": "{count, plural, one {{text} elegida} other {{text} elegidas}}",
+      "sortByChange": "Ordenar por cuánto cambió {name}",
+      "changeOf": "Cambio de {name}",
+      "points": "pp",
+      "difference": "dif.",
+      "rankOf": "{rank}.º de {total}",
+      "rankIs": "{rank}.º",
+      "facts": {
+        "before": "Antes",
+        "change": "Cambio",
+        "left": "Faltan",
+        "rank": "Puesto",
+        "median": "Mediana",
+        "share": "Del total",
+        "high": "Más alto",
+        "low": "Más bajo",
+        "missing": "Sin dato",
+        "over": "Pasó por"
+      }
     },
     "controls": {
       "unbound": "Este control no escribe ninguna variable de la página.",
