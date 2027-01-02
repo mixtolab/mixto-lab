@@ -59,6 +59,10 @@ filters, the other tables and the agents have to find it as one more.
 - **A column is a sentence before it is a formula**: two columns and an operation, bands, a part of a date, two texts, what goes in the
   empty ones. Each sentence writes a formula and is read back from it; what does not fit in one is opened as text. What someone chose of how
   it is seen stays when the formula changes, and what nobody chose follows it.
+- **A new column starts as a calculation with its two places in sight**, each with the list of the columns. The first column that is
+  chosen decides how it is made: a date gives its year, a text is joined to another one. Asking first how it is made hid
+  where the columns were chosen, and touching them in the table is still there for whoever prefers it.
+- **Enter goes on**: it adds the column if nothing is missing, and if something is, it goes to that place and opens its list.
 - **A ratio of each row is not added up.** Instead, the editor offers the measure that gives the right total and takes it to the
   model, with its formula already written over the columns of the query.
 - **Whether figures come from a division is said by the engine** (`divided`), also through a model, so that a widget writes them
