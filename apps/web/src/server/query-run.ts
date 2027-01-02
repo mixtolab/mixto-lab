@@ -2393,6 +2393,8 @@ async function runOnce(
             holdMs: limits.timeoutMs + SLOT_MARGIN_MS,
             wait: true,
             background: request.beside === true || isBackgroundRun(request.origin, request.cache),
+            // A page launches its queries by turns, and each one of its requests counts its own.
+            patient: request.page !== undefined,
             signal,
             logger: deps.logger,
             afterRelease: deps.afterSlotRelease,

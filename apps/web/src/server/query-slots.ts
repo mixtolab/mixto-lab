@@ -117,6 +117,12 @@ export interface SlotOptions {
    */
   background?: boolean | undefined;
   /**
+   * Its person launched several at once and is waiting for all of them (a page with its charts): with
+   * their part of the queue full, it waits for room in it instead of being turned down, up to the same
+   * deadline (ADR 0460). Whoever says it bounds how many it launches.
+   */
+  patient?: boolean | undefined;
+  /**
    * Since when whoever does not wait in the queue (`wait: false`, the long query queue) has been
    * asking: their turn is that of their arrival and not that of each time they ask again. That way
    * a long query that has been longer than any of those waiting is not left behind those that
@@ -1343,7 +1349,15 @@ export async function acquireSlot(
         waitingId = null;
         options.explain?.(result.block);
         if (!options.wait) return null;
-        throw busy(result.reason, result.block, policy);
+        if (options.patient !== true || result.reason !== "person_full") {
+          throw busy(result.reason, result.block, policy);
+        }
+        lastBlock = result.block;
+        if (remainingMs() <= 0) throw busy("queue_timeout", lastBlock, policy);
+        await sleep(delay, signal);
+        delay = Math.min(delay * 2, 250);
+        if (signal?.aborted) throw cancelledError();
+        continue;
       }
       lastBlock = result.block;
       if (options.turn !== undefined || !options.wait) {
