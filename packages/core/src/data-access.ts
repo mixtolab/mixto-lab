@@ -24,6 +24,7 @@
  * This file does not read the database or know SQL: it receives the facts and decides.
  */
 import { isPositionalColumnName } from "./dataset-schema";
+import { withoutEndingZeros } from "./format";
 
 // ── User attributes ────────────────────────────────────────────────────────────────────
 
@@ -62,7 +63,7 @@ export function canonicalNumber(text: string): string | null {
   const [, sign = "", whole = "", fraction = ""] = match;
   if (whole.length + fraction.length > NUMBER_MAX_DIGITS) return null;
   const integerPart = whole.replace(/^0+(?=\d)/, "");
-  const fractionPart = fraction.replace(/0+$/, "");
+  const fractionPart = withoutEndingZeros(fraction);
   const digits = fractionPart === "" ? integerPart : `${integerPart}.${fractionPart}`;
   return sign === "-" && /[1-9]/.test(digits) ? `-${digits}` : digits;
 }

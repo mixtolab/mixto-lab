@@ -1,5 +1,5 @@
 /** A number as people write it where they live, and as a formula keeps it: `-1234.5`. */
-import { writtenNumbers } from "@mixto/core";
+import { withoutEndingZeros, writtenNumbers } from "@mixto/core";
 
 const MINUS = /^[-\u2212\u2013]/;
 const SPACES = /[\s\u00a0\u202f'\u2019]/g;
@@ -29,7 +29,7 @@ export function readNumber(text: string, locale: string): string | null {
     : rest.replace(/^(\d*)[.,\u066b](\d*)$/, "$1.$2");
   const [, integer = "", decimals = ""] = /^(\d*)(?:\.(\d*))?$/.exec(plain) ?? [];
   if (integer === "" && decimals === "") return null;
-  const kept = decimals.replace(/0+$/, "");
+  const kept = withoutEndingZeros(decimals);
   const number = `${integer.replace(/^0+(?=\d)/, "") || "0"}${kept === "" ? "" : `.${kept}`}`;
   return negative && number !== "0" ? `-${number}` : number;
 }

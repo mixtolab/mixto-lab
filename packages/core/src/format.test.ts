@@ -23,7 +23,9 @@ import {
   sameMagnitude,
   VALUE_FORMAT_KINDS,
   type ValueFormat,
+  withoutEndingZeros,
   withoutNoise,
+  withoutPadding,
   writtenNumbers,
 } from "./format";
 
@@ -1102,5 +1104,26 @@ describe("the short form of thousands of millions", () => {
     expect(short("es", 999_960_000)).toBe("1.000\u00a0M");
     expect(short("es", 999_999_400_000)).toBe("999.999\u00a0M");
     expect(short("es", 999_999_600_000)).toBe("1\u00a0B");
+  });
+});
+
+describe("the zeros that end a number", () => {
+  it("are taken out, and only those", () => {
+    const cases = ["", "0", "000", "5", "50", "0500", "5001"];
+    expect(cases.map(withoutEndingZeros)).toEqual(["", "", "", "5", "5", "05", "5001"]);
+  });
+
+  it("of a decimal leave it without its point if nothing is left after it", () => {
+    const cases = ["1.50", "2.00", "100", "-0.0", "0.10", ".0", "10.01"];
+    expect(cases.map(withoutPadding)).toEqual(["1.5", "2", "100", "-0", "0.1", "", "10.01"]);
+  });
+
+  // With an expression that looks for them from each zero, this figure takes more than a minute.
+  it("are looked at once, also in a figure with very many before another digit", () => {
+    const long = `${"0".repeat(200_000)}1`;
+    const start = performance.now();
+    expect(withoutEndingZeros(long)).toBe(long);
+    expect(withoutPadding(`0.${long}`)).toBe(`0.${long}`);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

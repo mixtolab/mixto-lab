@@ -3,6 +3,7 @@
  * splitting them into pages and deciding which are seen (ADR 0191). Everything works with indexes
  * over the rows as they arrived: with 100,000 rows none is copied and no object is built per row.
  */
+import { withoutEndingZeros } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { partKey, placeIn } from "@mixto/widgets-kit/parts";
 import type { ColumnOptions, MarkIcon, MarkTone, Rule, RuleTone } from "./options";
@@ -42,7 +43,7 @@ export function compareDecimalText(a: string, b: string): number {
   if (!x || !y) return a < b ? -1 : a > b ? 1 : 0;
   const parts = (found: RegExpExecArray) => {
     const whole = (found[2] ?? "").replace(/^0+/, "");
-    const fraction = (found[3] ?? "").replace(/0+$/, "");
+    const fraction = withoutEndingZeros(found[3] ?? "");
     const zero = whole === "" && fraction === "";
     return { negative: found[1] === "-" && !zero, whole, fraction };
   };

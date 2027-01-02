@@ -226,9 +226,10 @@ function Listen({ hear }: { hear: (words: PartsWords) => void }) {
   return null;
 }
 
+/** What is read of it: the texts between its tags. */
 export const textOf = (html: string) =>
-  html
-    .replace(/<[^>]*>/g, " ")
+  Array.from(`>${html}<`.matchAll(/>([^<>]+)</g), ([, text = ""]) => text)
+    .join(" ")
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")

@@ -19,7 +19,13 @@
  * - Relative dates are resolved with today in the workspace's time zone.
  */
 import { type CommonValue, isCommonValue, type JsonValue, toCommonValue } from "@mixto/connectors";
-import { AppError, isAppError, PAGE_RANGE_PRESETS, type QueryParameter } from "@mixto/core";
+import {
+  AppError,
+  isAppError,
+  PAGE_RANGE_PRESETS,
+  type QueryParameter,
+  withoutPadding,
+} from "@mixto/core";
 import {
   assertQueryContext,
   brokenTextAt,
@@ -128,7 +134,7 @@ function decimalOf(raw: unknown): string | null {
   try {
     const decimal = toCommonValue("decimal", raw);
     if (decimal === null) return null;
-    const trimmed = decimal.includes(".") ? decimal.replace(/\.?0+$/, "") : decimal;
+    const trimmed = withoutPadding(decimal);
     return trimmed === "-0" ? "0" : trimmed;
   } catch (error) {
     if (isAppError(error)) return null;

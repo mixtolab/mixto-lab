@@ -31,6 +31,7 @@ import {
   isAppError,
   type PageShape,
   type PeriodLevel,
+  withoutPadding,
   zoneClock,
 } from "@mixto/core";
 import {
@@ -414,7 +415,7 @@ function exactTotal(
   const written = text?.split(".")[1]?.length ?? 0;
   const filled =
     exactDecimals !== undefined && text !== null && written > 0 && written >= exactDecimals;
-  return writeValue(readValue(filled ? text.replace(/\.?0+$/, "") : text, "decimal"), type);
+  return writeValue(readValue(filled ? withoutPadding(text) : text, "decimal"), type);
 }
 
 // ── The plan ────────────────────────────────────────────────────────────────────────────

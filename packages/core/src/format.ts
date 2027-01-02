@@ -1280,3 +1280,21 @@ const SURE_DIGITS = 15;
 export function withoutNoise(value: number): number {
   return Number(value.toPrecision(SURE_DIGITS));
 }
+
+/**
+ * The zeros that end a number and say nothing. They are looked at from the end and not with `/0+$/`: that
+ * expression tries again from each zero and, with many of them before another digit, takes the square of
+ * the length. A source may give a figure with thousands of decimals, and each one would take half a second.
+ */
+export function withoutEndingZeros(digits: string): string {
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") end -= 1;
+  return digits.slice(0, end);
+}
+
+/** A decimal without the zeros that fill it: `1.50` is `1.5`, and `2.00` is `2`. Those of `100` are its own. */
+export function withoutPadding(decimal: string): string {
+  if (!decimal.includes(".")) return decimal;
+  const kept = withoutEndingZeros(decimal);
+  return kept.endsWith(".") ? kept.slice(0, -1) : kept;
+}

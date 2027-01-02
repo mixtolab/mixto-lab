@@ -35,7 +35,7 @@
  * reads from a source with times wider than a day (a duration) declares them as text. The error
  * never includes the value, because it is source data.
  */
-import { AppError } from "@mixto/core";
+import { AppError, withoutEndingZeros } from "@mixto/core";
 
 export const COMMON_TYPES = [
   "text",
@@ -275,7 +275,7 @@ function isWrittenClockTime(
 
 /** The fraction of a second without trailing zeros, with its point, or empty. */
 function fractionOf(digits: string | undefined): string {
-  const trimmed = (digits ?? "").replace(/0+$/, "");
+  const trimmed = withoutEndingZeros(digits ?? "");
   return trimmed === "" ? "" : `.${trimmed}`;
 }
 

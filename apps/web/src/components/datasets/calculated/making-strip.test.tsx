@@ -98,12 +98,13 @@ const render = (
       <Desk columns={columns} opens={opens} />
     </NextIntlClientProvider>,
   );
+/** The texts between the tags of what was drawn. */
+const textsIn = (html: string) =>
+  Array.from(`>${html}<`.matchAll(/>([^<>]+)</g), ([, text = ""]) => text);
 /** The text of each cell, row by row. */
 const cellsIn = (html: string) =>
-  [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(([, inside = ""]) =>
-    inside.replace(/<[^>]*>/g, ""),
-  );
-const textOf = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(([, inside = ""]) => textsIn(inside).join(""));
+const textOf = (html: string) => textsIn(html).join(" ").replace(/\s+/g, " ");
 
 describe("una columna calculada en su tabla", () => {
   const agua = calculated("agua", "[lluvia] - [riego]");

@@ -7,6 +7,7 @@ import {
   DATASET_COLUMN_MAX_DECIMALS,
   resolveFormat,
   roundAsWritten,
+  withoutEndingZeros,
   withoutNoise,
 } from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
@@ -22,7 +23,7 @@ function brought(value: unknown): number {
   if (Number.isInteger(value)) return 0;
   if (typeof value === "number") return decimalsIn([withoutNoise(value)]);
   const [, decimals = ""] = /\.(\d+)$/.exec(String(value).trim()) ?? [];
-  return decimals.replace(/0+$/, "").length;
+  return withoutEndingZeros(decimals).length;
 }
 
 /** Not with `Math.max(...)`: a table may have more rows than arguments a function takes. */

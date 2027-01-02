@@ -17,7 +17,7 @@ import {
   type PageVariableType,
   zoneClock,
 } from "@mixto/core";
-import type { Magnitude } from "@mixto/core/format";
+import { type Magnitude, withoutPadding } from "@mixto/core/format";
 import {
   type CheckedFormula,
   checkFormula,
@@ -628,8 +628,7 @@ const exactCount = (count: number): Exact => ({ n: BigInt(count), d: 1n, scale: 
 function sameKey(value: NonNullable<FormulaValue>): string {
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return String(value);
-  const text = decimalValue(isExact(value) ? value : exactOfFloat(value));
-  const short = text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+  const short = withoutPadding(decimalValue(isExact(value) ? value : exactOfFloat(value)));
   return short === "-0" ? "0" : short;
 }
 

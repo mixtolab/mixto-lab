@@ -11,7 +11,7 @@
  * the first and the second with the second. The time that does not exist when setting it forward
  * has no pair.
  */
-import { type ZoneClock, zoneClock } from "@mixto/core";
+import { withoutEndingZeros, type ZoneClock, zoneClock } from "@mixto/core";
 import { dayNumber, isCalendarDate } from "./dates";
 
 export interface TimePoint {
@@ -44,11 +44,7 @@ export function timeReader(timezone: string): (value: string) => TimePoint | nul
     if (!match) return null;
     const [, date = "", text = "", digits = "", zulu] = match;
     if (!isCalendarDate(date)) return null;
-    // By hand and not with `/0+$/`, as in `source-kit`: with many zeros followed by another digit
-    // that expression takes the square of the length.
-    let end = digits.length;
-    while (end > 0 && digits[end - 1] === "0") end -= 1;
-    const fraction = digits.slice(0, end);
+    const fraction = withoutEndingZeros(digits);
     const time = (clockText: string) => (fraction === "" ? clockText : `${clockText}.${fraction}`);
     if (zulu === undefined) {
       const dayStart = text === "00:00:00" && fraction === "";
