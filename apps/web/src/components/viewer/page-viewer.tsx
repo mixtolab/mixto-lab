@@ -2,9 +2,10 @@
 
 /**
  * The viewer of a published page (ADR 0166): the grid, the containers and, for each widget, its
- * data and its code. It asks for the data of all the widgets in a single request. When the address
- * variables change, the server builds the page again and here only the widgets whose data depend on
- * what changed are asked for (ADR 0178).
+ * data and its code. It asks for the data of all the widgets in sight in a single request, and for
+ * those of a closed tab when it is opened (ADR 0459). When the address variables change, the server
+ * builds the page again and here only the widgets whose data depend on what changed are asked for
+ * (ADR 0178).
  */
 import type { WidgetEventDetail, WidgetFormatEnvironment, WidgetResult } from "@mixto/widgets";
 import { BesideControlsProvider } from "@mixto/widgets-kit/beside-controls";
@@ -29,6 +30,7 @@ import {
 import { httpDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
 import { imageSourceOf } from "@/lib/viewer/image-source";
+import { allDrawn, NO_SIGHTS, widgetsInSight, withSight } from "@/lib/viewer/in-sight";
 import { resolveEvent } from "@/lib/viewer/interactions";
 import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
@@ -115,6 +117,13 @@ export function PageViewer({
   const t = useTranslations("viewer");
   const format = useWidgetFormat(environment, fallbackLocale);
   const [data, setData] = useState<PageDataState>({});
+  const [sights, setSights] = useState(NO_SIGHTS);
+  const see = useCallback(
+    (id: string, drawn: boolean | null) => setSights((now) => withSight(now, id, drawn)),
+    [],
+  );
+  const inSight = useMemo(() => widgetsInSight(page.widgets, sights), [page.widgets, sights]);
+  const drawn = allDrawn(page.widgets, sights);
   const controller = useRef<DataController | null>(null);
   const variables = useMemo(
     () => Object.fromEntries(page.variables.map((v) => [v.name, v.value])),
@@ -145,14 +154,14 @@ export function PageViewer({
   useEffect(() => {
     controller.current?.update(
       variables,
-      page.widgets.filter((w) => w.hasData),
+      inSight.filter((w) => w.hasData),
     );
-  }, [variables, page.widgets]);
+  }, [variables, inSight]);
 
   const retry = useCallback((id: string) => controller.current?.request([id]), []);
 
-  usePageOpen(openUrl, page.widgets, data);
-  const status = usePageStatus(page, data, format);
+  usePageOpen(openUrl, inSight, drawn, data);
+  const status = usePageStatus(page, drawn ? inSight : null, data, format);
   const reset = <ResetValues page={page} url={url} />;
 
   // What an event does is said by the document, not by the widget (ADR 0195). If it opens another
@@ -218,7 +227,7 @@ export function PageViewer({
     const controls = (widget.beside ?? []).flatMap(
       (id) => page.widgets.find((one) => one.id === id) ?? [],
     );
-    const drawn = (
+    const own = (
       <WidgetCell
         key={widget.id}
         widget={widget}
@@ -230,6 +239,7 @@ export function PageViewer({
         onEmit={emit}
         imageSource={imageSource}
         period={page.period ?? null}
+        onSight={see}
         editing={editing?.cell(widget)}
         areas={areas}
         orphans={
@@ -237,7 +247,7 @@ export function PageViewer({
         }
       />
     );
-    if (controls.length === 0) return drawn;
+    if (controls.length === 0) return own;
     return (
       <BesideControlsProvider
         key={widget.id}
@@ -247,7 +257,7 @@ export function PageViewer({
           </div>
         }
       >
-        {drawn}
+        {own}
       </BesideControlsProvider>
     );
   };
