@@ -20,12 +20,10 @@ import {
   anotarDibujo,
   anotarTextos,
   type Dibujo,
-  dibujoDe,
   dibujoEnLienzo,
   seTocan,
   type Caja as Tinta,
   textos,
-  textosQueSePisan,
 } from "./graficos-textos";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { celda, crearPagina } from "./visor";
@@ -103,10 +101,17 @@ export const COMPOSICION = {
   dona: { titulo: "Venta por canal", figura: "Las partes de un total" },
   arbol: { titulo: "Venta por zona y canal", figura: "Las partes de un total, en rectángulos" },
   barras: { titulo: "Mezcla de canales", figura: "La parte de cada serie en cada barra" },
-  puntos: { titulo: "Visitas y venta por tienda", figura: "Dos medidas, un punto por fila" },
+  // Its columns have no label: the name of the source is never shown (ADR 0193).
+  puntos: {
+    titulo: "Visitas y venta por tienda",
+    figura: /^Eje horizontal y Eje vertical: 4 puntos/,
+  },
   calor: { titulo: "Cruce de zona y canal", figura: "Una medida en el cruce de dos dimensiones" },
   // A line set by hand outside the points: the axis stretches to it.
-  linea: { titulo: "Visitas con meta de 55", figura: "Dos medidas, un punto por fila" },
+  linea: {
+    titulo: "Visitas con meta de 55",
+    figura: /^Eje horizontal y Eje vertical: 4 puntos/,
+  },
   // Long labels and amounts: the scale does not step on them and says its ends with the format.
   largo: {
     titulo: "Cruce con nombres largos",
@@ -328,24 +333,6 @@ async function pintado(page: Page, figura: string): Promise<string[]> {
   return textos(page, figura);
 }
 
-/** What is painted in a cell, once it has what is expected of it. */
-async function dibujado(
-  page: Page,
-  titulo: string,
-  listo: (dibujo: Dibujo) => boolean,
-): Promise<Dibujo> {
-  const lugar = celda(page, titulo);
-  await lugar.scrollIntoViewIfNeeded();
-  let dibujo: Dibujo = { textos: [], rellenos: [] };
-  await expect
-    .poll(async () => {
-      dibujo = await dibujoDe(lugar);
-      return listo(dibujo);
-    })
-    .toBe(true);
-  return dibujo;
-}
-
 /**
  * The scale of a heat map, measured on the page: a bar with an end written on each side, in its same
  * band, and nothing over it. No name of the map goes over another.
@@ -403,23 +390,36 @@ async function escalaLegible(page: Page, titulo: string, puntas: [RegExp, RegExp
   expect(pisados, "nombres que se pisan").toEqual([]);
 }
 
-/** The points of a scatter: the small round fills (the legend goes in the document). */
-const puntosDe = (dibujo: Dibujo) =>
-  dibujo.rellenos.filter((r) => {
-    const ancho = r.caja.derecha - r.caja.izquierda;
-    const alto = r.caja.abajo - r.caja.arriba;
-    return ancho > 0 && ancho < 30 && Math.abs(ancho - alto) < 1;
-  });
+/** Where each one of these is on the page. */
+const cajasDe = (todos: Locator): Promise<Tinta[]> =>
+  todos.evaluateAll((unos) =>
+    unos.map((uno) => {
+      const { left, top, right, bottom } = uno.getBoundingClientRect();
+      return { izquierda: left, arriba: top, derecha: right, abajo: bottom };
+    }),
+  );
 
-/** No point of the scatter lies on a painted text: not even the axis figures. */
-async function puntosConAire(page: Page, titulo: string): Promise<Dibujo> {
-  const dibujo = await dibujado(page, titulo, (d) => puntosDe(d).length >= 4);
-  const pisados = dibujo.textos
-    .filter((t) => puntosDe(dibujo).some((p) => seTocan(t.caja, p.caja)))
-    .map((t) => t.texto);
-  expect(pisados, "textos bajo un punto").toEqual([]);
-  expect(textosQueSePisan(dibujo), "textos que se pisan").toEqual([]);
-  return dibujo;
+/** The points of a scatter, once they are all in sight. */
+async function puntosDe(page: Page, titulo: string): Promise<Tinta[]> {
+  const lugar = celda(page, titulo);
+  await lugar.scrollIntoViewIfNeeded();
+  const puntos = lugar.locator("[data-scatter-point]");
+  await expect(puntos).toHaveCount(4);
+  return cajasDe(puntos);
+}
+
+/** No point of the scatter lies on a text, and no text on another: not even the axis figures. */
+async function puntosConAire(page: Page, titulo: string): Promise<void> {
+  const puntos = await puntosDe(page, titulo);
+  const escritos = celda(page, titulo).locator("[data-scatter-plot] text");
+  const textosDeAhi = await escritos.allTextContents();
+  const cajas = await cajasDe(escritos);
+  const bajo = textosDeAhi.filter((_, i) => puntos.some((p) => cajas[i] && seTocan(cajas[i], p)));
+  expect(bajo, "textos bajo un punto").toEqual([]);
+  const pisados = textosDeAhi.filter((_, i) =>
+    cajas.some((otra, j) => j > i && cajas[i] && seTocan(cajas[i], otra)),
+  );
+  expect(pisados, "textos que se pisan").toEqual([]);
 }
 
 /**
@@ -469,6 +469,7 @@ async function capturar(page: Page): Promise<void> {
           if (clave === "donut") await expect(celda(page, titulo)).toContainText("1200");
           else if (clave === "heatmap")
             await expect(celda(page, titulo).locator("[data-heat-map]")).toBeVisible();
+          else if (clave === "scatter") await puntosDe(page, titulo);
           else await pintado(page, mensajes.widgets[clave].label);
         }
       }
@@ -597,14 +598,10 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await expect.poll(() => variableEn(page, "zona")).toBe("Norte");
 
     // The scatter: the rightmost point is Centro (40 visits), and the click writes its store.
-    const puntos = await enElLienzo(
-      page,
-      COMPOSICION.puntos.titulo,
-      (d) => puntosDe(d).length >= 4,
-    );
-    const derecha = puntosDe(puntos).sort((a, b) => b.caja.derecha - a.caja.derecha)[0];
+    const puntos = await puntosDe(page, COMPOSICION.puntos.titulo);
+    const derecha = puntos.sort((a, b) => b.derecha - a.derecha)[0];
     if (!derecha) throw new Error("la dispersión no tiene puntos");
-    await clicEn(page, COMPOSICION.puntos.titulo, centroDe(derecha.caja));
+    await page.mouse.click(centroDe(derecha).x, centroDe(derecha).y);
     await expect.poll(() => variableEn(page, "tienda")).toBe("Centro");
     expect(variableEn(page, "zona")).toBe("Norte");
     expect(variableEn(page, "canal")).toBe("Tienda");
@@ -644,13 +641,14 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await expect(barras.getByRole("figure", { name: COMPOSICION.barras.figura })).toBeVisible();
     expect((await pintado(page, COMPOSICION.barras.figura)).join("|")).toContain("Norte");
 
-    // The scatter: the quadrants, the one that has a name with its own, and its count underneath.
+    // The scatter: the quadrants, the one that has a name with its own, and the count of each.
     const puntos = celda(page, COMPOSICION.puntos.titulo);
     await puntos.scrollIntoViewIfNeeded();
-    await expect(puntos.getByRole("figure", { name: COMPOSICION.puntos.figura })).toBeVisible();
-    await expect(puntos).toContainText("Estrellas: 2 puntos");
-    await expect(puntos).toContainText("Abajo a la izquierda: 2 puntos");
-    expect(await pintado(page, COMPOSICION.puntos.figura)).toContain("Estrellas");
+    await expect(puntos.getByRole("button", { name: COMPOSICION.puntos.figura })).toBeVisible();
+    const esquina = (pieza: Locator, cual: string) =>
+      pieza.locator(`[data-scatter-corner=${cual}]`);
+    await expect(esquina(puntos, "topRight")).toHaveText(/^Estrellas\s*2$/);
+    await expect(esquina(puntos, "bottomLeft")).toHaveText("2 puntos");
 
     const calor = celda(page, COMPOSICION.calor.titulo);
     await calor.scrollIntoViewIfNeeded();
@@ -668,22 +666,20 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await puntosConAire(page, COMPOSICION.puntos.titulo);
 
     // A line set by hand outside the points (55, with the points from 10 to 40): the axis stretches
-    // to it, its figure is painted between the 50 and 60 marks, and the count speaks of it.
-    const conLinea = await puntosConAire(page, COMPOSICION.linea.titulo);
-    // The figures of the bottom axis: those that go in the band of 60 (the vertical axis also has a
-    // 50).
-    const franja = conLinea.textos.find((t) => t.texto === "60")?.caja.abajo ?? Number.NaN;
-    const xDe = (texto: string) => {
-      const caja = conLinea.textos.find(
-        (t) => t.texto === texto && (texto === "55" || Math.abs(t.caja.abajo - franja) < 2),
-      )?.caja;
-      return caja ? (caja.izquierda + caja.derecha) / 2 : Number.NaN;
-    };
-    expect(xDe("55")).toBeGreaterThan(xDe("50"));
-    expect(xDe("55")).toBeLessThan(xDe("60"));
-    await expect(celda(page, COMPOSICION.linea.titulo)).toContainText(
-      "Arriba a la derecha: 0 puntos",
+    // to it, with air after it, and the count speaks of it.
+    await puntosConAire(page, COMPOSICION.linea.titulo);
+    const conLinea = celda(page, COMPOSICION.linea.titulo);
+    // The line that stands up is the first one of the two: its place is where it starts.
+    const trazo = await conLinea.locator("[data-scatter-cut]").getAttribute("d");
+    const [dibujo] = await cajasDe(conLinea.locator("[data-scatter-plot]"));
+    const ultimo = Math.max(
+      ...(await puntosDe(page, COMPOSICION.linea.titulo)).map(({ derecha }) => derecha),
     );
+    if (!dibujo) throw new Error("la dispersión con la línea de 55 no se ve");
+    const corte = dibujo.izquierda + Number(/^M([\d.]+) /.exec(trazo ?? "")?.[1]);
+    expect(corte).toBeGreaterThan(ultimo);
+    expect(corte).toBeLessThan(dibujo.derecha);
+    await expect(esquina(conLinea, "topRight")).toHaveText("0 puntos");
 
     await medir(page);
     await capturar(page);

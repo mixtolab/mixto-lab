@@ -52,7 +52,8 @@ widgets is drawn or says what state it is in.
   moves to the next section and, on a phone, goes in cards with its "sort by" list; the ranking list
   shows the first ones and says how many are not shown.
 - `composition`: the donut, the treemap, the 100% bars, the scatter and the heat map are drawn and say
-  underneath what they do not draw (rows without a value, what goes over the cap).
+  underneath what they do not draw (rows without a value, what goes over the cap). The scatter also says
+  which dots go out of the usual, with their name and by how much, and choosing one filters the page.
 
 ## How to get there
 
@@ -169,12 +170,13 @@ widgets is drawn or says what state it is in.
 
 - **Composition and relationship.** The page of `e2e/composicion.ts` (the dataset of sales by zone,
   channel and store, and the five widgets), created through the API. The donut is an image with its
-  table, both with the same name. The rest are drawn on canvas: what is read is the figure, the cell's
-  text and the screenshot.
-  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=figure nombre=@widgets.treemap.label + ver rol=figure nombre=@widgets.scatter.label + captura nombre-de-archivo=composicion`.
-  The quadrant count goes under the scatter: `ver "texto=Estrellas: 2 puntos"`, if the page names the
-  top right one that way (the key has a plural: look for it written out). With `--telefono`, each one
-  full width. That the treemap says the share of the total and not the value (`labels: "share"`) is
+  table, both with the same name, and the scatter is part of the page too. The rest are drawn on
+  canvas: what is read is the figure, the cell's text and the screenshot.
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=figure nombre=@widgets.treemap.label + ver rol=button "nombre=<horizontal> y <vertical>: 4 puntos" + captura nombre-de-archivo=composicion`.
+  The scatter is one button that the keyboard goes over dot by dot (the arrows, and Enter to choose). A
+  quadrant says its count beside its name, in its corner: `ver "texto=Estrellas 2"`, if the page names
+  the top right one that way. With fewer than 30 dots it does not mark what is usual, and it says so.
+  With `--telefono`, each one full width. That the treemap says the share of the total and not the value (`labels: "share"`) is
   only seen in the screenshot: `composicion.spec.ts` checks it, noting down what is painted on the
   canvas.
 

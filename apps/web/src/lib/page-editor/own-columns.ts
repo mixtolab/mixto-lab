@@ -12,6 +12,7 @@ import {
   isDate,
   isDeclaredMeasure,
   isNumeric,
+  namesFirst,
   usualCalculation,
 } from "./column-use";
 import { isRecord, nameFrom } from "./document";
@@ -334,18 +335,22 @@ export const looseRole = (model: EditorModel, loose: Loose): "measure" | "dimens
 /**
  * The columns that can complete a chart without asking, the preferred first: to separate by, what is
  * not a number; to measure, what its table says can be added up and, without any, how many rows there
- * are. `near`: the tables of what the chart already shows go first.
+ * are. `near`: the tables of what the chart already shows go first. `named`: what is asked for is
+ * told apart by its name, so the tables that describe those go before them (a place, and not the
+ * number of each ticket, which is as many as there are rows), and dates go last.
  */
 export function proposals(
   model: EditorModel,
   role: "measure" | "dimension",
   near: ReadonlySet<string>,
+  named = false,
 ): readonly Loose[] {
   const tables = model.tables ?? [];
-  const ordered = [
-    ...tables.filter((one) => near.has(one.name)),
-    ...tables.filter((one) => !near.has(one.name)),
-  ];
+  const reached = new Set(
+    named ? tables.filter(({ name }) => near.has(name)).flatMap(({ reaches = [] }) => reaches) : [],
+  );
+  const turn = ({ name }: EditorModelTable) => (reached.has(name) ? 0 : near.has(name) ? 1 : 2);
+  const ordered = [...tables].sort((a, b) => turn(a) - turn(b));
   const all = ordered
     .flatMap((table) => (table.columns ?? []).map((column) => ({ table, column })))
     .filter((one) => one.column.hidden !== true && !isJoin(model, one));
@@ -355,8 +360,9 @@ export function proposals(
       .map((table) => ({ table, column: null }));
     return [...all.filter((one) => isDeclaredMeasure(one.column)), ...rows];
   }
+  const words = all.filter((one) => !isNumeric(one.column));
   return [
-    ...all.filter((one) => !isNumeric(one.column)),
+    ...namesFirst({ named }, words, (one) => isDate(one.column)),
     ...all.filter((one) => isNumeric(one.column) && one.column.role === "dimension"),
   ];
 }

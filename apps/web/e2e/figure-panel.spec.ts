@@ -83,8 +83,9 @@ test("a goal, the shares and the quadrants are configured on the page", async ({
   await expect(shares.getByRole("list")).toHaveCount(0);
 
   const points = chart("Points");
-  panel = await configure("Points", "Dispersión con cuadrantes");
-  await panel.getByRole("button", { name: "Cuadrantes", exact: true }).click();
+  panel = await configure("Points", "Dispersión");
+  const usual = panel.getByRole("button", { name: "Lo normal", exact: true });
+  if ((await usual.getAttribute("aria-expanded")) === "false") await usual.click();
   await panel.getByRole("textbox", { name: "Nombre arriba a la derecha" }).fill("Estrellas");
   await expect(points.getByText(/Estrellas/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("scatter.png") });

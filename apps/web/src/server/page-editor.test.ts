@@ -355,9 +355,12 @@ describe("la galería", () => {
     ]);
   });
 
-  it("publishes whatever each control of the donut, the heatmap and the treemap writes", async () => {
+  // It goes over every control of four widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the donut, the heatmap, the treemap and the scatter writes", {
+    timeout: 30_000,
+  }, async () => {
     const { types, dataset } = await editorContext();
-    for (const name of ["donut", "heatmap", "treemap"]) {
+    for (const name of ["donut", "heatmap", "treemap", "scatter"]) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
       const options = [
@@ -378,7 +381,7 @@ describe("la galería", () => {
           : one.kind === "choice"
             ? [...one.values]
             : one.kind === "number"
-              ? [one.minimum, one.maximum, ...(one.nullable ? [null] : [])]
+              ? [one.minimum ?? -1e15, one.maximum ?? 1e15, ...(one.nullable ? [null] : [])]
               : ["", "x".repeat(one.maximum ?? 1)];
       // Of a list: none, one just added, as many as fit, and one with each value of its own. One that
       // is about a name is not there until somebody writes it.
@@ -457,12 +460,12 @@ describe("la galería", () => {
     ]);
   });
 
-  // It goes over every control of three widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", {
+  // It goes over every control of two widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the gauge and the 100 % bars writes", {
     timeout: 30_000,
   }, async () => {
     const { types, dataset } = await editorContext();
-    for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
+    for (const name of ["goal-gauge", "percent-bars"]) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
       const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
