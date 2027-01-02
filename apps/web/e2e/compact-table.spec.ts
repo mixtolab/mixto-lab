@@ -3,13 +3,21 @@
  * with the mouse is also done with the keyboard. With 100,000 rows only those in sight are drawn, so
  * the focus has to get to rows that are not there yet, and stay when the one that has it goes.
  */
+import type { Locator } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
 import { sinDesbordeHorizontal } from "./cuenta";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
 import { prepararVentas } from "./indicadores";
-import { COMPARED_TABLE, FILAS_GRANDE, fuenteDeTablas, WIDGETS_TABLAS, zona } from "./tablas";
+import {
+  ALIGNED_TABLES,
+  COMPARED_TABLE,
+  FILAS_GRANDE,
+  fuenteDeTablas,
+  WIDGETS_TABLAS,
+  zona,
+} from "./tablas";
 import { celda, crearPagina } from "./visor";
 
 const facts = es.widgets.table.facts;
@@ -158,4 +166,61 @@ test.describe("on a phone", () => {
     await expect(table.locator('tr[data-detail="column"]')).toHaveCount(1);
     await sinDesbordeHorizontal(page, "compact, with a row open");
   });
+});
+
+/**
+ * Where the figures and the changes of a table end, and where its bars start, each place once. And how many
+ * changes are not at the height of their figure.
+ */
+const places = (table: Locator) =>
+  table.evaluate((section) => {
+    const figures = new Set<number>();
+    const changes = new Set<number>();
+    const bars = new Set<number>();
+    let crooked = 0;
+    for (const row of section.querySelectorAll("tr[data-row], tr[data-total]")) {
+      let middle = 0;
+      const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const text = node.textContent?.trim() ?? "";
+        if (!/^[+-]?[\d.]+(,\d+)?(\s?%)?$/.test(text) || node.parentElement?.closest(".sr-only"))
+          continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const { top, bottom, right } = range.getBoundingClientRect();
+        if (text.endsWith("%")) {
+          changes.add(Math.round(right));
+          if (Math.abs((top + bottom) / 2 - middle) > 0.75) crooked += 1;
+        } else {
+          figures.add(Math.round(right));
+          middle = (top + bottom) / 2;
+        }
+      }
+      for (const bar of row.querySelectorAll("svg[data-share]")) {
+        bars.add(Math.round(bar.getBoundingClientRect().left));
+      }
+    }
+    return { figures: figures.size, changes: changes.size, bars: bars.size, crooked };
+  });
+
+test("the figures, the bars and the changes of a column go one under the other, and in its total, in any look", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  const dataset = await prepararVentas(page);
+  await crearPagina(page, dataset, "aligned", ALIGNED_TABLES);
+  await fuenteDeTablas(page);
+  await page.goto(`/w/${ESPACIO.direccion}/p/aligned`);
+  for (const { title } of ALIGNED_TABLES) {
+    const table = celda(page, title);
+    await expect(table.locator("tr[data-row]")).toHaveCount(5);
+    expect(await places(table), title).toEqual({
+      figures: 1,
+      changes: 1,
+      bars: 1,
+      crooked: 0,
+    });
+    // The total is one of them: it says how much the whole changed.
+    await expect(table.locator("tr[data-total]")).toContainText("+12,5");
+  }
 });

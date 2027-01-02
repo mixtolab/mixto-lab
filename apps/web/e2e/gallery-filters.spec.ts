@@ -414,7 +414,8 @@ test("the comparison control changes what the figure is compared with", async ({
   await publishAndOpen(page);
   const total = cell(page, "Total");
   await expect(total.getByText("30", { exact: true }).first()).toBeVisible();
-  const note = total.getByText(es.widgets.shared.comparedInProgress.split("{from}")[0] ?? "");
+  const note = total.getByText(es.widgets.shared.comparedSamePoint.split("{from}")[0] ?? "");
+  // What starts in the gallery is compared up to the same day (ADR 0469).
   await expect(note).toBeVisible();
   // The switch moves while the card arrives.
   await expect(async () =>

@@ -181,24 +181,22 @@ function changeOf(
     : written;
 }
 
-/** The figure and, at its side, how much it changed against the other period. */
-function Compared({
+/** How much a figure changed against the other period: what goes at its side. */
+export function Beside({
   col,
   value,
   previous,
   context,
-  children,
 }: {
   col: TableColumn;
   value: unknown;
   previous: unknown;
   context: CellContext;
-  children: ReactNode;
 }) {
   const { text, change } = changeOf(col.moved, value, previous, context);
   return (
-    <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
-      {children}
+    // As a line of its own: in the line of a text it would rest on it, over the middle of the row.
+    <span className="flex justify-end">
       <Delta
         change={change}
         text={text}
@@ -211,6 +209,10 @@ function Compared({
     </span>
   );
 }
+
+/** Its figure goes with its change at its side. */
+export const hasBeside = (col: TableColumn): boolean =>
+  col.change === null && col.previous !== null && col.shows === "both";
 
 /** The content of the cell of `col` in the row `row`. */
 export function CellContent(props: {
@@ -226,11 +228,12 @@ export function CellContent(props: {
     return <Change col={col} value={row[col.at]} other={col.other(row, index)} context={context} />;
   }
   const drawn = <Drawn col={col} row={row} index={index} context={context} still={still} />;
-  if (col.previous === null || col.shows !== "both") return drawn;
+  if (!hasBeside(col)) return drawn;
   return (
-    <Compared col={col} value={row[col.at]} previous={col.previous(index)} context={context}>
+    <span className="inline-flex items-center justify-end gap-3 whitespace-nowrap">
       {drawn}
-    </Compared>
+      <Beside col={col} value={row[col.at]} previous={col.previous?.(index)} context={context} />
+    </span>
   );
 }
 
@@ -309,6 +312,20 @@ export const SumContent = ({
     <Change col={col} value={sum.value} other={sum.other} context={context} />
   );
 
+/** How big is the bar beside a figure: the same in every row, so that it starts in the same place. */
+const BAR_SIZE = "h-2 w-16";
+
+/** A total under figures with a bar: it has none, and leaves its room, so as to go under them. */
+export const UnderBar = ({ col, children }: { col: TableColumn; children: ReactNode }) =>
+  col.own.display !== "bar" ? (
+    children
+  ) : (
+    <span className="flex items-center justify-end gap-2">
+      <span>{children}</span>
+      <span aria-hidden="true" className={`shrink-0 ${BAR_SIZE}`} />
+    </span>
+  );
+
 /** The mark of a name is as tall as it wants while the row has room for it: it never stretches it. */
 const MARK_IN_ROW =
   "*:first:max-h-[calc(var(--mx-table-row-height)-var(--spacing))] *:first:max-w-[calc(var(--mx-table-row-height)-var(--spacing))]";
@@ -339,7 +356,7 @@ export function Drawn({
           <Bar
             share={barShare(value, col.stats.maxAbs)}
             accent={col.own.accent}
-            className="h-2 w-16"
+            className={BAR_SIZE}
           />
         </span>
       );

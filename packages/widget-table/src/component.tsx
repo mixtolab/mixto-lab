@@ -2,7 +2,7 @@ import { buttonClass, ChoiceMenu, chipClass, Icon, Pagination, SearchField } fro
 import type { WidgetColumn, WidgetData, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { CellAside } from "@mixto/widgets-kit/cell-head";
 import { CheckMenu } from "@mixto/widgets-kit/check-menu";
-import type { Abbreviate } from "@mixto/widgets-kit/choices";
+import { type Abbreviate, DEFAULT_FORM } from "@mixto/widgets-kit/choices";
 import { periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { rowSelection } from "@mixto/widgets-kit/control";
@@ -29,6 +29,7 @@ import {
 import { Cards } from "./cards";
 import type { CellContext, Selection, Sum, TableColumn } from "./cell";
 import { Compact, type RowTouch } from "./compact";
+import { evened, evenWriter } from "./even";
 import { comesSorted, factsOf, figureAt } from "./facts";
 import { type ColumnFilter, type Filter, isActive, matching } from "./filter";
 import { Grid, type GroupView, type SortedBy, sameName, type TotalRow, type Totals } from "./grid";
@@ -121,9 +122,19 @@ function columnsOf(
     const times = (seen.get(name) ?? 0) + 1;
     seen.set(name, times);
     const at = slotIndex(main, "columns", position);
-    const column = main.columns[at];
-    if (!column) return [];
+    const declared = main.columns[at];
+    if (!declared) return [];
     const given = chosen.columns[position] ?? DEFAULT_COLUMN;
+    // Its rows and its totals are read one under the other.
+    const figures = main.rows.map((row) => row[at]);
+    const together = [
+      ...figures,
+      ...sums.flatMap((sum) => {
+        const from = sum.columns.findIndex((one) => one.name === name);
+        return from < 0 ? [] : sum.rows.map((row) => row[from]);
+      }),
+    ];
+    const column = evened(declared, { ...given, abbreviate: "never" }, together);
     const figure = column.role === "measure" && isNumeric(column);
     // In the compact look the figures of a column draw its outline: a bar is only for who asks for it.
     const bar =
@@ -153,20 +164,19 @@ function columnsOf(
     // An empty text says so, apart from a missing value (ADR 0324): in the cell, the group,
     // the filter list and the search.
     const written = named(
-      write.value(
+      evenWriter(
+        write,
         column,
-        chosen.look !== "lines"
-          ? oneForm(
-              form,
-              main.rows.map((row) => row[at]),
-            )
-          : form,
+        chosen.look !== "lines" ? oneForm(form, figures) : form,
+        together,
         // A column of changes always has their sign, also while there is nothing to compare with.
         own.signed && !(own.shows === "change" && COMPARED.has(own.display)),
       ),
       emptyText,
     );
-    const againstColumn = main.columns[againstAt];
+    const goal = main.columns[againstAt];
+    const goals = goal ? main.rows.map((row) => row[againstAt]) : [];
+    const againstColumn = goal && evened(goal, DEFAULT_FORM, goals);
     const moved = previous && isNumeric(column) ? movedOf(own, column, column, form, write) : null;
     const shows = previous && COMPARED.has(own.display) ? own.shows : null;
     const change =
@@ -193,7 +203,12 @@ function columnsOf(
         end: own.align === "end" || (own.align === "auto" && asNumber),
         figure: isNumeric(column) && !DRAWN.has(own.display) && !NAMES.has(own.display),
         write: written,
-        writeAgainst: write.value(againstColumn, { ...form, format: "auto", decimals: null }),
+        writeAgainst: evenWriter(
+          write,
+          againstColumn,
+          { ...form, format: "auto", decimals: null },
+          goals,
+        ),
         said,
         other,
         change,
