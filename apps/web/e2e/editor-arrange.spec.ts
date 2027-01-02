@@ -24,8 +24,11 @@ test.afterAll(async () => {
   await borrarFuente(FUENTE);
 });
 
-/** Two tables side by side, or one under the other inside a section. */
-async function createPage(page: Page, inSection = false): Promise<string> {
+/** Two tables side by side, one under the other, with a gap between them, or so inside a section. */
+async function createPage(
+  page: Page,
+  how: "beside" | "stacked" | "apart" | "inSection" = "beside",
+): Promise<string> {
   const list = await page.request.get(`${API}/datasets`);
   const sales = ((await list.json()) as { id: string; name: string }[]).find(
     (one) => one.name === "Ventas",
@@ -50,25 +53,32 @@ async function createPage(page: Page, inSection = false): Promise<string> {
     },
   });
   const whole = { x: 0, y: 0, w: 12, h: 8 };
-  const inside = (one: ReturnType<typeof widget>, y: number) => {
+  const under = (one: ReturnType<typeof widget>, y: number) => {
     const box = { x: 0, y, w: 12, h: 3 };
+    return { ...one, layout: { phone: box, tablet: box, desktop: box } };
+  };
+  const inside = (one: ReturnType<typeof widget>, y: number) => {
+    const placed = under(one, y);
     const parent = { widget: "section", area: "body" };
-    return { ...one, layout: { parent, phone: box, tablet: box, desktop: box } };
+    return { ...placed, layout: { parent, ...placed.layout } };
   };
   const side = [widget("first", "First", 0, 0), widget("second", "Second", 6, 3)] as const;
-  const widgets = inSection
-    ? [
-        {
-          id: "section",
-          type: "section",
-          typeVersion: 1,
-          layout: { phone: whole, tablet: whole, desktop: whole },
-          options: {},
-        },
-        inside(side[0], 0),
-        inside(side[1], 3),
-      ]
-    : side;
+  const widgets =
+    how === "stacked" || how === "apart"
+      ? [under(side[0], 0), under(side[1], how === "apart" ? 6 : 3)]
+      : how === "inSection"
+        ? [
+            {
+              id: "section",
+              type: "section",
+              typeVersion: 1,
+              layout: { phone: whole, tablet: whole, desktop: whole },
+              options: {},
+            },
+            inside(side[0], 0),
+            inside(side[1], 3),
+          ]
+        : side;
   const created = await page.request.post(`${API}/pages`, {
     data: {
       name: "Arrange",
@@ -151,7 +161,7 @@ test("inside a section, the handle keeps the focus while its widget changes orde
 }) => {
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
-  await page.goto(await createPage(page, true));
+  await page.goto(await createPage(page, "inSection"));
   const first = page.getByRole("region", { name: "First", exact: true });
   const second = page.getByRole("region", { name: "Second", exact: true });
   const below = async () => {
@@ -175,4 +185,60 @@ test("inside a section, the handle keeps the focus while its widget changes orde
     else await expect(changed).toBeHidden();
     await expect(move).toBeFocused();
   }
+});
+
+test("taking a widget out brings up what was under it, and it is undone in one step", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await publicarVentas(page, FUENTE);
+  await page.goto(await createPage(page, "stacked"));
+  const first = page.getByRole("region", { name: "First", exact: true });
+  const second = page.getByRole("region", { name: "Second", exact: true });
+  const top = async (one: typeof first) => (await one.boundingBox())?.y ?? 0;
+  // A table takes its height with its rows.
+  await expect(first.locator("tr[data-row]").first()).toBeVisible();
+  await expect(second.locator("tr[data-row]").first()).toBeVisible();
+  const place = await top(first);
+  const under = await top(second);
+  expect(under).toBeGreaterThan(place + 200);
+
+  await page.getByRole("button", { name: label(es.viewer.configure, "First") }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: es.pages.strip.removeChart, exact: true }).click();
+  await expect(first).toHaveCount(0);
+  await expect.poll(() => top(second)).toBeCloseTo(place, 0);
+
+  await page.getByRole("button", { name: es.pages.editor.undo }).click();
+  await expect(first).toBeVisible();
+  await expect.poll(() => top(second)).toBeCloseTo(under, 0);
+  await expect(page.getByRole("button", { name: es.pages.editor.undo })).toBeDisabled();
+});
+
+test("an arrow up closes the gap, and the next one changes the order (ADR 0454)", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await publicarVentas(page, FUENTE);
+  await page.goto(await createPage(page, "apart"));
+  const first = page.getByRole("region", { name: "First", exact: true });
+  const second = page.getByRole("region", { name: "Second", exact: true });
+  /** From where the first one ends to where the second one starts. */
+  const gap = async () => {
+    const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+    return (b?.y ?? 0) - (a?.y ?? 0) - (a?.height ?? 0);
+  };
+  await expect(second).toBeVisible();
+  // Empty rows are as low as the space between two widgets.
+  const apart = await gap();
+
+  await page.getByRole("button", { name: label(es.viewer.configure, "Second") }).focus();
+  await page.keyboard.press("Enter");
+  const move = page.getByRole("button", { name: label(es.pages.arrange.move, "Second") });
+  await move.focus();
+  await page.keyboard.press("ArrowUp");
+  // Three rows less: what is left is what there is between any two that are together.
+  await expect.poll(gap).toBeCloseTo(apart / 4, 0);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(gap).toBeLessThan(-200);
 });

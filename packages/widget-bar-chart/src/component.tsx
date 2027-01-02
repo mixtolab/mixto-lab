@@ -1,7 +1,7 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { CellAside, CellBeside, useCellTitle } from "@mixto/widgets-kit/cell-head";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
-import { type ColumnGroup, stackColumn } from "@mixto/widgets-kit/columns";
+import { type ColumnGroup, canTotal, stackColumn } from "@mixto/widgets-kit/columns";
 import { comparedNames, periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { pointSelection } from "@mixto/widgets-kit/control";
@@ -32,6 +32,7 @@ import {
   seriesOption,
   seriesPick,
 } from "@mixto/widgets-kit/series";
+import { wholeFigure, wholesTogether } from "@mixto/widgets-kit/wholes";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Met } from "./met";
@@ -202,6 +203,7 @@ export default function BarChart({
       parts,
       seen,
       told,
+      about,
       own: own ?? null,
       contrasts,
       contrast: chosenIn(contrasts, against, levels),
@@ -279,8 +281,8 @@ export default function BarChart({
   );
 
   const selection = pointSelection(interactions);
-  if (!main || !view || !read) return null;
-  const { seen, told, own, contrast, contrasts, keys, parts, period } = read;
+  if (!data || !main || !view || !read) return null;
+  const { seen, told, about, own, contrast, contrasts, keys, parts, period } = read;
   if (parts.length === 0) {
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
@@ -293,18 +295,37 @@ export default function BarChart({
     );
   /** What each row is called, whole, and what some of them are together. */
   const names = namesIn(view, keys, restName, write, environment);
-  const when = (range: ColumnGroup | null): string => {
+  const when: Sayer["when"] = (range, of) => {
     const all = { from: 0, to: keys.values.length - 1 };
     const { from, to } = range ?? all;
     const span = spanIn(keys, { from, to }, write, environment);
     if (span !== null) return span;
     // «Total, total» says nothing.
-    if (range === null) return seen.together === "stack" && !told ? "" : f("total");
+    if (range === null) {
+      if (seen.together === "stack" && !told) return "";
+      return f(of && !canTotal(of) ? "overall" : "total");
+    }
     return from === to ? (names[from] ?? "") : t("several", { count: to - from + 1 });
   };
   const rowsAgainst: Sayer["against"] = (contrast, range) =>
     contrastIn(contrast, range, { main: view, axis: keys, write, writtenIn: environment, t: f });
-  const sayer: Sayer = { chosen, goodWhen, write, shared, when, against: rowsAgainst, dated };
+  const whole: Sayer["whole"] = (about, contrast) =>
+    wholesTogether(
+      about.map(({ part }) =>
+        // What several of them are compared with is the other period, each with its own.
+        wholeFigure({ main: view, wholes: data.wholes }, "whole", part, contrast),
+      ),
+    );
+  const sayer: Sayer = {
+    chosen,
+    goodWhen,
+    write,
+    shared,
+    when,
+    against: rowsAgainst,
+    dated,
+    whole,
+  };
   // The level of all of them says how many reach it, and not how much is over it.
   const summed =
     contrast?.kind === "limit"
@@ -312,9 +333,10 @@ export default function BarChart({
       : contrast;
   const groups = figures?.groups ?? view.rows.map((_, at): ColumnGroup => ({ from: at, to: at }));
   const range = picked && picked.to < view.rows.length ? picked : null;
-  const summary = own && sayRows(own.name, own.measure, summed, range, sayer);
+  const summary = own && sayRows(own.name, own.measure, about, summed, range, sayer);
   // What is not added up, like a rate of each name, says how many get to what they go against.
-  const counts = chosen.headline === "met" || (chosen.headline !== "none" && summary === null);
+  const rates = !!own && !dated && !canTotal(own.measure.column);
+  const counts = chosen.headline === "met" || (chosen.headline !== "none" && (rates || !summary));
   const reached =
     counts && own && contrast
       ? metOf(
@@ -338,6 +360,7 @@ export default function BarChart({
           ? sayRows(
               one.part.name,
               one.own,
+              [one],
               {
                 key: other.key,
                 name: other.part.name,
@@ -350,7 +373,14 @@ export default function BarChart({
               { ...sayer, goodWhen: "neither" },
             )
           : told
-            ? sayRows(told.part.name, told.own, read.beside.get(told.key) ?? null, range, sayer)
+            ? sayRows(
+                told.part.name,
+                told.own,
+                [told],
+                read.beside.get(told.key) ?? null,
+                range,
+                sayer,
+              )
             : null;
   const partial = partialText([headline], f);
 
@@ -438,7 +468,7 @@ export default function BarChart({
           return {
             key: part.key,
             name: part.part.name,
-            summary: sayRows(part.part.name, part.own, what, range, sayer),
+            summary: sayRows(part.part.name, part.own, [part], what, range, sayer),
           };
         })
       : [];

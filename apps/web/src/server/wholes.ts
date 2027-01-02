@@ -11,10 +11,10 @@
 import { type GroupEntry, groupField } from "@mixto/core";
 import type { DataModel, DataModelMeasure } from "@mixto/core/data-model";
 import type { ShapeContext, ShapeFieldRef, ShapeRequest } from "@mixto/query";
-import type { WholesDeclaration, WidgetColumn } from "@mixto/widgets";
+import type { NeededWhole, NeededWholes, WidgetColumn } from "@mixto/widgets";
 
 /** What each widget may need, by its id. */
-export type WidgetWholes = ReadonlyMap<string, WholesDeclaration>;
+export type WidgetWholes = ReadonlyMap<string, NeededWholes>;
 
 type Aggregation = NonNullable<WidgetColumn["agg"]>;
 /** What goes in each slot, with the field each variable chose. */
@@ -22,10 +22,25 @@ export type Slots = Readonly<Record<string, readonly string[]>>;
 
 /** What gives the same added up by parts as all at once: every row falls in a single part. */
 const ADDS: ReadonlySet<Aggregation> = new Set(["sum", "count", "count_rows"]);
+/** And what can be told from the parts without adding them up: the highest of all is one of theirs. */
+const TOLD: ReadonlySet<Aggregation> = new Set([...ADDS, "min", "max"]);
+
+/**
+ * Whether the rows give a whole by themselves. The figure of a title is that of the rows that are
+ * drawn, compared or not (ADR 0426); what some parts are of has to be all there is (ADR 0404).
+ */
+const given = (
+  { said }: NeededWhole,
+  puts: readonly (Aggregation | undefined)[],
+  all: boolean,
+): boolean => {
+  const enough = said ? TOLD : ADDS;
+  return (said || all) && puts.every((agg) => agg !== undefined && enough.has(agg));
+};
 
 /** The fields of the slots that still cut a whole. */
-const cutsOf = (slots: Slots, whole: WholesDeclaration[string]): ReadonlySet<string> =>
-  new Set(Object.entries(whole).flatMap(([slot, fields]) => (slots[slot] ?? []).slice(0, fields)));
+const cutsOf = (slots: Slots, { cuts }: NeededWhole): ReadonlySet<string> =>
+  new Set(Object.entries(cuts).flatMap(([slot, fields]) => (slots[slot] ?? []).slice(0, fields)));
 
 /** The slots without the cuts a whole does not have. */
 function slotsWithout(slots: Slots, gone: ReadonlySet<string>): Record<string, string[]> {
@@ -40,7 +55,7 @@ function slotsWithout(slots: Slots, gone: ReadonlySet<string>): Record<string, s
 /** The parts of each whole that keeps fewer cuts than what was asked: with the same ones it is it. */
 function fewerCuts<Cut>(
   slots: Slots,
-  wholes: WholesDeclaration,
+  wholes: NeededWholes,
   cuts: readonly Cut[],
   nameOf: (cut: Cut) => string,
 ) {
@@ -49,7 +64,7 @@ function fewerCuts<Cut>(
     const kept = cuts.filter((cut) => wanted.has(nameOf(cut)));
     if (kept.length === cuts.length) return [];
     const gone = new Set(cuts.map(nameOf).filter((cut) => !wanted.has(cut)));
-    return [{ name, kept, slots: slotsWithout(slots, gone) }];
+    return [{ name, whole, kept, slots: slotsWithout(slots, gone) }];
   });
 }
 
@@ -80,7 +95,7 @@ function chosenSlots(slots: ShapeRequest["slots"], fields: ShapeContext["fields"
  */
 export function shapeWholes(
   request: ShapeRequest,
-  wholes: WholesDeclaration,
+  wholes: NeededWholes,
   calculations: ReadonlyMap<string, Aggregation>,
   fields: ShapeContext["fields"],
   compared = false,
@@ -92,16 +107,13 @@ export function shapeWholes(
   const measured = Object.values(slots ?? {}).flatMap((fields) =>
     fields.filter((f) => !names.has(f)),
   );
-  const adds = measured.every((field) => {
-    const agg = calculations.get(field);
-    return agg !== undefined && ADDS.has(agg);
-  });
+  const puts = measured.map((field) => calculations.get(field));
   if (shape === undefined || slots === null || cuts.length === 0) return new Map();
   const { groupBy: _cuts, sort: _sort, limit: _limit, ...calculated } = shape;
   // Of what a cap of rows gathers, nobody knows which part each one was of: only the whole adds up.
   const gathers = shape.limit !== undefined;
   const needed = fewerCuts(slots, wholes, cuts, groupField).filter(
-    ({ kept }) => !adds || compared || (gathers && kept.length > 0),
+    ({ whole, kept }) => !given(whole, puts, !compared && !(gathers && kept.length > 0)),
   );
   return new Map(
     needed.map(({ name, kept, slots }) => [
@@ -128,24 +140,27 @@ export function aggregationOf(model: DataModel, name: string): Aggregation | und
 }
 
 /** A photo of each date is not added up by dates, and two cuts may have different last dates. */
-const modelAdds = (model: DataModel, name: string): boolean => {
-  const agg = aggregationOf(model, name);
+function putsOf(model: DataModel, name: string): Aggregation | undefined {
   const measure = measureOf(model, name);
   const byDate = measure !== undefined && "overTime" in measure && measure.overTime !== undefined;
-  return agg !== undefined && ADDS.has(agg) && !byDate;
-};
+  return byDate ? undefined : aggregationOf(model, name);
+}
 
 /** The questions that answer the wholes of a widget over a model. */
 export function modelWholes<Question extends CutQuestion>(
   model: DataModel,
   question: Question,
   slots: Slots,
-  wholes: WholesDeclaration,
+  wholes: NeededWholes,
 ): readonly { readonly name: string; readonly question: Question; readonly slots: Slots }[] {
-  const whole = question.limit === null || question.limit.rest;
-  const adds = whole && question.measures.every((name) => modelAdds(model, name));
+  const { limit } = question;
+  const puts = question.measures.map((name) => putsOf(model, name));
+  /** All the rows are there, or the one that gathers the others. */
+  const whole = limit === null || limit.rest;
   return fewerCuts(slots, wholes, question.by, ({ dimension }) => dimension)
-    .filter(({ kept }) => !adds || (question.limit !== null && kept.length > 0))
+    .filter(
+      ({ whole: one, kept }) => !given(one, puts, whole && (limit === null || kept.length === 0)),
+    )
     .map(({ name, kept, slots }) => ({
       name,
       question: { ...question, by: kept, sort: [], limit: null },

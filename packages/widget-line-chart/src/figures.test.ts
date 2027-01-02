@@ -16,7 +16,7 @@ import {
 import { writers } from "@mixto/widgets-kit/numbers";
 import { type PlotRoom, saidOnce } from "@mixto/widgets-kit/plot-columns";
 import { describe, expect, it } from "vitest";
-import { linePlan } from "./component";
+import { linePlan, wordsOf } from "./component";
 import { readOptions } from "./options";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
@@ -120,6 +120,35 @@ describe("what sums up a line", () => {
       row: 1,
       pair: null,
       partial: false,
+    });
+  });
+
+  it("is what the source says of everything, when its rows do not give it (ADR 0426)", () => {
+    const rate = { column: averaged("a"), values: ["0.10", "0.20", "0.14"] };
+    const before = { column: averaged("a"), values: ["0.30", "0.18", "0.06"] };
+    const whole = { value: "0.16", base: "0.17" };
+    expect(summaryOf(rate, before, "total", whole)).toEqual({
+      value: "0.16",
+      row: null,
+      pair: { value: "0.16", base: "0.17" },
+      partial: false,
+    });
+    expect(summaryOf(rate, null, "total", whole)?.pair).toBeNull();
+    // It could not say it: nothing goes in its place.
+    expect(summaryOf(rate, before, "total", null)).toBeNull();
+    // Who asks for the last one is given the last one, and a sum is still that of its rows.
+    expect(summaryOf(rate, before, "last", whole)?.value).toBe("0.14");
+    const sold = { column: summed("a"), values: [10, 20] };
+    expect(summaryOf(sold, null, "total", { value: 99, base: null })?.value).toBe(30);
+  });
+
+  it("is the highest or the lowest of its rows, and not the last of them", () => {
+    const most = { column: { ...summed("a"), agg: "max" as const }, values: [10, 40, 20] };
+    const before = { column: { ...summed("a"), agg: "max" as const }, values: [30, 5, 5] };
+    expect(summaryOf(most, before, "total")).toMatchObject({
+      value: 40,
+      row: null,
+      pair: { value: 40, base: 30 },
     });
   });
 
@@ -458,6 +487,17 @@ describe("the figures in the columns that fit", () => {
       figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.split.start;
     expect(start([])).toBe(64);
     expect(start(["$1,250,000"])).toBe(112);
+  });
+
+  it("leaves room for each word that says where the values begin: none of them is cut", () => {
+    const room = roomOf(900);
+    for (const words of [wordsOf("Empieza en "), wordsOf("Starts at "), wordsOf("Anfangswert")]) {
+      const view = figuresView(askedOf(few), room, write, environment, texts, words);
+      // What the layer writes them in: from the padding of the cell to where the plot starts.
+      const width = (view?.split.start ?? 0) - room.inset;
+      for (const word of words) expect(room.widthOf(word), word).toBeLessThanOrEqual(width);
+    }
+    expect(wordsOf("Empieza en ")).toEqual(["Empieza", "en"]);
   });
 
   it("between percentages the difference goes in points, and is said once", () => {

@@ -5,6 +5,7 @@
  * hand, and whoever decides whether it is valid is the server.
  */
 import type { PanelValueControl } from "@mixto/widgets";
+import { rearranged } from "./arrange";
 import { columnRole } from "./column-use";
 import { isRecord, toCurrentVersion } from "./document";
 import {
@@ -51,18 +52,6 @@ function changed(
   return next;
 }
 
-const LAYOUTS = ["phone", "tablet", "desktop"] as const;
-
-/** The boxes of the same grid as the widget: those of the page, or those of its container. */
-function besideIn(document: DocumentObject, widget: Dict, layout: (typeof LAYOUTS)[number]) {
-  const { parent } = record(widget.layout);
-  return list(document.widgets).flatMap((one) => {
-    const placed = record(record(one).layout);
-    const box = placed[layout];
-    return isBox(box) && same(placed.parent, parent) ? [box] : [];
-  });
-}
-
 /** How many rows of the grid the widget takes on a computer; `null` if its layout does not say. */
 export function heightOf(widget: Readonly<Dict>): number | null {
   const box = record(widget.layout).desktop;
@@ -71,27 +60,12 @@ export function heightOf(widget: Readonly<Dict>): number | null {
 
 /**
  * Gives a widget that many rows, on every screen. Those that go beside it with its same height
- * keep it, so that the row stays even, and what is under them moves by as much: neither a gap nor
- * one over another.
+ * keep it, so that the row stays even. The rest stays together as with the handle (ADR 0453).
  */
 export function setHeight(document: DocumentObject, id: string, rows: number): DocumentObject {
-  return changed(document, id, (widget, next) => {
-    for (const layout of LAYOUTS) {
-      const own = record(widget.layout)[layout];
-      if (!isBox(own)) continue;
-      const { y, h } = own;
-      const all = besideIn(next, widget, layout);
-      const row = all.filter((box) => box.y === y && box.h === h);
-      const under = all.filter((box) => box.y >= y + h);
-      const top = Math.min(...under.map((box) => box.y));
-      // One of another height at its side may reach lower: nothing goes up over it.
-      const reach = Math.max(
-        ...all.filter((box) => !row.includes(box) && !under.includes(box)).map((b) => b.y + b.h),
-      );
-      const move = Math.max(rows - h, Math.min(0, reach - top));
-      for (const box of row) box.h = rows;
-      for (const box of under) box.y += move;
-    }
+  return rearranged(document, id, (own, beside) => {
+    const row = beside.filter((box) => box.y === own.y && box.h === own.h);
+    return new Map(row.map((box) => [box, { ...box, h: rows }]));
   });
 }
 

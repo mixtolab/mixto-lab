@@ -1,6 +1,7 @@
 # 0352. A widget is moved and resized on the drawn page
 
-Date: 2026-12-31. Status: accepted.
+Date: 2026-12-31. Status: accepted; one point changed by
+[ADR 0454](0454-an-arrow-closes-the-space-before-it-goes-past.md): one step up closes the space first.
 
 ## Context
 

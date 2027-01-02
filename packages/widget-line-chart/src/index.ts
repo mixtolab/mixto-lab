@@ -54,7 +54,16 @@ import {
 import { z } from "zod";
 import { load } from "./client";
 
-import { AREAS, AXIS_STARTS, DIFFERENCES, FIGURES, FILLS, HEADLINES, MEASURES } from "./options";
+import {
+  AREAS,
+  AXIS_STARTS,
+  DIFFERENCES,
+  FIGURES,
+  FILLS,
+  HEADLINES,
+  MEASURES,
+  readOptions,
+} from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const OPTIONS = z.strictObject({
@@ -281,6 +290,14 @@ const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
  */
 const v6: WidgetVersion = {
   ...v5,
+  // What a rate or an average is in all the period, its source says (ADR 0426).
+  data: { ...DATA, compare: true, wholes: { whole: {} } },
+  says: ({ options, slots }) => {
+    const { headline, measures, styles } = readOptions(options);
+    const lines = (slots.values ?? []).filter((_, at) => styles[at] === undefined).length;
+    const said = lines === 1 ? headline === "total" : measures === "single" && headline !== "last";
+    return said ? ["whole"] : [];
+  },
   starts: { question: "over_time" },
   startsCompared: true,
   options: OPTIONS_V2.extend({ ...KEPT_FIELDS, colors: COLORS, ...V6_FIELDS }),

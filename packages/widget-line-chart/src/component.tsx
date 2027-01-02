@@ -54,6 +54,7 @@ import {
   seriesPick,
   tellApart,
 } from "@mixto/widgets-kit/series";
+import { wholeFigure } from "@mixto/widgets-kit/wholes";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
@@ -124,6 +125,9 @@ export function planWith(plan: SeriesPlan, parts: readonly SeriesPart[]): Series
     },
   };
 }
+
+/** The words of a text, each of which has to fit by itself. */
+export const wordsOf = (text: string): readonly string[] => text.split(/\s+/).filter(Boolean);
 
 /**
  * Line and area (ADR 0192). The figures go in columns, each one over its point, with what it is
@@ -259,10 +263,16 @@ export default function LineChart({
       write,
       environment,
       texts,
-      chosen.figures === "both" ? marksOf(shown, chosen.form, chosen.axes, write) : [],
+      // What else goes where the names do: the marks of the scale or, without one, where it begins. That
+      // one goes down word by word, and a word is never cut.
+      chosen.figures === "both"
+        ? marksOf(shown, chosen.form, chosen.axes, write)
+        : chosen.showStart
+          ? wordsOf(t("begins", { value: "" }))
+          : [],
     );
     return view && { ...view, shown };
-  }, [main, seen, keys, room, inTable, chosen, margins, goodWhen, write, environment, texts]);
+  }, [main, seen, keys, room, inTable, chosen, margins, goodWhen, write, environment, texts, t]);
 
   const inColumns = figures !== null;
   /** The stroke of something the line is compared with. */
@@ -347,7 +357,7 @@ export default function LineChart({
   const onPick = main && drawn ? seriesPick(selection, seriesFields(main, drawn)) : undefined;
   // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  if (!main || !plan || !seen || !keys) return null;
+  if (!data || !main || !plan || !seen || !keys) return null;
   if (plan.series.length === 0) {
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
@@ -379,7 +389,7 @@ export default function LineChart({
   /** What sums up a line, written: its figure, what it is compared with and the change. */
   const say = (part: SeriesPart, contrast: Contrast | null): SaidSummary | null => {
     const own = measureOf(main, part.slot, part.position);
-    const summary = summaryOf(own, contrast, how);
+    const summary = summaryOf(own, contrast, how, wholeFigure(data, "whole", part, contrast));
     if (!summary) return null;
     return saySummary({
       name: part.name,

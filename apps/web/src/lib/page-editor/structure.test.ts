@@ -185,6 +185,63 @@ describe("taking a widget out of the page (ADR 0436)", () => {
     expectValid(left);
   });
 
+  it("what was under it comes up, on every screen, and the rest stays (ADR 0453)", () => {
+    const page = bars(bars(bars(emptyPageDocument("Farm"))));
+    const stacked: DocumentObject = {
+      ...page,
+      widgets: widgets(page).map((one, i) => {
+        const box = { x: 0, y: i * 5, w: 12, h: 5 };
+        return { ...one, layout: { phone: box, tablet: box, desktop: box } };
+      }),
+    };
+    const left = remove(stacked, "bar_chart_2");
+    for (const screen of ["phone", "tablet", "desktop"] as const) {
+      expect(widgets(left).map(({ layout }) => layout[screen].y)).toEqual([0, 5]);
+    }
+    expectValid(left);
+  });
+
+  it("one that goes to another place leaves no gap where it was", () => {
+    const page = bars(bars(tabbed()));
+    const [bees] = areasFor(page, "bar_chart", TYPES);
+    const all = { x: 0, y: 0, w: 12, h: 5 };
+    const stacked: DocumentObject = {
+      ...page,
+      widgets: widgets(page).map((one, i) => {
+        const box = { ...all, y: i * 5 };
+        return { ...one, layout: { phone: box, tablet: box, desktop: box } };
+      }),
+    };
+    const next = moveTo(stacked, "bar_chart", bees ?? null, TYPES);
+    expect(widget(next, "bar_chart_2")?.layout.desktop.y).toBe(5);
+    expectValid(next);
+  });
+
+  it("a container that measured more than what it held leaves no gap", () => {
+    const page = bars(tabbed());
+    const tall: DocumentObject = {
+      ...page,
+      widgets: widgets(page).map((one, i) => {
+        const box = { x: 0, y: i * 20, w: 12, h: i === 0 ? 20 : 5 };
+        return { ...one, layout: { phone: box, tablet: box, desktop: box } };
+      }),
+    };
+    expect(widget(remove(tall, "tabs"), "bar_chart")?.layout.desktop.y).toBe(0);
+  });
+
+  it("one that is being written as text, still without its box, stays as it was", () => {
+    const page = bars(tabbed());
+    const [bees] = areasFor(page, "bar_chart", TYPES);
+    const half: DocumentObject = {
+      ...page,
+      widgets: widgets(page).map((one) =>
+        one.id === "bar_chart" ? { ...one, layout: { parent: bees } } : one,
+      ),
+    };
+    expect(widget(remove(half, "tabs"), "bar_chart")?.layout).toEqual({});
+    expect(widgets(remove({ ...half, widgets: [{ id: "bar_chart" }] }, "bar_chart"))).toEqual([]);
+  });
+
   it("changes nothing of a page without it", () => {
     const page = bars(emptyPageDocument("Farm"));
     expect(remove(page, "nothing")).toBe(page);

@@ -2,9 +2,9 @@
  * What is said of some bars, already written (ADR 0336): the figure over them and what each part is.
  * It goes with the rows someone chose, or with all of them.
  */
-import type { WidgetResult } from "@mixto/widgets";
+import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import type { GoodWhen } from "@mixto/widgets-kit/choices";
-import { type ColumnGroup, canTotal, stackColumn } from "@mixto/widgets-kit/columns";
+import { type ColumnGroup, canGather, stackColumn } from "@mixto/widgets-kit/columns";
 import {
   amountOf,
   calledDifference,
@@ -13,6 +13,7 @@ import {
   type SharedTranslate,
   type Summary,
   summaryOf,
+  type WholeFigure,
 } from "@mixto/widgets-kit/figures";
 import { type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
 import { lineSample } from "@mixto/widgets-kit/legend";
@@ -34,49 +35,59 @@ export interface Sayer {
   readonly write: Writers;
   readonly shared: SharedTranslate;
   /** How some rows are called: their dates, the name of one or how many they are. */
-  readonly when: (range: ColumnGroup | null) => string;
+  readonly when: (range: ColumnGroup | null, of?: WidgetColumn) => string;
   /** What those rows are compared with: some of them, not with all of the other period. */
   readonly against: (contrast: BarContrast, range: ColumnGroup | null) => BarContrast;
   /** Whether what goes along the axis is time: only then the last one is the one of now. */
   readonly dated: boolean;
+  /** What the source says of some series in all the rows (ADR 0426): of several, added up. */
+  readonly whole: (
+    about: readonly BarPart[],
+    contrast: BarContrast | null,
+  ) => WholeFigure | null | undefined;
 }
 
 /**
- * The figure that sums up some rows. What is not added up has a last value along time, and among
- * names it has none: the last name is not more than the others.
+ * The figure that sums up some rows. What is not added up has the one its source said for all of
+ * them. Without it, it has a last value along time, and among names it has none: the last name is
+ * not more than the others.
  */
 export function sumUp(
   own: Measure,
+  about: readonly BarPart[],
   contrast: BarContrast | null,
   range: ColumnGroup | null,
-  { chosen, dated }: Pick<Sayer, "chosen" | "dated">,
+  { chosen, dated, whole }: Pick<Sayer, "chosen" | "dated" | "whole">,
 ): Summary | null {
   const seen = within(own, range);
   const alone = seen.values.length === 1;
   const last = dated && chosen.headline === "last";
-  if (!alone && !dated && !canTotal(own.column)) return null;
   // One level for all of them is not a total they are measured against.
   const against = contrast && (alone || contrast.kind !== "limit") ? contrast : null;
-  return summaryOf(seen, against && within(against, range), last ? "last" : "total");
+  const told = alone || range !== null ? undefined : whole(about, against);
+  if (!alone && !dated && !told && !canGather(own.column)) return null;
+  return summaryOf(seen, against && within(against, range), last ? "last" : "total", told);
 }
 
 export function sayRows(
   name: string,
   own: Measure,
+  /** The series the figure is of: several, what they add up to. */
+  about: readonly BarPart[],
   contrast: BarContrast | null,
   range: ColumnGroup | null,
   sayer: Sayer,
 ): SaidSummary | null {
-  const summary = sumUp(own, contrast, range, sayer);
+  const summary = sumUp(own, about, contrast, range, sayer);
   if (!summary) return null;
   const { chosen, goodWhen, write, shared, when, against } = sayer;
   const at = summary.row === null ? null : summary.row + (range?.from ?? 0);
-  const about = at === null ? range : { from: at, to: at };
+  const rows = at === null ? range : { from: at, to: at };
   return saySummary({
     name,
-    when: when(about),
+    when: when(rows, own.column),
     own,
-    contrast: contrast && against(contrast, about),
+    contrast: contrast && against(contrast, rows),
     summary,
     // What a bar goes against is a level: it is drawn as a line.
     swatch: lineSample({ inColumns: true, color: contrast?.color }),
@@ -97,7 +108,10 @@ export function sayParts(
   sayer: Sayer,
 ): readonly SaidPart[] {
   const { write, chosen, goodWhen, shared } = sayer;
-  const summed = parts.map((one) => ({ one, said: sumUp(one.own, period(one), range, sayer) }));
+  const summed = parts.map((one) => ({
+    one,
+    said: sumUp(one.own, [one], period(one), range, sayer),
+  }));
   const amounts = summed.map(({ said }) => said?.value ?? null);
   // As if each part were a row: a share is only said of what adds up to a whole.
   const shares = sharesOf(view, {

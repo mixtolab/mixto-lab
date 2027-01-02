@@ -4,8 +4,9 @@
  * figure for the whole is the one the source gave, and a share is only said of what adds up to it.
  */
 import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
-import { canTotal } from "./columns";
-import { toNumber } from "./numbers";
+import { canTotal, decimalsIn, toDecimals } from "./columns";
+import type { WholeFigure } from "./figures";
+import { comparedValue, toNumber } from "./numbers";
 import { cell, partKey, slotColumn } from "./parts";
 
 /** The word that goes with the figure of a whole: how it was put together. */
@@ -105,6 +106,61 @@ export function wholeOf(
   const alone = [...rows.values()].every((sum) => sum.rows < 2);
   if (column?.divided && alone) return apart;
   return match(rows, sumsBy(whole, by, told.index)) ? parts : apart;
+}
+
+/**
+ * What the source says of the whole `name` for the title of a widget (ADR 0426): a measure of it and
+ * what that one is compared with, the other period or another measure of its slot. `undefined`: it
+ * was not asked, or the rows that are looked at (`main`) are only some of all. `null`: the source
+ * could not say it.
+ */
+export function wholeFigure(
+  { main, wholes }: Pick<WidgetData, "main" | "wholes">,
+  name: string,
+  part: { readonly slot: string; readonly position: number },
+  contrast: { readonly position: number | null } | null,
+): WholeFigure | null | undefined {
+  const all = main.restRow !== null || main.rowsBeforeLimit <= main.rows.length;
+  if (main.truncated || !all) return undefined;
+  const whole = wholes?.[name];
+  if (whole === undefined || whole === null) return whole;
+  const figureOf = (position: number) =>
+    cell(whole.rows[0] ?? [], slotColumn(whole, part.slot, position)) ?? null;
+  const field = whole.slots[part.slot]?.[part.position] ?? "";
+  return {
+    value: figureOf(part.position),
+    base:
+      contrast === null
+        ? null
+        : contrast.position === null
+          ? (comparedValue(whole, 0, field) ?? null)
+          : figureOf(contrast.position),
+  };
+}
+
+/**
+ * The figure of several measures in one: what each one is, added up, as in each row of a stack. Before
+ * there was something only if all of them had it: with one missing it would be compared with less.
+ */
+export function wholesTogether(
+  figures: readonly (WholeFigure | null | undefined)[],
+): WholeFigure | null | undefined {
+  const [first] = figures;
+  if (figures.length < 2 || first === undefined || first === null) return first;
+  const known = figures.filter((one) => one !== null && one !== undefined);
+  if (known.length < figures.length) return null;
+  const values = known.filter(({ value }) => toNumber(value) !== null);
+  const sum = (all: readonly unknown[]) =>
+    toDecimals(
+      all.reduce<number>((total, one) => total + (toNumber(one) ?? 0), 0),
+      decimalsIn(all),
+    );
+  return {
+    value: values.length === 0 ? null : sum(values.map(({ value }) => value)),
+    base: values.some(({ base }) => toNumber(base) === null)
+      ? null
+      : sum(known.map(({ base }) => base)),
+  };
 }
 
 /** What the source says of each value of the slot `by`, by its key (`partKey`). */
