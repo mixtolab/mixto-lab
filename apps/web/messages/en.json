@@ -3507,6 +3507,26 @@
       "ownHigh": "Its highest",
       "tell": "Show where"
     },
+    "bridge": {
+      "label": "What moved the figure, cause by cause",
+      "labelSteps": "What adds and what takes, step by step",
+      "up": "Up",
+      "down": "Down",
+      "adds": "Add",
+      "takes": "Take away",
+      "more": "{count} more",
+      "change": "Change",
+      "step": "In this step",
+      "goes": "Gets to",
+      "ofUp": "Of all that goes up",
+      "ofDown": "Of all that goes down",
+      "ofAdds": "Of all that adds",
+      "ofTakes": "Of all that takes away",
+      "ofSide": "Share",
+      "notAdded": "A percentage or an average is not split between causes.",
+      "noBefore": "There is nothing to compare with.",
+      "nothing": "There are no causes to show."
+    },
     "treemap": {
       "label": "The parts of a whole, as rectangles",
       "labelApart": "The figure of each part, as rectangles",

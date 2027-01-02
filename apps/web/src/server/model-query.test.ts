@@ -1524,12 +1524,14 @@ describe("un widget de una página que pregunta al modelo", () => {
     const result = modelResult(
       model,
       {
+        // The engine knows it: a measure may name others, and a column may be calculated.
         columns: names.map((name) => ({
           name,
           role: "measure",
           type: "decimal",
           format: "plain",
           decimals: 1,
+          ...(name === "ticket" ? { divided: true as const } : {}),
         })),
         rows: [],
         restRow: null,

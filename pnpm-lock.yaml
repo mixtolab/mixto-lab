@@ -176,6 +176,9 @@ importers:
       '@mixto/widget-bar-chart':
         specifier: workspace:*
         version: link:../../packages/widget-bar-chart
+      '@mixto/widget-bridge':
+        specifier: workspace:*
+        version: link:../../packages/widget-bridge
       '@mixto/widget-bullet-chart':
         specifier: workspace:*
         version: link:../../packages/widget-bullet-chart
@@ -685,6 +688,37 @@ importers:
       '@mixto/charts':
         specifier: workspace:*
         version: link:../charts
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+
+  packages/widget-bridge:
+    dependencies:
+      '@mixto/core':
+        specifier: workspace:*
+        version: link:../core
+      '@mixto/widgets':
+        specifier: workspace:*
+        version: link:../widgets
+      '@mixto/widgets-kit':
+        specifier: workspace:*
+        version: link:../widgets-kit
+      next-intl:
+        specifier: 4.15.1
+        version: 4.15.1(@swc/helpers@0.5.23)(@types/react@19.3.0)(next@16.4.6(patch_hash=6ba4383ff7e213905a86f7e2d3ea3e195a9eb76a1138ae684e3305ccecfdc93e)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0

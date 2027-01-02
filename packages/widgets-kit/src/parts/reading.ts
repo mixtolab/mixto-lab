@@ -81,6 +81,18 @@ export interface Reading {
   /** Rows that say nothing: without a value or at zero. */
   readonly skipped: number;
   readonly inner: readonly Inner[];
+  /**
+   * The same as it came, with what has no size in it too: for whoever draws what each one moved, and
+   * not how much it is (ADR 0443). What went from twenty to zero moved as much as what came from it.
+   * All of it makes `whole`, which is what the source says: what it cut and did not gather is in `rest`.
+   */
+  readonly arrived: {
+    readonly whole: { readonly now: Amount; readonly before: Amount };
+    readonly gone: Part | null;
+    readonly parts: readonly Part[];
+    readonly rest: Part | null;
+    readonly inner: readonly Inner[];
+  };
 }
 
 /** What a sum in floating point may be off by, as a share of what was added. */
@@ -260,6 +272,9 @@ export function readParts(
         place: groups.size,
       }
     : null;
+  const inside = nested
+    ? own.map(({ rest: _rest, ...row }) => ({ ...row, key: `${row.of} ${partKey(row.name)}` }))
+    : [];
   const left = fills ? leftOf(whole.before, rest ? [...named, rest.before] : named) : NOTHING;
   const gone: Part | null =
     (left.value ?? 0) === 0
@@ -274,6 +289,32 @@ export function readParts(
           count: 1,
           place: groups.size + 1,
         };
+
+  /** The rows may be only some of all: then what they lack is not gone, it was not told. */
+  const arrivedWhole = (): Pick<Reading["arrived"], "whole" | "rest" | "gone"> => {
+    const all = data.wholes?.whole;
+    const source =
+      all && told.adds ? amountOf(cell(all.rows[0] ?? [], slotColumn(all, "value"))) : NOTHING;
+    const seen = [...found.map((part) => part.now), ...(rest ? [rest.now] : [])];
+    const lacks = leftOf(source, seen);
+    const both = { now: source.value === null ? whole.now : source, before: whole.before };
+    if ((lacks.value ?? 0) === 0) return { whole: both, rest, gone };
+    const cutRows = main.rowsBeforeLimit - main.rows.length;
+    return {
+      whole: both,
+      rest: {
+        key: "rest",
+        name: null,
+        kind: "rest",
+        now: rest ? addUp([rest.now, lacks]) : lacks,
+        before: leftOf(whole.before, named),
+        row: null,
+        count: (rest?.count ?? 0) + Math.max(rest ? 0 : 1, cutRows),
+        place: groups.size,
+      },
+      gone: null,
+    };
+  };
 
   return {
     main,
@@ -291,11 +332,8 @@ export function readParts(
     rest: rest && sizeOf(rest.now) + sizeOf(rest.before) > 0 ? rest : null,
     gone,
     skipped: found.length - parts.length - below.length,
-    inner: nested
-      ? own
-          .filter((row) => sizeOf(row.now) + sizeOf(row.before) > 0)
-          .map(({ rest: _rest, ...row }) => ({ ...row, key: `${row.of} ${partKey(row.name)}` }))
-      : [],
+    inner: inside.filter((row) => sizeOf(row.now) + sizeOf(row.before) > 0),
+    arrived: { parts: found, inner: inside, ...arrivedWhole() },
   };
 }
 

@@ -3507,6 +3507,26 @@
       "ownHigh": "Su más alto",
       "tell": "Marcar dónde"
     },
+    "bridge": {
+      "label": "Qué movió la cifra, causa por causa",
+      "labelSteps": "Lo que suma y lo que resta, paso a paso",
+      "up": "Suben",
+      "down": "Bajan",
+      "adds": "Suman",
+      "takes": "Restan",
+      "more": "{count} más",
+      "change": "Cambio",
+      "step": "En este paso",
+      "goes": "Va en",
+      "ofUp": "De todo lo que sube",
+      "ofDown": "De todo lo que baja",
+      "ofAdds": "De todo lo que suma",
+      "ofTakes": "De todo lo que resta",
+      "ofSide": "Parte",
+      "notAdded": "Un porcentaje o un promedio no se reparte entre causas.",
+      "noBefore": "No hay con qué comparar.",
+      "nothing": "No hay causas que mostrar."
+    },
     "treemap": {
       "label": "Las partes de un total, en rectángulos",
       "labelApart": "La cifra de cada parte, en rectángulos",

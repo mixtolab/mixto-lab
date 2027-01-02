@@ -3462,7 +3462,12 @@ describe("medidas por fórmula", () => {
       };
       const without = await ask({ measures: ["media"] }, { model: plain, setup, currency: null });
       expect(without.rows[0]?.[0]).not.toBeNull();
-      expect(without.columns[0]).toEqual({ name: "media", role: "measure", type: "float" });
+      expect(without.columns[0]).toEqual({
+        name: "media",
+        role: "measure",
+        type: "float",
+        divided: true,
+      });
       const asked = await ask({ measures: ["media"] }, { model: plain, setup });
       expect(asked.columns[0]?.currency).toBe("XAA");
       const nobody = await ask(
