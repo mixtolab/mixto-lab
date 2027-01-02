@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 import { defineDocument } from "./documents";
-import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
+import { DATASET_COLUMN_MAX_DECIMALS, DATASET_COLUMN_UNIT_MAX_LENGTH } from "./format";
 import { dateOf } from "./formula/dates";
 import { isKnownTimeZone, isZoneName } from "./zone-clock";
 
@@ -245,7 +245,6 @@ export const DATASET_COLUMN_ROLES = ["dimension", "measure"] as const;
 export type DatasetColumnRole = (typeof DATASET_COLUMN_ROLES)[number];
 
 export const DATASET_COLUMN_LABEL_MAX_LENGTH = 80;
-export const DATASET_COLUMN_UNIT_MAX_LENGTH = 16;
 
 /** The column as the source gave it, version 1 of the document. */
 const datasetColumnV1Schema = z.strictObject({

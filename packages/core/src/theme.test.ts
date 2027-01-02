@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { chartTheme } from "./chart-theme";
+import { contrastRatio } from "./color-contrast";
 import { documentErrorReason } from "./documents";
 import { isAppError } from "./errors";
 import {
-  chartTheme,
   customTheme,
   defaultThemeTokensV1,
   factoryTheme,
@@ -21,7 +22,7 @@ import {
   themeDocument,
   tolerantThemeReader,
 } from "./theme";
-import { contrastRatio, MIN_TEXT_CONTRAST, TEXT_BACKGROUND_PAIRS } from "./theme-contrast";
+import { MIN_TEXT_CONTRAST, TEXT_BACKGROUND_PAIRS } from "./theme-contrast";
 import { componentColors } from "./theme-scales";
 
 const FIXTURES = fileURLToPath(new URL("../fixtures/theme", import.meta.url));
