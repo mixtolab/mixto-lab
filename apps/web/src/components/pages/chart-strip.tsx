@@ -16,6 +16,7 @@ import {
   type LucideIcon,
   Plus,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -154,6 +155,19 @@ export function ChartStrip({
           >
             <SlidersHorizontal aria-hidden className="size-4" />
             <span className="max-lg:sr-only">{t("look")}</span>
+          </button>
+          <button
+            type="button"
+            title={t("removeChart")}
+            className={tool}
+            onClick={() => {
+              desk.removeChosen();
+              // What was chosen is no longer there: whoever uses the keyboard goes on from the bar.
+              bar.current?.focus({ preventScroll: true });
+            }}
+          >
+            <Trash2 aria-hidden className="size-4" />
+            <span className="sr-only">{t("removeChart")}</span>
           </button>
           <button
             type="button"

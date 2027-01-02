@@ -193,8 +193,8 @@ export function PageViewer({
     [page.widgets],
   );
 
-  const grid = (widgets: readonly ViewWidget[], depth: number): ReactNode => (
-    <div data-mx-grid="">
+  const grid = (widgets: readonly ViewWidget[], depth: number, area?: string): ReactNode => (
+    <div data-mx-grid="" data-mx-area={area}>
       {widgets.filter((widget) => !lent.has(widget.id)).map((w) => cell(w, depth))}
     </div>
   );
@@ -209,7 +209,7 @@ export function PageViewer({
     const names = widget.areas ?? [...byArea.keys()];
     const areas = Object.fromEntries(
       names.map((name) => {
-        const held = grid(inReadingOrder(byArea.get(name) ?? []), depth + 1);
+        const held = grid(inReadingOrder(byArea.get(name) ?? []), depth + 1, name);
         // What a container was lent is for its own bar, not for those of what it holds.
         return [name, widget.beside ? <WithoutBeside key={name}>{held}</WithoutBeside> : held];
       }),

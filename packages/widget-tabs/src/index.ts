@@ -61,6 +61,14 @@ export const widget: WidgetDefinition = {
         sticky: t("Fijas al desplazarse", "Stay on top when scrolling"),
       },
       valueLabels: {},
+      panel: {
+        sections: [
+          { label: t("Pestañas, en su orden", "Tabs, in their order"), options: ["tabs"] },
+          { label: t("Apariencia", "Appearance"), options: ["sticky"] },
+        ],
+        add: { tabs: t("Agregar pestaña", "Add tab") },
+        ordered: ["tabs"],
+      },
     },
   },
   upgrades: {},

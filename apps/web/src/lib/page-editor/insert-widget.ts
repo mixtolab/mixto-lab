@@ -67,6 +67,8 @@ export interface WidgetChoice {
   readonly filters?: { readonly dataset: EditorDataset; readonly column: string } | undefined;
   /** A control that says which set of that model is looked at (ADR 0432), instead of filtering a column. */
   readonly sets?: EditorModel | undefined;
+  /** The area in sight of a container of the page: what is added goes where one is looking. */
+  readonly inside?: Inside | null | undefined;
 }
 
 /** Whether a control can offer what the page writes: the sets of a model. */
@@ -227,9 +229,14 @@ export const isBox = (value: unknown): value is Box =>
  * have the same height. It takes what is left over of the last row; if that row is split into equal
  * parts and its height resembles what the new one asks (at most one row of difference), it is split
  * again with it, without going below its recommended width; if not, it opens a whole row. On
- * splitting, it changes the boxes it receives.
+ * splitting, it changes the boxes it receives; those of `whole` are never narrowed.
  */
-export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox): Box {
+export function placeBox(
+  taken: readonly Box[],
+  size: EditorBox,
+  min: EditorBox,
+  whole: ReadonlySet<Box> = new Set(),
+): Box {
   const h = Math.max(size.h, 1);
   const bottom = taken.reduce((max, b) => Math.max(max, b.y + b.h), 0);
   const fresh = { x: 0, y: bottom, w: PAGE_GRID_COLUMNS, h };
@@ -249,6 +256,7 @@ export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox)
   const share = PAGE_GRID_COLUMNS / (row.length + 1);
   const even = first.h >= min.h && Math.abs(first.h - h) <= 1 && row.every((b) => b.w === first.w);
   if (!even || !Number.isInteger(share) || share < size.w) return fresh;
+  if (row.some((box) => whole.has(box))) return fresh;
   row.forEach((box, index) => {
     box.x = index * share;
     box.w = share;
@@ -256,7 +264,7 @@ export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox)
   return { x: row.length * share, y: first.y, w: share, h: first.h };
 }
 
-type Inside = { readonly widget: string; readonly area: string };
+export type Inside = { readonly widget: string; readonly area: string };
 
 /**
  * Where a new filter goes: the page's first filter bar (ADR 0296), known by what its type
@@ -277,12 +285,19 @@ function filterRowFor(
   return null;
 }
 
-function layoutFor(
+export function layoutFor(
   widgets: readonly unknown[],
   type: EditorWidgetType,
   inside: Inside | null = null,
+  /** Those of the page: what holds others is not narrowed to put something beside it. */
+  types: readonly EditorWidgetType[] = [],
 ) {
+  const holds = (widget: unknown) => {
+    const found = types.find((one) => one.type === record(widget).type);
+    return Boolean(found?.areas || found?.areasFrom);
+  };
   const place = (breakpoint: "phone" | "tablet" | "desktop") => {
+    const whole = new Set<Box>();
     const taken = widgets.flatMap((widget) => {
       const layout = record(record(widget).layout);
       const box = layout[breakpoint];
@@ -292,9 +307,11 @@ function layoutFor(
         inside === null
           ? parent === null
           : parent?.widget === inside.widget && parent.area === inside.area;
-      return beside && isBox(box) ? [box] : [];
+      if (!beside || !isBox(box)) return [];
+      if (holds(widget)) whole.add(box);
+      return [box];
     });
-    return placeBox(taken, type.sizes[breakpoint], type.minSizes[breakpoint]);
+    return placeBox(taken, type.sizes[breakpoint], type.minSizes[breakpoint], whole);
   };
   return {
     phone: place("phone"),
@@ -827,7 +844,13 @@ export function addWidget(
     type: type.type,
     typeVersion: type.version,
     ...(title === "" ? {} : { title: title.slice(0, 200) }),
-    layout: layoutFor(widgets, type, filterRowFor(widgets, type, types)),
+    layout: layoutFor(
+      widgets,
+      type,
+      filterRowFor(widgets, type, types) ??
+        (type.areas || type.areasFrom ? null : (choice.inside ?? null)),
+      types,
+    ),
     ...(data === null ? {} : { data }),
     ...(modelData === null ? {} : { modelData }),
     ...(filtersBy === null ? {} : { filtersBy }),

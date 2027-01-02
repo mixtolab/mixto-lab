@@ -1005,7 +1005,7 @@ describe("qué métricas ofrecen elegir moneda", () => {
     expect(names({ date: { column: "day", kind: "local", grain: "day" } })).toEqual(["when"]);
   });
 
-  it("no ofrece una métrica que pide comparar, que un widget todavía no hace", () => {
+  it("says which metric only has a figure in a chart that compares (ADR 0431)", () => {
     const change = {
       value: {
         kind: "formula" as const,
@@ -1021,7 +1021,10 @@ describe("qué métricas ofrecen elegir moneda", () => {
       new Map(),
       new Intl.Collator("es"),
     );
-    expect(fields.map((f) => f.name)).toEqual(["sin_monto"]);
+    expect(fields.map((f) => [f.name, f.compares])).toEqual([
+      ["sin_monto", undefined],
+      ["variacion", true],
+    ]);
   });
 });
 

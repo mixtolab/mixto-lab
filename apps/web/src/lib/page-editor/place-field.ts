@@ -432,11 +432,12 @@ export function startWith(
   catalog: Parameters<typeof addWidget>[4],
   /** What the dataset cannot be read without (`pendingParameters`). */
   values: Readonly<Record<string, unknown>> = {},
+  inside: WidgetChoice["inside"] = null,
 ): { readonly document: DocumentObject; readonly id: string } | null {
   const choice = choiceWith(type, datum, typeName);
   if (choice === null) return null;
   const before = new Set(list(document.widgets).map((one) => record(one).id));
-  const next = addWidget(document, type, { ...choice, values }, types, catalog);
+  const next = addWidget(document, type, { ...choice, values, inside }, types, catalog);
   const id = list(next.widgets)
     .map((one) => record(one).id)
     .find((one) => !before.has(one));

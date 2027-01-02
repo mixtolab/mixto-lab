@@ -76,6 +76,7 @@ import {
   withThoseOfPage,
 } from "@/lib/page-editor/page-measures";
 import { type StartingCatalog, withStartingChart } from "@/lib/page-editor/starting-charts";
+import { type Area, areaOf } from "@/lib/page-editor/structure";
 import { followTouched } from "@/lib/page-editor/touched-figure";
 import { pageHref } from "@/lib/page-href";
 import { useWidgetFormat } from "@/lib/use-widget-format";
@@ -515,12 +516,17 @@ export function PageEditor({
     return convert(document, selected, converted);
   }, [document, selected, chosen, chosenType, drawn, savedDocument]);
   const configuring = view === "preview" && selected !== null && configurable !== null;
+  /** Where a new widget goes: with the chosen one or, without any in an area, in the tab in sight. */
+  const inside = () =>
+    areaOf(chosen) ??
+    (document === null ? null : areaInSight(previewArea.current, document, sources.widgets));
   const desk = useDataDesk({
     document: configuring ? configurable : document,
     selected: configuring ? selected : null,
     types: sources.widgets,
     datasets: sources.datasets,
     models,
+    inside,
     onEdit: write,
     onSelect: (id, made = false) => {
       if (id === null) closeSettings();
@@ -760,7 +766,7 @@ export function PageEditor({
   // away.
   const add = (type: EditorWidgetType, choice: WidgetChoice) => {
     if (document === null) return;
-    const next = addWidget(document, type, choice, sources.widgets, {
+    const next = addWidget(document, type, { ...choice, inside: inside() }, sources.widgets, {
       datasets: sources.datasets,
       models,
     });
@@ -1274,6 +1280,25 @@ export function PageEditor({
 }
 
 /** The cell of a widget in the drawn page. */
+/** The area in sight of the first container whose areas whoever builds the page names: the open tab. */
+function areaInSight(
+  preview: HTMLElement | null,
+  document: DocumentObject,
+  types: readonly EditorWidgetType[],
+): Area | null {
+  for (const one of Array.isArray(document.widgets) ? document.widgets : []) {
+    const { id, type } = one as Record<string, unknown>;
+    if (typeof id !== "string" || !types.find((t) => t.type === type)?.areasFrom) continue;
+    const cell = cellOf(preview, id);
+    const grids = cell?.querySelectorAll<HTMLElement>("[data-mx-area]") ?? [];
+    const open = [...grids].find(
+      (grid) => grid.closest("[data-mx-cell]") === cell && grid.closest("[hidden]") === null,
+    );
+    if (open?.dataset.mxArea !== undefined) return { widget: id, area: open.dataset.mxArea };
+  }
+  return null;
+}
+
 const cellOf = (area: HTMLElement | null, widget: string): HTMLElement | null =>
   area?.querySelector<HTMLElement>(`[data-mx-cell="${CSS.escape(widget)}"]`) ?? null;
 

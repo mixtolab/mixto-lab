@@ -56,6 +56,7 @@ import {
   startWith,
 } from "@/lib/page-editor/place-field";
 import { tellsMost } from "@/lib/page-editor/starting-charts";
+import { type Area, removeWidget } from "@/lib/page-editor/structure";
 import { sourcesIn, useAutoTitle, useFieldNames } from "./field-names";
 
 type Dict = Record<string, unknown>;
@@ -119,6 +120,7 @@ export function useDataDesk({
   types,
   datasets,
   models,
+  inside,
   onEdit,
   onSelect,
   onMeasure,
@@ -129,6 +131,8 @@ export function useDataDesk({
   types: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
+  /** The area of a container that is in sight, where a new chart goes. */
+  inside: () => Area | null;
   onEdit: (next: DocumentObject) => void;
   /** A chart just made is the chosen one. */
   onSelect: (id: string | null, made?: boolean) => void;
@@ -443,7 +447,16 @@ export function useDataDesk({
   const start = (chosen: EditorWidgetType, values: Readonly<Record<string, unknown>> = {}) => {
     if (starting === null || document === null) return;
     const catalog = { datasets, models };
-    const made = startWith(document, chosen, starting, local(chosen.name), types, catalog, values);
+    const made = startWith(
+      document,
+      chosen,
+      starting,
+      local(chosen.name),
+      types,
+      catalog,
+      values,
+      inside(),
+    );
     if (made === null) return;
     const from: DataSource =
       starting.kind === "column"
@@ -454,6 +467,14 @@ export function useDataDesk({
     setSaid(t("started", { name: nameOfDatum(starting) }));
     setStarting(null);
     onSelect(made.id, true);
+  };
+
+  /** Takes the chosen widget out of the page. */
+  const removeChosen = () => {
+    if (document === null || chart === null) return;
+    onEdit(removeWidget(document, chart.id, types, { datasets, models }));
+    setSaid(t("removed", { name: chart.name }));
+    onSelect(null);
   };
 
   /** A chart that was proposed stays in the page, and is the chosen one. */
@@ -527,6 +548,7 @@ export function useDataDesk({
     asksFor,
     start,
     take,
+    removeChosen,
     becoming,
     choose: onSelect,
   };
