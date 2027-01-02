@@ -250,6 +250,8 @@ export interface EditorWidgetType {
     readonly trend: EditorTrend | null;
     /** The additional shape with the total of the measures, if it has one. */
     readonly totals: EditorTotals | null;
+    /** The wholes the source is asked for when it is over a model, by their name (ADR 0403). */
+    readonly wholes?: readonly string[];
     /** What is asked on choosing a comparison and on choosing a sparkline. */
     readonly asked: {
       readonly compare: readonly EditorAsked[];

@@ -583,7 +583,7 @@ const isDrawn = (
   { widget, type }: Editing,
 ): boolean => {
   const needed = Object.hasOwn(needs, value) ? needs[value] : undefined;
-  return needed === undefined || canBring(widget, type.panel, needed);
+  return needed === undefined || canBring(widget, type, needed);
 };
 
 /** What each loose option is worth: one that cannot be turned on here is off, whatever it says. */
