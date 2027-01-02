@@ -18,4 +18,5 @@ not go through them.
 **Guarded by.** `apps/site/test/policy.test.ts`: it ties each of those tables to the words of the policy that name it, in
 both languages. It fails if a table starts to keep something of a person and is not there, if the words are gone, and if the
 days it is kept are no longer the ones the policy says. It cannot read whether the words are right: that is for whoever
-reviews. Four tables are written there as not named: the drafts, the favorites and what each person last chose in a page.
+reviews. Its first version compared the tables with a list and not with the policy, so it passed with the old text. Tying each
+one to its words showed what was still missing: the drafts, the favorites and what each person last chose in a page.

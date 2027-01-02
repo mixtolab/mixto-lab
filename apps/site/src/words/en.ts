@@ -112,7 +112,7 @@ export const en: Words = {
         id: "stays",
         title: "What stays with you",
         body: [
-          "Each installation keeps its own data: the accounts of the people who use it (name, email, groups and permissions and, if they have one, the password, which is stored in a form that cannot be read back), the connections and their credentials, which are encrypted, and the pages, the files you upload and the record of changes. To protect accounts it also keeps the address and the browser each session was opened from.",
+          "Each installation keeps its own data: the accounts of the people who use it (name, email, groups and permissions and, if they have one, the password, which is stored in a form that cannot be read back), the connections and their credentials, which are encrypted, and the pages, the files you upload and the record of changes. It also keeps your drafts, your favorite pages and what you last chose in each page. To protect accounts it also keeps the address and the browser each session was opened from.",
           "In the Mac app all of this is in your computer. On a server, whoever runs that server decides who sees it and for how long it is kept. If your company gave you the account, ask them: we have no access to it.",
         ],
       },
