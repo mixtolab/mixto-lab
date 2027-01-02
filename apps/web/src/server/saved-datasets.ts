@@ -275,7 +275,7 @@ async function seesAll(
   }
   const references = query.definition?.references ?? [];
   if ((await sourcesSight(db, actor, workspaceId, references)).sees !== "all") return false;
-  const access = await datasetAccessDecision(db, actor, target);
+  const access = await datasetAccessDecision(db, actor, { ...target, columns: "published" });
   return access === null || (access.rows.kind === "all" && access.masked.length === 0);
 }
 
@@ -289,7 +289,8 @@ async function heldBack(
   target: Target,
 ): Promise<boolean> {
   try {
-    if (rowsHeldBack(await datasetAccessDecision(deps.db, actor, target))) return true;
+    const access = await datasetAccessDecision(deps.db, actor, { ...target, columns: "published" });
+    if (rowsHeldBack(access)) return true;
     const sources = sourcesOf(await publishedQuery(deps, deps.db, target));
     if (sources !== null) await assertSeesSources(deps.db, actor, target.workspaceId, sources);
     return false;

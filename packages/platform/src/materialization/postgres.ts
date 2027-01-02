@@ -74,7 +74,7 @@
  * the previous code, its table is the workspace one and it replaces the earlier one.
  */
 import { createHash, createHmac } from "node:crypto";
-import type { Capability, CommonValue, SqlDialect } from "@mixto/connectors";
+import type { Capability, CommonValue, QueryParam, SqlDialect } from "@mixto/connectors";
 import { POSTGRES_FORMULAS, POSTGRES_GROUPING, SourceError } from "@mixto/connectors";
 import {
   AppError,
@@ -100,6 +100,7 @@ import {
   INSTANT,
   isInstant,
   LOCAL_DATETIME,
+  paramText,
   RAW_TEXT_TYPES,
   rejectedValue,
   STORAGE,
@@ -1453,10 +1454,11 @@ export function createPostgresMaterializationStore(
     signal?.throwIfAborted();
     const client = await pool.connect();
     let discard: Error | undefined;
-    const read = async (sql: string) => {
+    const read = async (sql: string, params: readonly QueryParam[] = []) => {
       signal?.throwIfAborted();
       const running = client.query<(string | null)[]>({
         text: sql,
+        values: params.map(paramText),
         rowMode: "array",
         types: RAW_TEXT_TYPES,
       });

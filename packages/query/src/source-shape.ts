@@ -53,6 +53,7 @@ import {
   type SourceMeasure,
   type SourceOrder,
   type SourceValue,
+  withTruths,
 } from "./pushdown";
 import {
   formulasOf,
@@ -445,7 +446,14 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const { request, columns, context } = input;
   const { shape, outputs, prepared } = validate(input);
   const floats = columns.filter((column) => column.type === "float").map((column) => column.name);
-  const run = (query: PushdownQuery) => input.run({ ...query, floats });
+  const run = async (query: PushdownQuery): Promise<SourceShapeRows> => {
+    const found = await input.run({ ...query, floats });
+    const { select } = query;
+    return {
+      ...found,
+      rows: withTruths(found.rows, select.kind === "rows" ? select.fields : select.keys),
+    };
+  };
   const byName = new Map(columns.map((column) => [column.name, column]));
   const sourceColumn = (name: string): ResultColumn => {
     const column = byName.get(name);

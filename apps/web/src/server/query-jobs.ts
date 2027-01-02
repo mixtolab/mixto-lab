@@ -28,6 +28,7 @@ import {
   AppError,
   assertCan,
   can,
+  type DatasetColumn,
   datasetColumnSchema,
   ERROR_CODES,
   type ErrorCode,
@@ -121,8 +122,10 @@ import {
  *   expired that whoever only sees a page received is authorized through it, on being asked and
  *   again on running. A request of shape 4 is read without a page, the most closed: it asks for
  *   `query.edit`.
+ * - 6: the target carries all its columns if some are calculated with a formula (`columns`, ADR
+ *   0520): whoever runs it adds them to the rows. A request of shape 5 has none.
  */
-export const QUERY_JOB_REQUEST_VERSION = 5;
+export const QUERY_JOB_REQUEST_VERSION = 6;
 /**
  * The shape of the saved result.
  *
@@ -218,13 +221,20 @@ const storedRequestV4Schema = z.strictObject({
   refresh: refreshSchema,
 });
 
-const storedRequestSchema = z.strictObject({
-  schemaVersion: z.literal(QUERY_JOB_REQUEST_VERSION),
+const storedRequestV5Schema = z.strictObject({
+  schemaVersion: z.literal(5),
   ...storedRequestFields,
   confirmRead: confirmReadSchema,
   refresh: refreshSchema,
   /** The published page it was asked through (ADR 0183). */
   page: z.strictObject({ pageId: z.string() }).optional(),
+});
+
+const storedRequestSchema = storedRequestV5Schema.extend({
+  schemaVersion: z.literal(QUERY_JOB_REQUEST_VERSION),
+  target: storedRequestFields.target.extend({
+    columns: z.array(datasetColumnSchema.omit({ dateUnit: true })).optional(),
+  }),
 });
 type StoredRequest = z.output<typeof storedRequestSchema>;
 
@@ -239,6 +249,8 @@ type StoredRequest = z.output<typeof storedRequestSchema>;
  * again.
  */
 export function readStoredRequest(value: unknown): StoredRequest {
+  const v5 = storedRequestV5Schema.safeParse(value);
+  if (v5.success) return { ...v5.data, schemaVersion: QUERY_JOB_REQUEST_VERSION };
   const v4 = storedRequestV4Schema.safeParse(value);
   if (v4.success) return { ...v4.data, schemaVersion: QUERY_JOB_REQUEST_VERSION };
   const v3 = storedRequestV3Schema.safeParse(value);
@@ -540,12 +552,15 @@ export async function enqueue(
   // The requested limits are checked now, against the ceiling of long queries.
   narrowLimits({ ...deps.limits, timeoutMs: deps.jobTimeoutMs }, request.limits);
   const id = uuidv7();
-  const { dataset } = stored;
+  const { dataset, columns, ...rest } = stored;
+  const withoutUnit = (all: readonly DatasetColumn[]) =>
+    all.map(({ dateUnit: _unit, ...column }) => column);
   const body: StoredRequest = {
     schemaVersion: QUERY_JOB_REQUEST_VERSION,
     target: {
-      ...stored,
+      ...rest,
       parameters: [...stored.parameters],
+      ...(columns === undefined ? {} : { columns: withoutUnit(columns) }),
       dataset:
         dataset === null
           ? null
@@ -556,9 +571,7 @@ export async function enqueue(
                   ? null
                   : {
                       ...dataset.published,
-                      columns: dataset.published.columns.map(
-                        ({ dateUnit: _unit, ...column }) => column,
-                      ),
+                      columns: withoutUnit(dataset.published.columns),
                     },
             },
     },

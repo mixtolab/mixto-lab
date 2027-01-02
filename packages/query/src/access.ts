@@ -136,7 +136,8 @@ export function openAccessGate(
     ...decision.masked,
     ...decision.hidden,
   ]);
-  const missing = [...named].filter((name) => !positions.has(name)).sort();
+  const derived = new Set(decision.derived);
+  const missing = [...named].filter((name) => !positions.has(name) && !derived.has(name)).sort();
   if (missing.length > 0) throw accessPolicyError("column_missing", missing);
 
   assertConfirmedColumns(decision, columns);

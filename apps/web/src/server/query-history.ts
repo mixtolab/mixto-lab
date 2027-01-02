@@ -202,10 +202,8 @@ export async function listQueryRuns(
     if (datasetId !== null) {
       let known = heldOn.get(datasetId);
       if (known === undefined) {
-        known = datasetAccessDecision(deps.db, actor, { workspaceId, datasetId }).then(
-          rowsHeldBack,
-          () => true,
-        );
+        const target = { workspaceId, datasetId, columns: "published" } as const;
+        known = datasetAccessDecision(deps.db, actor, target).then(rowsHeldBack, () => true);
         heldOn.set(datasetId, known);
       }
       return known;

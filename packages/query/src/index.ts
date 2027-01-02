@@ -8,6 +8,7 @@
  */
 export * from "./access";
 export * from "./cache-expiry";
+export * from "./calculated-columns";
 export * from "./compare";
 export * from "./compare-dates";
 export * from "./compare-rules";

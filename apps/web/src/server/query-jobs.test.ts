@@ -2047,8 +2047,8 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       dataset: null,
     };
     // It went up from 3 to 4 with the refresh of the expired (task 31, ADR 0111), and from 4 to 5
-    // with the page it is asked through (ADR 0183).
-    expect(QUERY_JOB_REQUEST_VERSION).toBe(5);
+    // with the page it is asked through (ADR 0183), and from 5 to 6 with the calculated columns (ADR 0520).
+    expect(QUERY_JOB_REQUEST_VERSION).toBe(6);
     const now = readStoredRequest({
       schemaVersion: 3,
       target,
@@ -2057,7 +2057,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
     });
     expect(now.confirmRead).toEqual({ bytesRead: null });
     // A form 3 is read in today's and is not a refresh.
-    expect(now.schemaVersion).toBe(5);
+    expect(now.schemaVersion).toBe(6);
     expect(now).not.toHaveProperty("refresh");
     // Form 3 did not admit `refresh`: it does not slip in with the old number.
     expect(() =>
@@ -2126,11 +2126,11 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       refresh,
       page: { pageId },
     });
-    expect(withPage).toEqual({ schemaVersion: 5, target, params: {}, refresh, page: { pageId } });
+    expect(withPage).toEqual({ schemaVersion: 6, target, params: {}, refresh, page: { pageId } });
     // A form 4 is read in today's, without a page: the most closed, the refresh asks for
     // `query.edit`.
     const four = readStoredRequest({ schemaVersion: 4, target, params: {}, refresh });
-    expect(four).toEqual({ schemaVersion: 5, target, params: {}, refresh });
+    expect(four).toEqual({ schemaVersion: 6, target, params: {}, refresh });
     expect(four).not.toHaveProperty("page");
     // Form 4 did not admit the page: it does not slip in with the old number.
     expect(() =>
@@ -2140,6 +2140,32 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
     expect(() =>
       readStoredRequest({ schemaVersion: 5, target, params: {}, page: { pageId, extra: 1 } }),
     ).toThrow();
+  });
+
+  it("la forma 6 lleva las columnas calculadas; la 5 no las admite (ADR 0520)", () => {
+    const target = {
+      connectionId: asyncConnection,
+      text: CUSTOMERS,
+      parameters: [],
+      dataset: null,
+    };
+    const { dateUnit: _unit, ...id } = plainColumn("id", "integer");
+    const { dateUnit: _none, ...twice } = plainColumn("doble", "decimal");
+    const formula = {
+      kind: "call",
+      fn: "multiply",
+      args: [
+        { kind: "column", name: "id" },
+        { kind: "value", type: "integer", value: 2 },
+      ],
+    };
+    const whole = { ...target, columns: [id, { ...twice, formula }] };
+    expect(readStoredRequest({ schemaVersion: 6, target: whole, params: {} }).target).toEqual(
+      whole,
+    );
+    expect(readStoredRequest({ schemaVersion: 5, target, params: {} }).target).toEqual(target);
+    // Without what adds them, its rows would arrive without the calculated ones and nobody would say so.
+    expect(() => readStoredRequest({ schemaVersion: 5, target: whole, params: {} })).toThrow();
   });
 
   it("una consulta guardada con la forma 2 no corre sobre el umbral: nadie la confirmó", async () => {

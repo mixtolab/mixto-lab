@@ -33,6 +33,9 @@ export type RowLookDto = z.output<typeof rowLook>;
 
 export const rowLooks = z.array(rowLook).min(1).max(LOOKS_MAX);
 
+/** An instant or a reading of a clock, by the name of its column. */
+export const seenDatetimes = z.record(z.string().min(1).max(1000), z.enum(["instant", "wall"]));
+
 export const keepInput = z.strictObject({
   /** The query as it is written now, saved or not. */
   query: z.string().max(DATASET_QUERY_MAX_LENGTH),

@@ -12,9 +12,11 @@
  * `checkDatasetDefinition`, which is called when saving.
  */
 import { z } from "zod";
+import { DATASET_COLUMN_NAME_MAX_LENGTH } from "./dataset-limits";
 import { defineDocument } from "./documents";
 import { DATASET_COLUMN_MAX_DECIMALS, DATASET_COLUMN_UNIT_MAX_LENGTH } from "./format";
 import { dateOf } from "./formula/dates";
+import { formulaNodeSchema } from "./formula/node-schema";
 import { isKnownTimeZone, isZoneName } from "./zone-clock";
 
 // ── Limits ─────────────────────────────────────────────────────────────────────────────
@@ -28,7 +30,7 @@ export const DATASET_FOLDER_MAX_DEPTH = 4;
 export const DATASET_FOLDER_SEGMENT_MAX_LENGTH = 60;
 export const DATASET_MAX_PARAMETERS = 50;
 export const DATASET_MAX_COLUMNS = 1000;
-export const DATASET_COLUMN_NAME_MAX_LENGTH = 300;
+export { DATASET_COLUMN_NAME_MAX_LENGTH };
 const MAX_OPTIONS = 200;
 const MAX_LIST_ITEMS = 100;
 const TEXT_MAX = 1000;
@@ -288,8 +290,15 @@ const datasetColumnV4Schema = z.strictObject({
 });
 /** Calendar units of points already produced by the dataset (ADR 0335). */
 export const DATASET_DATE_UNITS = ["day", "week", "month", "quarter", "year"] as const;
-export const datasetColumnSchema = datasetColumnV4Schema.extend({
+const datasetColumnV6Schema = datasetColumnV4Schema.extend({
   dateUnit: z.enum(DATASET_DATE_UNITS).optional(),
+});
+export const datasetColumnSchema = datasetColumnV6Schema.extend({
+  /**
+   * What the column is calculated with (ADR 0520); without it, the query brings it. What it can name and its
+   * type are checked by `checkCalculatedColumns`.
+   */
+  formula: formulaNodeSchema.optional(),
 });
 export type DatasetColumn = z.output<typeof datasetColumnSchema>;
 
@@ -472,6 +481,11 @@ const datasetDefinitionV5Schema = z.strictObject({
 });
 
 /** Version 6: only a confirmed date unit belongs to the definition. */
+const datasetDefinitionV6Schema = datasetDefinitionV5Schema.extend({
+  columns: z.array(datasetColumnV6Schema).max(DATASET_MAX_COLUMNS),
+});
+
+/** Version 7 (ADR 0520): a column can be calculated with a formula. They go after those of the query. */
 export const datasetDefinitionSchema = datasetDefinitionV5Schema.extend({
   columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
 });
@@ -527,7 +541,8 @@ export const datasetDefinitionDocument = defineDocument({
     3: datasetDefinitionV3Schema,
     4: datasetDefinitionV4Schema,
     5: datasetDefinitionV5Schema,
-    6: datasetDefinitionSchema,
+    6: datasetDefinitionV6Schema,
+    7: datasetDefinitionSchema,
   },
   current: datasetDefinitionSchema,
   upgrades: {
@@ -537,6 +552,7 @@ export const datasetDefinitionDocument = defineDocument({
     4: upgradeDefinitionV4,
     // The optional declaration stays absent on every old column.
     5: (previous) => datasetDefinitionV5Schema.parse(previous),
+    6: (previous) => datasetDefinitionV6Schema.parse(previous),
   },
 });
 

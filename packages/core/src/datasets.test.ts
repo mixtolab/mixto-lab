@@ -71,7 +71,7 @@ describe("dataset-definition: de la versión 1 a la 2", () => {
       },
     ]);
     // It goes through 2 and reaches today's.
-    expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(6);
+    expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(7);
   });
 
   it("un formato que no calza con el tipo, o decimales sin formato de número, no se guardan como versión", () => {
@@ -143,7 +143,7 @@ describe("dataset-definition: de la versión 2 a la 3", () => {
     // Without a column there is nothing to check: it can still be saved as a version.
     expect(checkDatasetDefinition(opened.value)).toEqual([]);
     const again = datasetDefinitionDocument.serialize(opened.value);
-    expect(again.schemaVersion).toBe(6);
+    expect(again.schemaVersion).toBe(7);
     expect(datasetDefinitionDocument.parse(again)).toEqual({
       value: opened.value,
       upgradedFrom: null,
@@ -438,7 +438,7 @@ it("opens v5 without a date unit and validates explicit declarations in v6", () 
 describe("documento del dataset", () => {
   it("se guarda con su versión de esquema y se lee igual", () => {
     const saved = datasetDefinitionDocument.serialize(defOf(text("region")));
-    expect(saved).toMatchObject({ schemaVersion: 6 });
+    expect(saved).toMatchObject({ schemaVersion: 7 });
     expect(datasetDefinitionDocument.parse(saved)).toEqual({
       value: defOf(text("region")),
       upgradedFrom: null,

@@ -220,10 +220,13 @@ export class Engine {
     return found.type;
   }
 
-  /** The dataset query between parentheses, with its values after those there already are. */
-  embed(name: string, params: QueryParam[]): string {
+  /**
+   * The dataset query between parentheses, with its values after those there already are. `columns`: those that are
+   * read of it.
+   */
+  embed(name: string, params: QueryParam[], columns: Iterable<string>): string {
     const { place } = this.use(name);
-    const compiled = place.compile(params.length + 1, name);
+    const compiled = place.compile(params.length + 1, name, new Set(columns));
     params.push(...compiled.params);
     const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
     return `(\n${inner}\n)`;
@@ -231,14 +234,19 @@ export class Engine {
 
   /**
    * The query of a summary between parentheses, instead of that of its detail (ADR 0289). It is read
-   * in the same place as the detail: `chooseSummary` already looked at it.
+   * in the same place as the detail: `chooseSummary` already looked at it. `columns`: those that are read of it.
    */
-  embedSummary(pick: SummaryPick, detail: string, params: QueryParam[]): string {
+  embedSummary(
+    pick: SummaryPick,
+    detail: string,
+    params: QueryParam[],
+    columns: Iterable<string>,
+  ): string {
     const { place } = pick.summary;
     if (this.source === null || place.location !== this.source.location) {
       throw modelError("needs_saved_copy", { table: detail });
     }
-    const compiled = place.compile(params.length + 1, detail);
+    const compiled = place.compile(params.length + 1, detail, new Set(columns));
     params.push(...compiled.params);
     const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
     return `(\n${inner}\n)`;
@@ -312,9 +320,8 @@ export class Engine {
   ): Promise<readonly [string, string] | null> {
     const { place } = this.use(table);
     const type = this.columnType(table, column);
-    return this.rangeIn(place, place.compile(1, table), column, type, (query) =>
-      this.run(query, null, [table]),
-    );
+    const source = place.compile(1, table, new Set([column]));
+    return this.rangeIn(place, source, column, type, (query) => this.run(query, null, [table]));
   }
 
   /** The first and last value of a column of that query, read with `run`. */
@@ -380,7 +387,7 @@ export class Engine {
     let known = this.ranges.get(key);
     if (known === undefined) {
       const { place } = pick.summary;
-      const source = place.compile(1, detail);
+      const source = place.compile(1, detail, new Set([own.column]));
       known = this.rangeIn(place, source, own.column, type, (query) =>
         this.run(query, null, [], pick),
       );

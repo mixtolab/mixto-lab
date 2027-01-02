@@ -262,7 +262,10 @@ function datasetSource(
   request: ShapedQueryRequest,
 ): ShapeSource {
   const run = (
-    extra: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect" | "onColumnSettings">,
+    extra: Pick<
+      QueryRunRequest,
+      "pushdown" | "pushdownColumns" | "pushdownKinds" | "onDialect" | "onColumnSettings"
+    >,
   ) =>
     runQuery(deps, actor, workspaceId, {
       target:
@@ -280,6 +283,7 @@ function datasetSource(
       ...(request.page === undefined ? {} : { page: request.page }),
     });
   let pushdownColumns: QueryRunResponse["columns"] = [];
+  let pushdownKinds: QueryRunRequest["pushdownKinds"];
   return {
     rows: async () => {
       let columnSettings: readonly ColumnSettings[] = [];
@@ -289,9 +293,10 @@ function datasetSource(
         },
       });
       pushdownColumns = result.columns;
+      pushdownKinds = datetimeKinds(result.columns, result.rows);
       return { result, columnSettings };
     },
-    group: (pushdown, onDialect) => run({ pushdown, pushdownColumns, onDialect }),
+    group: (pushdown, onDialect) => run({ pushdown, pushdownColumns, pushdownKinds, onDialect }),
     // Each query occupies a slot in the connection.
     lanes: 1,
     cutsFirst: false,

@@ -24,6 +24,8 @@
  */
 import {
   type Capability,
+  type ColumnInfo,
+  type CommonValue,
   type ConnectorSession,
   type ResultCursor,
   type Row,
@@ -31,6 +33,7 @@ import {
   sourceErrorClass,
 } from "@mixto/connectors";
 import { type AccessDecision, AppError } from "@mixto/core";
+import type { RowCalculation } from "@mixto/core/formula";
 import { type AccessGate, openAccessGate, type ResultColumn } from "./access";
 import type { CompiledQuery } from "./compile";
 import type { RowPrefilter } from "./pushdown";
@@ -253,6 +256,9 @@ export function passReadConfirmation(
 /** Rows per batch asked of the connector. */
 export const BATCH_ROWS = 1000;
 
+/** What completes the rows of a source with the calculated columns of its dataset (ADR 0520). */
+export type CalculatedRows = RowCalculation<ColumnInfo, CommonValue>;
+
 export interface ExecuteOptions {
   /** The open session. The caller closes it. */
   readonly session: ConnectorSession;
@@ -281,6 +287,11 @@ export interface ExecuteOptions {
    * `query`, as without a filter.
    */
   readonly prefilter?: RowPrefilter | null | undefined;
+  /**
+   * What completes each row with the calculated columns of the dataset (`calculateRows`, ADR 0520), given those
+   * the source brings. It goes before the gate: for the policy they are columns like any other.
+   */
+  readonly calculate?: ((columns: readonly ColumnInfo[]) => CalculatedRows | null) | undefined;
   /**
    * The warning threshold of the connection and what whoever asks accepted (ADR 0090). Without
    * this, the connection does not ask to confirm. It is looked at with the estimate of this same
@@ -457,10 +468,12 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
     }
 
     const types = checkColumns(cursor.columns);
+    const calculation = options.calculate?.(cursor.columns) ?? null;
+    const brought = calculation?.columns ?? cursor.columns;
     // The gate is built with the source columns. If the policy does not match them, it cuts here,
     // before reading a single row.
-    const gate: AccessGate | null = access === null ? null : openAccessGate(access, cursor.columns);
-    const columns: readonly ResultColumn[] = gate === null ? cursor.columns : gate.columns;
+    const gate: AccessGate | null = access === null ? null : openAccessGate(access, brought);
+    const columns: readonly ResultColumn[] = gate === null ? brought : gate.columns;
     const rows: Row[] = [];
     let resultBytes = utf8Length(JSON.stringify(columns));
     let truncatedBy: TruncatedBy | null = null;
@@ -471,7 +484,8 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
       if (batch === null) break;
       if (!Array.isArray(batch)) throw invalidResult("batch");
       for (const raw of batch) {
-        const checked = checkRow(raw, types);
+        const read = checkRow(raw, types);
+        const checked = calculation === null ? read : calculation.complete(read);
         // First the gate: a row the person does not receive does not count for any limit, so a cut
         // result says nothing about the rows they do not see.
         const row = gate === null ? checked : gate.admit(checked);

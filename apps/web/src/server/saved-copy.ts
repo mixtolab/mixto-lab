@@ -11,7 +11,7 @@
  * same.
  */
 import { createHash } from "node:crypto";
-import type { JsonValue } from "@mixto/connectors";
+import { type JsonValue, quoteIdentifier, type SqlDialect } from "@mixto/connectors";
 import {
   AppError,
   isUuid,
@@ -21,9 +21,16 @@ import {
   savedCopyInputsDocument,
   uuidv7,
 } from "@mixto/core";
+import type { Calculation } from "@mixto/core/formula";
 import { type DatabaseExecutor, dataset, datasetCopy, datasetSaved } from "@mixto/db";
-import type { SavedDatasetsOwner } from "@mixto/platform";
-import type { CompiledQuery, ParsedTemplate } from "@mixto/query";
+import { keepsInstants, type SavedDatasetsOwner } from "@mixto/platform";
+import {
+  type CalculatedSource,
+  type CompiledQuery,
+  type DatetimeKind,
+  type ParsedTemplate,
+  withCalculatedColumns,
+} from "@mixto/query";
 import { and, eq, inArray } from "drizzle-orm";
 import { stable } from "./query-cache";
 
@@ -312,17 +319,61 @@ export async function savedStateOf(
   };
 }
 
+/** What is needed of a copy to read its rows. */
+type CopyTable = Pick<SavedCopy, "id" | "described">;
+
 /**
  * The rows of a copy, without order, to read them inside another query (ADR 0272). All the names
  * come from what was saved on copying, never from the dataset text.
  */
-export function copyRows(copy: SavedCopy, quote: (name: string) => string): CompiledQuery {
-  const columns = copy.columns.map(quote).join(", ");
-  return { sql: `select ${columns} from ${quote(copyTableOf(copy.id))}`, params: [] };
+export function copyRows({ id, described }: CopyTable, dialect: SqlDialect): CompiledQuery {
+  const columns = described.map(({ name }) => quoteIdentifier(dialect, name)).join(", ");
+  return { sql: `select ${columns} from ${quoteIdentifier(dialect, copyTableOf(id))}`, params: [] };
 }
 
 /** The query that reads a whole copy, in the order in which the source delivered it. */
-export function copyStatement(copy: SavedCopy, quote: (name: string) => string): CompiledQuery {
-  const { sql, params } = copyRows(copy, quote);
-  return { sql: `${sql} order by ${quote(copy.positionColumn)}`, params };
+export function copyStatement(copy: SavedCopy, dialect: SqlDialect): CompiledQuery {
+  const { sql, params } = copyRows(copy, dialect);
+  return { sql: `${sql} order by ${quoteIdentifier(dialect, copy.positionColumn)}`, params };
+}
+
+/** What each date and time column of a copy brings: it was noted on saving it. */
+export const copyDatetimes = (
+  described: readonly MaterializationColumn[],
+): Record<string, DatetimeKind> =>
+  Object.fromEntries(
+    described.flatMap((column) =>
+      column.type === "datetime"
+        ? [[column.name, keepsInstants(column) ? ("instant" as const) : ("wall" as const)]]
+        : [],
+    ),
+  );
+
+/** What the calculated columns of a dataset are worked out from in its copy (ADR 0520). */
+export const calculatedInCopy = (
+  { described }: Pick<SavedCopy, "described">,
+  calculation: Calculation,
+): CalculatedSource => ({
+  ...calculation,
+  types: described.map(({ name, type }) => ({ name, type })),
+  datetimes: copyDatetimes(described),
+});
+
+/**
+ * The same rows as `copyRows`, with the calculated columns among `names`. `firstParameter`: the place of its first
+ * value in the statement it goes in.
+ */
+export function calculatedCopyRows(
+  copy: CopyTable,
+  dialect: SqlDialect,
+  calculation: Calculation | null,
+  names: ReadonlySet<string>,
+  firstParameter: number,
+): CompiledQuery {
+  const rows = copyRows(copy, dialect);
+  if (calculation === null) return rows;
+  return withCalculatedColumns(rows, calculatedInCopy(copy, calculation), names, dialect, {
+    keepOrder: false,
+    firstParameter,
+  });
 }

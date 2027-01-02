@@ -9,7 +9,6 @@
  * enters through its copy, and a summary up to date with the copy of its detail can answer in its
  * place (ADR 0289).
  */
-import { quoteIdentifier } from "@mixto/connectors";
 import {
   type AccessSubject,
   type Actor,
@@ -17,6 +16,7 @@ import {
   assertCan,
   can,
   type DataAccessPolicy,
+  type DatasetColumn,
   type DatasetDefinition,
   datasetDefinitionDocument,
   decideAccess,
@@ -26,8 +26,10 @@ import {
   type DataModel,
   type DataModelAnswer,
   dataModelDatasetIds,
+  dataModelDateKinds,
   withOwnColumns,
 } from "@mixto/core/data-model";
+import { calculatesWithToday } from "@mixto/core/formula";
 import {
   connection,
   dataset,
@@ -39,10 +41,12 @@ import {
 } from "@mixto/db";
 import {
   compileQuery,
+  type DatetimeKind,
   parseTemplate,
   type QueryContext,
   resolveParameters,
   usedContext,
+  withCalculatedColumns,
 } from "@mixto/query";
 import {
   answerModelQuestion,
@@ -67,6 +71,7 @@ import {
 } from "./data-models";
 import { chainStamp, type KnownStamps, sourcesSight } from "./dataset-chain";
 import { readRuleCalendar } from "./query-compare";
+import { calculationIn } from "./query-context";
 import {
   currentConnectionStamp,
   type ModelPlaceTarget,
@@ -76,7 +81,7 @@ import {
   runQuery,
   SavedCopyGone,
 } from "./query-run";
-import { copyRows, isLate, type SavedCopy, savedStateOf } from "./saved-copy";
+import { calculatedCopyRows, copyRows, isLate, type SavedCopy, savedStateOf } from "./saved-copy";
 import { summarizedDetail } from "./summary-check";
 import { type Shared, sharedAsks, type Turns, turnsOf } from "./turns";
 
@@ -355,7 +360,10 @@ async function askOnce(
           asOf = older(asOf, runAsOf(result, input.now));
           return { columns: result.columns, rows: result.rows, truncated: result.truncated };
         },
-        () => datasetAccessDecision(deps.db, actor, { workspaceId, datasetId }, reader),
+        () => {
+          const target = { workspaceId, datasetId, columns: "published" } as const;
+          return datasetAccessDecision(deps.db, actor, target, reader);
+        },
       );
       return { kind: "calendar", alignment: calendar };
     },
@@ -492,6 +500,8 @@ async function modelSources(
       published,
       usedContext(template, context),
     );
+    const { columns } = published.definition;
+    const calculation = calculationIn(context, columns);
     const places: ModelPlace[] = [];
     const { store } = deps;
     let offered: ModelSummary[] = [];
@@ -502,9 +512,10 @@ async function modelSources(
         location: COPIES,
         saved: true,
         dialect: store.dialect,
-        compile: () => copyRows(copy, (name) => quoteIdentifier(store.dialect, name)),
+        compile: (firstParameter, _table, names) =>
+          calculatedCopyRows(copy, store.dialect, calculation, names, firstParameter),
       });
-      const found = await summariesOf(read, row.id, copy);
+      const found = await summariesOf(read, row.id, copy, columns);
       for (const one of found) {
         copies.set(one.summary.datasetId, { connectionIds, copy: one.copy });
         summaries.set(one.summary.datasetId, { name: one.name, of: row.id });
@@ -513,19 +524,33 @@ async function modelSources(
     }
     if (connectionId !== null && (state.kind === "live" || !state.unavailable)) {
       const declarations = published.definition.parameters;
+      const kinds = dataModelDateKinds(model);
       places.push({
         location: connectionId,
         saved: false,
         dialect,
-        compile: (firstParameter, table) =>
-          compileQuery({
+        compile: (firstParameter, table, names) => {
+          const query = compileQuery({
             template,
             declarations,
             values: resolveParameters(declarations, model.tables[table]?.params ?? {}, context),
             context,
             dialect,
             firstParameter,
-          }),
+          });
+          if (calculation === null) return query;
+          // What a date and time of the source is, only the model says: its rows are not read here.
+          const datetimes = Object.fromEntries(
+            columns.flatMap(({ name }): [string, DatetimeKind][] => {
+              const kind = kinds(table, name);
+              return kind === undefined ? [] : [[name, kind === "instant" ? "instant" : "wall"]];
+            }),
+          );
+          return withCalculatedColumns(query, { ...calculation, datetimes }, names, dialect, {
+            keepOrder: false,
+            firstParameter,
+          });
+        },
       });
     }
     // Closed by default: it is seen only if all its origins, direct and indirect, are seen whole.
@@ -644,6 +669,7 @@ async function summariesOf(
   read: Reading,
   detail: string,
   detailCopy: SavedCopy,
+  detailColumns: readonly DatasetColumn[],
 ): Promise<OfferedSummary[]> {
   const { deps, asker, workspaceId } = read;
   const { store } = deps;
@@ -671,6 +697,9 @@ async function summariesOf(
     const { summaryOf, references } = definition;
     const same = (id: string) => id.toLowerCase() === detail.toLowerCase();
     if (summaryOf === null || summarizedDetail(definition) !== detail.toLowerCase()) continue;
+    // What the detail works out with today's date is another thing tomorrow, and the summary keeps that of its day.
+    const sources = summaryOf.columns.flatMap((one) => (one.source === null ? [] : [one.source]));
+    if (calculatesWithToday(detailColumns, new Set(sources))) continue;
     const template = parseTemplate(row.query, store.dialect);
     const state = await stateOf(
       read,
@@ -716,7 +745,7 @@ async function summariesOf(
           location: COPIES,
           saved: true,
           dialect: store.dialect,
-          compile: () => copyRows(copy, (name) => quoteIdentifier(store.dialect, name)),
+          compile: () => copyRows(copy, store.dialect),
         },
       },
     });

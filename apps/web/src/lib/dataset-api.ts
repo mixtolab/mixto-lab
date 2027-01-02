@@ -9,9 +9,9 @@ import {
   datasetColumnSchema,
   datasetDefinitionSchema,
   datasetSchemaChangeSchema,
-  mergeMeasuredColumns,
   normalizeResultColumns,
 } from "@mixto/core";
+import { measuredWithCalculated } from "@mixto/core/formula";
 import { z } from "zod";
 import type { RowLookDto } from "./dataset-table/looks-api";
 
@@ -310,7 +310,7 @@ export function measuredColumns(
   const normalized = normalizeResultColumns(columns);
   if (normalized === null) return null;
   return {
-    columns: mergeMeasuredColumns(previous, normalized.columns),
+    columns: measuredWithCalculated(previous, normalized.columns),
     adjusted: normalized.adjusted.length,
   };
 }

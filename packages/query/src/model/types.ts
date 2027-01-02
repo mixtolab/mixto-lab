@@ -34,8 +34,15 @@ export interface ModelPlace {
    * The query that delivers its rows there, with the fixed values the model gives its parameters,
    * built with its first placeholder at `firstParameter` (`compileQuery`). Two tables of the model
    * can read the same dataset with different values: `table` says for which it is built.
+   *
+   * `columns`: every column that is going to be read of it. Those the dataset calculates (ADR 0520) come only if
+   * they are there; with one of them, the others that are not there may not come.
    */
-  readonly compile: (firstParameter: number, table: string) => CompiledQuery;
+  readonly compile: (
+    firstParameter: number,
+    table: string,
+    columns: ReadonlySet<string>,
+  ) => CompiledQuery;
 }
 
 /**

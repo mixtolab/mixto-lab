@@ -10,7 +10,7 @@ import {
 } from "@mixto/core";
 import { z } from "zod";
 import { dateSuggestionDto } from "@/lib/dataset-api";
-import { rowLooks } from "@/lib/dataset-table/looks-api";
+import { rowLooks, seenDatetimes } from "@/lib/dataset-table/looks-api";
 import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
@@ -59,6 +59,11 @@ export const runBodySchema = z.union([
     unasked: z.boolean().optional(),
     /** Only the rows that say this, looked for in all of them (ADR 0392). */
     looks: rowLooks.optional(),
+    /**
+     * What the date and time columns of the rows being seen bring: those of a calculated column are only known from
+     * them (ADR 0520).
+     */
+    datetimes: seenDatetimes.optional(),
   }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);

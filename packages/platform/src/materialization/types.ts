@@ -27,6 +27,7 @@ import type {
   CommonType,
   ExecuteRequest,
   IntrospectRequest,
+  QueryParam,
   ResultCursor,
   Row,
   SqlDialect,
@@ -179,7 +180,7 @@ export interface LoadedTable {
    * credential of the app, which sees more than this place: only statements the app writes, never
    * the text of a person.
    */
-  read(sql: string): Promise<readonly Row[]>;
+  read(sql: string, params?: readonly QueryParam[]): Promise<readonly Row[]>;
 }
 
 /**
