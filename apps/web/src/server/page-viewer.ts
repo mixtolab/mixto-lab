@@ -19,6 +19,7 @@ import { type Database, page, workspace } from "@mixto/db";
 import { calendarDateIn } from "@mixto/query";
 import { type PreparedWidget, preparePageWidgets } from "@mixto/widgets";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { lendControls } from "@/lib/viewer/beside-controls";
 import type {
   ViewFrame,
   ViewInteraction,
@@ -312,6 +313,9 @@ async function drawn(
   );
   const period = await periodOf(deps.db, target.workspaceId, declared, values);
   const written = new Map(editing ? versionsIn(document) : []);
+  const fits = new Set(
+    shown.flatMap((w) => (w.status === "ready" && w.controlsBeside ? [w.widget.id] : [])),
+  );
   return {
     kind: "published",
     name,
@@ -327,17 +331,20 @@ async function drawn(
       title: prepared.page.title,
       description: prepared.page.description ?? null,
       maxWidth: prepared.page.settings?.maxWidth ?? "full",
-      widgets: shown.map((w) => {
-        const view = viewWidget(w, slugs);
-        if (!editing || w.status !== "ready") return view;
-        return {
-          ...view,
-          ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget, w.wholes) } : {}),
-          ...(written.get(w.widget.id) === w.widget.typeVersion
-            ? {}
-            : { converted: convertedParts(w.widget) }),
-        };
-      }),
+      widgets: lendControls(
+        shown.map((w) => {
+          const view = viewWidget(w, slugs);
+          if (!editing || w.status !== "ready") return view;
+          return {
+            ...view,
+            ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget, w.wholes) } : {}),
+            ...(written.get(w.widget.id) === w.widget.typeVersion
+              ? {}
+              : { converted: convertedParts(w.widget) }),
+          };
+        }),
+        fits,
+      ),
       variables: viewVariables(declared, values),
       period,
       rejected: [...rejected].sort().map((name) => declared[name]?.label ?? name),

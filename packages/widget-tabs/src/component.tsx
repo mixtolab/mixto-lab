@@ -1,5 +1,6 @@
 import { Tabs } from "@mixto/ui";
 import type { WidgetViewProps } from "@mixto/widgets";
+import { useBesideControls } from "@mixto/widgets-kit/beside-controls";
 import { boundVariable, CHANGE_EVENT, writesType } from "@mixto/widgets-kit/control";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -17,6 +18,7 @@ import { readOptions, WRITES } from "./options";
 export default function TabsWidget({ options, areas, interactions }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.tabs");
   const { tabs, sticky } = readOptions(options);
+  const beside = useBesideControls();
   const variable = boundVariable(interactions);
   const bound = writesType(variable, WRITES) ? variable : null;
   const value = typeof bound?.value === "string" ? { value: bound.value } : {};
@@ -24,6 +26,7 @@ export default function TabsWidget({ options, areas, interactions }: WidgetViewP
     <Tabs
       label={t("label")}
       sticky={sticky}
+      beside={beside}
       items={tabs.map((tab) => ({ id: tab.id, label: tab.label, content: areas[tab.id] ?? null }))}
       {...(bound === null
         ? {}

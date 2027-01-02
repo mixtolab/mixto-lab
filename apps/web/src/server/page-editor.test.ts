@@ -225,7 +225,11 @@ describe("la galería", () => {
     // What no control can change is said by its name, to go and change it in the code.
     const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
     expect(code("kpi-card")).toEqual([]);
-    expect(code("kpi-row")?.map(({ en }) => en)).toContain("settings of each indicator");
+    // Each figure of a row is set one by one; only what needs data of its own is left there.
+    expect(code("kpi-row")?.map(({ en }) => en)).toEqual([
+      "how many reach their goal",
+      "how many times the goal was reached",
+    ]);
   });
 
   // It goes over everything a column can be: its own deadline, for a loaded runner (ADR 0042, point 2).

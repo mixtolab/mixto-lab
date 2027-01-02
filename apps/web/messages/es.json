@@ -2792,7 +2792,7 @@
       "unavailable": "La fuente de datos no responde. Vuelve a intentarlo en un momento."
     },
     "updatedToday": "actualizado hoy a las {time}",
-    "updatedOn": "actualizado el {date} a las {time}",
+    "updatedOn": "actualizado el {date}, {time}",
     "edit": "Editar página",
     "share": {
       "button": "Compartir",
@@ -2891,11 +2891,11 @@
     "kpiRow": {
       "empty": "Esta fila no tiene indicadores.",
       "strip": {
-        "weeksBefore": "{change} sobre {count, plural, one {la semana anterior} other {las # semanas anteriores}}",
-        "daysBefore": "{change} sobre {count, plural, one {el día anterior} other {los # días anteriores}}",
-        "yearBefore": "{change} sobre el año anterior",
-        "versus": "{change} vs {value}",
-        "versusDates": "{change} vs {from} – {to}",
+        "baseIn": "{value} en {period}",
+        "baseOn": "{value}, {period}",
+        "baseWhole": "{base}, completo",
+        "baseNamed": "{value}, {name}",
+        "periodIn": "contra {period}",
         "short": "faltan {amount}",
         "over": "{amount} sobre la meta",
         "even": "justo en la meta",
@@ -3909,7 +3909,16 @@
       "codeOnly": "Este widget todavía se configura en el código.",
       "restInCode": "Esto todavía se cambia en el código: {options}.",
       "seeCode": "Ver su código",
-      "comparison": "Comparación"
+      "comparison": "Comparación",
+      "touch": {
+        "title": "Al tocar una cifra",
+        "which": "La cifra que se toque se dibuja en:",
+        "none": "Agrega un gráfico de la misma tabla para que dibuje la cifra que se toque.",
+        "several": "Dibuja más de una cifra: deja una sola para poder elegirla aquí.",
+        "clash": "Usa el mismo nombre para otro cálculo: cámbialo en el código.",
+        "variable": "Cifra elegida",
+        "chosen": "La elige quien lee la página"
+      }
     },
     "data": {
       "label": "Datos",
@@ -4009,6 +4018,7 @@
         "last_measure": "El gráfico necesita al menos una medida."
       },
       "fromCode": "Viene del código de la página y se cambia ahí.",
+      "chosen": "La elige quien lee la página.",
       "unreadable": "No tienes acceso a los datos de este gráfico: su aspecto sí se puede cambiar.",
       "codeOnly": "Este gráfico pide algo que solo se cambia en el código.",
       "noData": "No usa datos.",

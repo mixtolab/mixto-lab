@@ -3,7 +3,7 @@
  * what is missing. Both split the same whole: the goal or, if more is done or will be, all of it.
  */
 import { countUp } from "@mixto/widgets-kit/entrance";
-import { Figure } from "@mixto/widgets-kit/figure";
+import { FIGURE_OF_PIECE, Figure } from "@mixto/widgets-kit/figure";
 import { Layer } from "@mixto/widgets-kit/plot-canvas";
 import { type Named, Names } from "./facts";
 import type { GoalOptions } from "./options";
@@ -299,7 +299,7 @@ export function Arc({
         <path d={markOnArc(at(goal))} className={GOAL_MARK} />
       </Layer>
       <div className="absolute inset-x-0 bottom-0 text-center">
-        <Figure text={whole ? amount : percent} count={count} wholeUnit />
+        <Figure text={whole ? amount : percent} size={FIGURE_OF_PIECE} count={count} wholeUnit />
         {chosen.showValue ? (
           <span className="numeric block text-caption text-muted-foreground">
             {say.shared("goalOf", {

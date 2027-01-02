@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import type { GoodWhen, ValueForm } from "./choices";
 import { countUp } from "./entrance";
-import { Figure } from "./figure";
+import { FIGURE_OF_PIECE, Figure } from "./figure";
 import {
   amountOf,
   type Contrast,
@@ -145,7 +145,7 @@ export function Headline({
         <HeadlineName name={when === "" ? name : t("headline", { name, when })} cut={!!swatch} />
       </p>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <Figure text={text(value)} count={countUp(value, text)} wholeUnit />
+        <Figure text={text(value)} size={FIGURE_OF_PIECE} count={countUp(value, text)} wholeUnit />
         {base ? (
           <span className="numeric flex min-w-0 items-center gap-2 text-body text-muted-foreground">
             <span aria-hidden="true" className={base.swatch} />
@@ -202,7 +202,7 @@ export function MeasurePicker({
             </span>
             {summary ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="numeric text-subtitle font-figure text-foreground">
+                <span className="numeric text-display-small font-figure text-foreground">
                   {summary.text(summary.value)}
                 </span>
                 {summary.change === null ? null : (

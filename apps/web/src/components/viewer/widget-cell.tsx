@@ -57,7 +57,7 @@ const DATA_NOTICES = [
   "empty_operands",
   // A formula with `COMPARED` or `CHANGE` in a widget that is compared with nothing (ADR 0283).
   "comparison_required",
-  // Why a measure goes empty, when there is something to say of it (ADR 0410).
+  // Why a measure goes empty, when there is something to say of it (ADR 0430).
   ...SET_NOTICES,
 ] as const satisfies readonly (DataModelNoticeCode | DataModelErrorCode)[];
 
@@ -182,7 +182,7 @@ const FRAMES = {
  * is what is read first, and the title goes to the end of the line as what it is about.
  */
 export const TITLE_CLASS =
-  "min-w-0 text-body font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
+  "min-w-0 text-body-large font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
 export function WidgetCell(props: WidgetCellProps) {
   const { widget, editing } = props;

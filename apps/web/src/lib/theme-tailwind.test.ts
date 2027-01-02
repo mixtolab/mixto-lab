@@ -140,7 +140,7 @@ describe("clases de Tailwind y variables del tema", () => {
   it("el paso de texto con espaciado entre letras lo lleva en su clase", () => {
     const css = build(["text-display"]);
     expect(css).toContain("var(--mx-text-display-tracking");
-    expect(compiledTheme).toContain("--mx-text-display-tracking:-0.035em;");
+    expect(compiledTheme).toContain("--mx-text-display-tracking:-0.02em;");
   });
 
   it("las escalas propias de Tailwind no existen", () => {

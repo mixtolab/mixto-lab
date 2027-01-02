@@ -1399,7 +1399,7 @@ describe("un widget de una página que pregunta al modelo", () => {
     ]);
   });
 
-  describe("compared with another period, and only with a set (ADR 0410 and 0411)", () => {
+  describe("compared with another period, and only with a set (ADR 0430 and 0431)", () => {
     const SEPTEMBER = ["2026-09-01", "2026-09-30"] as const;
     const AUGUST = ["2026-08-01", "2026-08-31"] as const;
     const oneMonth = { kind: "shift", amount: 1, unit: "month" };

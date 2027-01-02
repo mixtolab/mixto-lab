@@ -38,7 +38,7 @@ export function DataGlyph({
   type: DatasetColumnType;
   /** Something calculated, not a column. */
   measure?: boolean;
-  /** Who is in both periods (ADR 0410). */
+  /** Who is in both periods (ADR 0430). */
   set?: boolean;
   note?: RowNote | null;
   className?: string;

@@ -287,7 +287,7 @@ describe("documentos válidos", () => {
   });
 });
 
-describe("a widget over a model is compared and looks at its sets (ADR 0410 and 0411)", () => {
+describe("a widget over a model is compared and looks at its sets (ADR 0430 and 0431)", () => {
   const comparing = (change: (data: Json, doc: Json) => void = () => {}) => {
     const doc = structuredClone(fixture("v9-model-compared"));
     change(obj(widget(doc, 0).modelData), doc);

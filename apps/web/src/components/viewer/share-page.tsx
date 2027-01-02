@@ -5,6 +5,7 @@ import { Button, Icon, inputClass } from "@mixto/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { copyAddress } from "@/lib/viewer/share";
+import { ICON_ON_PHONE } from "./bar-classes";
 
 const COPIED_MS = 3_000;
 
@@ -20,9 +21,10 @@ export function SharePage() {
   }, [copied]);
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 items-center">
       <Button
         variant="secondary"
+        className={ICON_ON_PHONE}
         onClick={async () => {
           const address = window.location.href;
           const outcome = await copyAddress(navigator.clipboard, address);
@@ -31,9 +33,9 @@ export function SharePage() {
         }}
       >
         <Icon name={copied ? "check" : "share"} />
-        {t("button")}
+        <span className="max-md:sr-only">{t("button")}</span>
       </Button>
-      <span role="status" className="text-caption text-muted-foreground">
+      <span role="status" className="text-caption text-muted-foreground not-empty:ml-2">
         {copied ? t("copied") : ""}
       </span>
       {manual === null ? null : (
@@ -42,7 +44,7 @@ export function SharePage() {
           aria-label={t("manual")}
           value={manual}
           onFocus={(event) => event.currentTarget.select()}
-          className={`${inputClass} min-w-0`}
+          className={`${inputClass} ml-2 min-w-0`}
         />
       )}
     </div>

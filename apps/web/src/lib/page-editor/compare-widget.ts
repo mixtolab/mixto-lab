@@ -1,6 +1,6 @@
 /**
- * What the figures of a widget are compared with (ADR 0264 and 0411), and which sets of its model they
- * look at (ADR 0410): what its panel reads and writes. It is the same for a dataset and for a model; only
+ * What the figures of a widget are compared with (ADR 0264 and 0431), and which sets of its model they
+ * look at (ADR 0430): what its panel reads and writes. It is the same for a dataset and for a model; only
  * where the period comes from is different.
  */
 import type { SHIFT_UNITS } from "@mixto/core";

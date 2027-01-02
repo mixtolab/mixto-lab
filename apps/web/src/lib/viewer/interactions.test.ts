@@ -287,7 +287,7 @@ describe("valueFromCell", () => {
   });
 });
 
-describe("a choice the page says what it offers (ADR 0412)", () => {
+describe("a choice the page says what it offers (ADR 0432)", () => {
   const universo = variable("universo", "choice", null, {
     choices: [
       { field: "comparables", label: "Comparables" },

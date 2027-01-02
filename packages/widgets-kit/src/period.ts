@@ -1,0 +1,38 @@
+/** How a period is said in a few words, beside the figure of it (ADR 0422). */
+import { calendarWriter } from "@mixto/core/calendar";
+import type { WrittenIn } from "@mixto/core/format";
+
+export interface PeriodText {
+  readonly text: string;
+  /** It is a year or some months, whole: «in 2025», and not «from the 3rd to the 9th». */
+  readonly whole: boolean;
+}
+
+const DAY_MS = 86_400_000;
+const endsMonth = (day: string) =>
+  new Date(Date.parse(day) + DAY_MS).toISOString().slice(8, 10) === "01";
+
+/**
+ * The dates of a period as short as they can be said: a whole year by its number and whole months by
+ * their names; the rest, from day to day. Always with its year: on its own, nothing else says it.
+ */
+export function periodText(
+  { from, to }: { readonly from: string; readonly to: string },
+  writtenIn: Exclude<WrittenIn, string>,
+): PeriodText {
+  const calendar = calendarWriter(writtenIn);
+  if (Number.isNaN(Date.parse(to)) || from.slice(8) !== "01" || !endsMonth(to)) {
+    return { text: calendar.range(from, to, true), whole: false };
+  }
+  const [first, last] = [calendar.year(from), calendar.year(to)];
+  if (from.slice(5, 7) === "01" && to.slice(5, 7) === "12") {
+    return { text: first === last ? first : `${first}–${last}`, whole: true };
+  }
+  return {
+    text:
+      first === last
+        ? `${calendar.months(from, to)} ${first}`
+        : `${calendar.months(from, from)} ${first} – ${calendar.months(to, to)} ${last}`,
+    whole: true,
+  };
+}

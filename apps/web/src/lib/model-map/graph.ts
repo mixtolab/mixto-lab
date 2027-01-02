@@ -59,7 +59,7 @@ export interface MapMeasure {
   readonly reads: readonly MapEnd[];
 }
 
-/** Who is in the period and in the one it is compared with (ADR 0410). */
+/** Who is in the period and in the one it is compared with (ADR 0430). */
 export interface MapSet {
   readonly name: string;
   readonly title: string;

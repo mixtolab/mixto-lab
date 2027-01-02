@@ -60,7 +60,15 @@ export default function KpiRow({
   const selection = pointSelection(interactions);
   if (!data) return null;
   if (chosen.look === "strip") {
-    return <Strip given={data} chosen={chosen} write={write} selection={selection} />;
+    return (
+      <Strip
+        given={data}
+        chosen={chosen}
+        write={write}
+        writtenIn={format.environment}
+        selection={selection}
+      />
+    );
   }
   const main = data.main;
   const fields = main.slots.values ?? [];

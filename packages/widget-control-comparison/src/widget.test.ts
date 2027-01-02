@@ -127,7 +127,7 @@ describe("control-comparison", () => {
     expect(report).toEqual([]);
   });
 
-  it("offers the same as the list of a control built before, one by one (ADR 0413)", () => {
+  it("offers the same as the list of a control built before, one by one (ADR 0433)", () => {
     const upgrade = (options: unknown) => widget.upgrades[2]?.({ options } as never)?.options;
     expect(upgrade({ choices: ["previous_year", "none"], look: "segments" })).toEqual({
       look: "segments",

@@ -651,7 +651,7 @@ function FieldSettings({
     <div className="flex w-64 flex-col gap-3">
       <div className="flex flex-col gap-0.5 text-caption text-muted-foreground">
         <p className="text-body font-strong text-foreground">{name}</p>
-        {field.kind === "fixed" ? <p>{t("fromCode")}</p> : null}
+        {field.kind === "fixed" ? <p>{field.chosen ? t("chosen") : t("fromCode")}</p> : null}
         {datum === null ? null : <DatumOrigin desk={desk} datum={datum} />}
       </div>
       {datum === null ? null : (

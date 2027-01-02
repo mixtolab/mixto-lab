@@ -8,10 +8,10 @@ import { breakpointScale, PAGE_GRID_COLUMNS, PAGE_NAME_PATTERN } from "@mixto/co
 import type { ViewBox, ViewFrame, ViewWidget } from "./model";
 
 /**
- * The minimum height of a grid row, in steps of the spacing scale: 100 px with the factory unit,
- * which is 4 (ADR 0214). The fixed row height goes away with the new viewer.
+ * The minimum height of a grid row, in steps of the spacing scale: 64 px with the factory unit,
+ * which is 4 (ADR 0410). It is a minimum: what needs more takes it.
  */
-export const GRID_ROW_STEPS = 25;
+export const GRID_ROW_STEPS = 16;
 /** The space between cells, in steps of the spacing scale. */
 export const GRID_GAP_STEPS = 4;
 
@@ -61,6 +61,7 @@ export function gridCss(
   widgets: readonly (Pick<ViewWidget, "id" | "layout"> & {
     readonly frame?: ViewFrame;
     readonly parent?: ViewWidget["parent"];
+    readonly beside?: ViewWidget["beside"];
   })[],
   /**
    * With a name, the breakpoints look at the width of that container and not that of the window:
@@ -77,10 +78,21 @@ export function gridCss(
   const safe = widgets.filter(
     (w) => PAGE_NAME_PATTERN.test(w.id) && Object.values(w.layout).every(isBox),
   );
-  const rules = (breakpoint: "phone" | "tablet" | "desktop") =>
-    safe
-      .map((w) => place(w.id, w.layout[breakpoint], w.frame ?? "card", w.parent != null))
+  // The controls that go on the line of a container (ADR 0421) leave their rows, and the gaps
+  // between them: what was under them goes up.
+  const bar = safe.find((w) => w.beside !== undefined);
+  const lent = new Set(bar?.beside);
+  const rules = (breakpoint: "phone" | "tablet" | "desktop") => {
+    const up = bar?.layout[breakpoint].y ?? 0;
+    return safe
+      .filter((w) => !lent.has(w.id))
+      .map((w) => {
+        const box = w.layout[breakpoint];
+        const inside = w.parent != null;
+        return place(w.id, inside ? box : { ...box, y: box.y - up }, w.frame ?? "card", inside);
+      })
       .join("");
+  };
   return [
     `[data-mx-grid]{display:grid;grid-template-columns:repeat(${PAGE_GRID_COLUMNS},minmax(0,1fr));grid-auto-rows:minmax(0,auto);gap:${steps(GRID_GAP_STEPS)}}`,
     rules("phone"),

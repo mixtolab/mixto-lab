@@ -225,25 +225,19 @@ const isChanged = (page: ViewPage) => page.variables.some((v) => !sameValue(v.va
 
 /**
  * The return to the page values, at the end of the line that says its period: that line is already
- * there, so choosing something does not push down what was just touched (ADR 0311). On a phone the
- * line holds two, and this is the second.
+ * there, so choosing something does not push down what was just touched (ADR 0311).
  */
 export function ResetValues({ page, url }: { page: ViewPage; url: VariableUrl }) {
   const t = useTranslations("viewer.variables");
   if (!isChanged(page)) return null;
   return (
-    <>
-      <span aria-hidden className="max-sm:hidden">
-        {" · "}
-      </span>
-      <button
-        type="button"
-        onClick={url.reset}
-        className="relative font-emphasis text-foreground underline-offset-4 after:absolute after:-inset-1 hover:underline max-sm:block"
-      >
-        {t("reset")}
-      </button>
-    </>
+    <button
+      type="button"
+      onClick={url.reset}
+      className="relative shrink-0 font-emphasis text-foreground underline-offset-4 after:absolute after:-inset-1 hover:underline"
+    >
+      {t("reset")}
+    </button>
   );
 }
 

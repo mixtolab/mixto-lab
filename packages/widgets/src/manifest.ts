@@ -252,6 +252,12 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    */
   readonly plainWhen?: { readonly option: string; readonly is: string } | undefined;
   /**
+   * A container with a bar of its own where the controls set right over it fit (ADR 0421): the
+   * viewer lends them to it instead of giving them a row. It is about how it looks, so it does not
+   * go in the frozen copy.
+   */
+  readonly controlsBeside?: true | undefined;
+  /**
    * How what is configured on screen is laid out (ADR 0329). Without it, the type is configured in
    * the code of the page. It says nothing new about the options, so it does not go in the frozen
    * copy.
@@ -598,6 +604,7 @@ const versionSchema = z.strictObject({
     })
     .optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
+  controlsBeside: z.literal(true).optional(),
   panel: panelSchema.optional(),
   check: z
     .custom<NonNullable<WidgetVersion["check"]>>((value) => typeof value === "function")

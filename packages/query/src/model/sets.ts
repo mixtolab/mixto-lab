@@ -1,5 +1,5 @@
 /**
- * Which values are in each set a question looks at (ADR 0410). They are known before calculating
+ * Which values are in each set a question looks at (ADR 0430). They are known before calculating
  * anything: the measure the set asks for, cut by its dimension, in the period of the question and, if it
  * compares, in the other one. It is one more question to the same model, so the paths, the permissions
  * and the snapshots are the usual ones.

@@ -68,9 +68,11 @@ import type {
 } from "@/lib/page-editor/model";
 import type { ModelChoice } from "@/lib/page-editor/model-widget";
 import { sourceOf } from "@/lib/page-editor/place-field";
+import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
 import { useAppFormat } from "@/lib/use-format";
 import { shortName } from "./data-desk";
 import { sourcesIn, useFieldNames } from "./field-names";
+import { useControlName } from "./filters-panel";
 import {
   areTogether,
   choiceOptions,
@@ -114,6 +116,7 @@ export function WidgetPanel({
   document,
   id,
   type,
+  types,
   datasets,
   models,
   formatLocale,
@@ -127,6 +130,8 @@ export function WidgetPanel({
   id: string;
   /** `null`: its type is not installed. */
   type: EditorWidgetType | null;
+  /** Those of the other widgets of the page. */
+  types: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   formatLocale: { data: string; space: string };
@@ -202,6 +207,9 @@ export function WidgetPanel({
           ) : null}
         </Section>
         {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {editing === null ? null : (
+          <TouchSection editing={editing} types={types} datasets={datasets} opened={opened} />
+        )}
         {type?.panel?.code.length === 0 ? null : (
           <Section>
             <p className="text-muted-foreground">
@@ -272,6 +280,71 @@ function Folding({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Which widgets draw the figure that is touched in a row of them (ADR 0423). */
+function TouchSection({
+  editing: { document, id, change },
+  types,
+  datasets,
+  opened,
+}: {
+  editing: Editing;
+  types: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  opened: Opened;
+}) {
+  const t = useTranslations("pages.panel.touch");
+  const name = useControlName(types);
+  const hints = useId();
+  const catalog = { types, datasets };
+  const targets = touchTargets(document, id, catalog);
+  if (targets === null) return null;
+  return (
+    <Folding name="touch" title={t("title")} opened={opened}>
+      {targets.length === 0 ? (
+        <p className="text-muted-foreground">{t("none")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-muted-foreground">{t("which")}</legend>
+          {targets.map((target) => (
+            <div key={target.id} className="flex flex-col gap-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0"
+                  checked={target.on}
+                  disabled={target.why !== null}
+                  aria-describedby={target.why === null ? undefined : `${hints}-${target.id}`}
+                  onChange={(event) =>
+                    change(
+                      drawTouched(
+                        document,
+                        id,
+                        target.id,
+                        event.target.checked,
+                        t("variable"),
+                        catalog,
+                      ),
+                    )
+                  }
+                />
+                <span className="min-w-0 break-words">{name(target)}</span>
+              </label>
+              {target.why === null ? null : (
+                <span
+                  id={`${hints}-${target.id}`}
+                  className="pl-7 text-caption text-muted-foreground"
+                >
+                  {t(target.why)}
+                </span>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
+    </Folding>
   );
 }
 
@@ -786,7 +859,7 @@ function Comparing({
   );
 }
 
-/** Which set of its model the widget looks at, or the control that says it (ADR 0410). */
+/** Which set of its model the widget looks at, or the control that says it (ADR 0430). */
 function Within({ editing }: { editing: Editing }) {
   const { document, id, widget, model, change } = editing;
   const t = useTranslations("pages.panel");

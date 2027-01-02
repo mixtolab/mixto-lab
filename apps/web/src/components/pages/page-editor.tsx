@@ -76,6 +76,7 @@ import {
   withThoseOfPage,
 } from "@/lib/page-editor/page-measures";
 import { type StartingCatalog, withStartingChart } from "@/lib/page-editor/starting-charts";
+import { followTouched } from "@/lib/page-editor/touched-figure";
 import { pageHref } from "@/lib/page-href";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import { ChartStrip, isEmpty, type SideTool } from "./chart-strip";
@@ -284,10 +285,16 @@ export function PageEditor({
   const write = useCallback(
     (next: DocumentObject, about: string | null = null) =>
       edit(
-        writeDocument(withAsked(current.current.written.document, next, sources.widgets)),
+        writeDocument(
+          followTouched(
+            current.current.written.document,
+            withAsked(current.current.written.document, next, sources.widgets),
+            { types: sources.widgets, datasets: sources.datasets },
+          ),
+        ),
         about,
       ),
-    [edit, sources.widgets],
+    [edit, sources.widgets, sources.datasets],
   );
   const step = useCallback(
     (to: typeof undo) => {
@@ -1051,6 +1058,7 @@ export function PageEditor({
                 document={configurable}
                 id={selected}
                 type={chosenType}
+                types={sources.widgets}
                 datasets={sources.datasets}
                 models={models}
                 formatLocale={formatLocale}

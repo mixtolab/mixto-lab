@@ -1,7 +1,7 @@
 import type { WidgetViewProps } from "@mixto/widgets";
 import { ACCENT_FILL } from "@mixto/widgets-kit/bar";
 import { countUp } from "@mixto/widgets-kit/entrance";
-import { BaseFigure } from "@mixto/widgets-kit/figure";
+import { BASE_MAIN_FIGURE, BaseFigure } from "@mixto/widgets-kit/figure";
 import {
   firstValue,
   goalProgress,
@@ -142,7 +142,11 @@ export function PlainBullet({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <p className="m-0">
-        <BaseFigure text={writeValue(value)} count={countUp(value, writeValue)} />
+        <BaseFigure
+          text={writeValue(value)}
+          size={BASE_MAIN_FIGURE}
+          count={countUp(value, writeValue)}
+        />
       </p>
       {chosen.showGoal && shown !== null ? (
         // Like the base progress (ADR 0198): the name on the left, the percentage on the right.

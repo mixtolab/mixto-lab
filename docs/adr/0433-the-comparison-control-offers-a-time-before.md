@@ -1,7 +1,7 @@
-# 0413. The comparison control offers a time before
+# 0433. The comparison control offers a time before
 
 Date: 2027-01-02. Status: accepted. It completes [ADR 0297](0297-comparing-is-one-switch-that-names-the-year.md) and
-[ADR 0411](0411-a-widget-over-a-model-is-compared.md).
+[ADR 0431](0431-a-widget-over-a-model-is-compared.md).
 
 ## Context
 

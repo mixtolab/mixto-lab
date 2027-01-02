@@ -272,7 +272,7 @@ describe("the fields of a dataset", () => {
       { kind: "column", column: "temperature", agg: "min" },
       { kind: "fixed", name: "rows" },
       { kind: "fixed", name: "range" },
-      { kind: "fixed", name: "metric" },
+      { kind: "fixed", name: "metric", chosen: true },
     ]);
   });
 

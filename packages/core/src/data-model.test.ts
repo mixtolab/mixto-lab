@@ -83,7 +83,7 @@ describe("el documento del modelo", () => {
   });
 });
 
-describe("the sets of a model (ADR 0410)", () => {
+describe("the sets of a model (ADR 0430)", () => {
   const sets = fixture("sets");
 
   it("one of version 2 says the same, and cannot bring what belongs to 3", () => {

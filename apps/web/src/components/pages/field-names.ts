@@ -31,6 +31,9 @@ export function useFieldNames({ dataset, model }: Sources) {
     dataset?.columns.find((one) => one.name === column)?.label ?? column;
   return (fields: readonly BoundField[]) =>
     fields.map((field) => {
+      if (field.kind === "fixed" && field.chosen) {
+        return { name: t("touch.variable"), detail: t("touch.chosen") };
+      }
       if (field.kind === "fixed") return { name: field.name, detail: t("formula") };
       if (field.kind === "model") {
         const known = model?.fields.find((one) => one.name === field.name);

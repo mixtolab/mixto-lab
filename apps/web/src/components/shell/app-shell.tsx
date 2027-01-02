@@ -4,12 +4,13 @@ import { ScreenEntrance } from "@mixto/widgets-kit/entrance-stage";
 import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Logo } from "@/components/logo";
 import { sidebarCookie } from "@/lib/cookie-names";
-import { isWorkbench, type NavItem } from "@/lib/nav";
+import { isWorkbench, type NavItem, workspaceHref } from "@/lib/nav";
 import { BottomNavLinks, type ShellPage, SideNav } from "./nav-links";
 import type { CreateAction } from "./shell-menus";
+import { ShellOfferProvider } from "./shell-tools";
 import { Topbar } from "./topbar";
 import { useCommandPalette } from "./use-command-palette";
 import { UserMenu, type Viewer } from "./user-menu";
@@ -71,6 +72,12 @@ export function AppShell({
     actions: createActions,
   });
 
+  const { show, mac } = search;
+  const offer = useMemo(
+    () => ({ home: workspaceHref(workspace.slug), actions: createActions, onSearch: show, mac }),
+    [workspace.slug, createActions, show, mac],
+  );
+
   function toggle() {
     const next = !collapsed;
     if (builds) {
@@ -85,7 +92,8 @@ export function AppShell({
   return (
     // A screen where one builds takes the whole room (`data-workbench`): without the header of the
     // app nor, on a phone, the bar at the bottom. It brings its own way back. One that is a place of
-    // the menu (`data-full`) takes the whole width, with its own bar instead of the header.
+    // the menu (`data-full`) takes the whole width, with its own bar instead of the header. On a
+    // phone, one that also brings the logo and the search box (`data-own-bar`) is the only bar.
     <div className="group/app min-h-dvh">
       <a
         href="#content"
@@ -97,18 +105,18 @@ export function AppShell({
       <aside
         data-collapsed={collapsed ? "" : undefined}
         className={`fixed inset-y-0 left-0 layer-overlay hidden w-16 flex-col border-r bg-sidebar text-foreground md:flex ${
-          collapsed ? "" : "lg:w-63"
+          collapsed ? "" : "lg:w-54"
         }`}
       >
         <div
-          className={`flex shrink-0 items-center gap-1 px-4 pt-4 pb-1 ${collapsed ? "flex-col" : "flex-col lg:flex-row lg:justify-between"}`}
+          className={`flex shrink-0 items-center gap-1 px-4 pt-3 pb-1 ${collapsed ? "flex-col" : "flex-col lg:flex-row lg:justify-between"}`}
         >
           {collapsed ? (
             <Logo variant="symbol" className="h-8" />
           ) : (
             <>
               <Logo variant="symbol" className="h-8 lg:hidden" />
-              <Logo className="hidden h-7 lg:block" />
+              <Logo className="hidden h-6 lg:block" />
             </>
           )}
           <button
@@ -135,8 +143,8 @@ export function AppShell({
         </div>
       </aside>
 
-      <header className="sticky top-0 layer-nav flex h-14 items-center gap-2 border-b bg-surface px-2 text-surface-foreground md:hidden">
-        <Logo variant="symbol" className="ml-2 h-8" />
+      <header className="sticky top-0 layer-nav flex h-12 items-center gap-2 border-b bg-surface px-2 text-surface-foreground group-has-[[data-own-bar]]/app:hidden md:hidden">
+        <Logo variant="symbol" className="ml-2 h-6" />
         <div className="min-w-0 flex-1">
           <WorkspaceSwitcher current={workspace} workspaces={workspaces} labels="always" />
         </div>
@@ -154,30 +162,25 @@ export function AppShell({
         </div>
       </header>
 
-      {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
-      <div className={`md:pl-16 ${collapsed ? "" : "lg:pl-63"}`}>
-        <Topbar
-          workspaceSlug={workspace.slug}
-          items={nav}
-          pages={pages}
-          actions={createActions}
-          onSearch={search.show}
-          mac={search.mac}
-        />
-        {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top. */}
-        <main
-          id="content"
-          tabIndex={-1}
-          className="scroll-mt-14 group-has-[[data-workbench]]/app:pb-0 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*14)] md:scroll-mt-11.5 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11.5)] md:group-has-[[data-full]]/app:[--mx-sticky-top:0px]"
-        >
-          <ScreenEntrance
-            screen={pathname}
-            className="mx-auto w-full max-w-290 px-4 py-6 has-[>[data-full]]:max-w-none has-[>[data-full]]:p-0 has-[>[data-workbench]]:max-w-none has-[>[data-workbench]]:p-0 md:px-7 md:py-7"
+      <ShellOfferProvider offer={offer}>
+        {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
+        <div className={`md:pl-16 ${collapsed ? "" : "lg:pl-54"}`}>
+          <Topbar workspaceSlug={workspace.slug} items={nav} pages={pages} />
+          {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top. */}
+          <main
+            id="content"
+            tabIndex={-1}
+            className="scroll-mt-12 group-has-[[data-workbench]]/app:pb-0 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*12)] md:scroll-mt-11 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11)] md:group-has-[[data-full]]/app:[--mx-sticky-top:0px]"
           >
-            {children}
-          </ScreenEntrance>
-        </main>
-      </div>
+            <ScreenEntrance
+              screen={pathname}
+              className="mx-auto w-full max-w-290 px-4 py-4 has-[>[data-full]]:max-w-none has-[>[data-full]]:p-0 has-[>[data-workbench]]:max-w-none has-[>[data-workbench]]:p-0 md:px-5 md:py-5"
+            >
+              {children}
+            </ScreenEntrance>
+          </main>
+        </div>
+      </ShellOfferProvider>
 
       {search.palette}
 

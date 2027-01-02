@@ -1,7 +1,7 @@
-# 0412. A choice of the page can say what it offers
+# 0432. A choice of the page can say what it offers
 
 Date: 2027-01-02. Status: accepted. It completes the variables of a page ([ADR 0195](0195-controls-events-and-navigation-with-context.md))
-and the sets of a model ([ADR 0410](0410-a-model-knows-who-is-in-both-periods.md)).
+and the sets of a model ([ADR 0430](0430-a-model-knows-who-is-in-both-periods.md)).
 
 ## Context
 

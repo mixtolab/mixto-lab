@@ -44,7 +44,7 @@ export interface FilterControl {
   readonly variableType: PageVariableType;
   /**
    * `column`: it filters a column; `comparison`: what widgets are compared with; `set`: which set of a model
-   * they look at (ADR 0410).
+   * they look at (ADR 0430).
    */
   readonly kind: "column" | "comparison" | "set" | "other";
   /** What is saved in the control or, if not, what its own options come from. */
@@ -162,29 +162,34 @@ function reads(node: unknown, variable: string): boolean {
   return Object.values(node).some((child) => reads(child, variable));
 }
 
-/** The variable a widget writes on changing, if it is a control. */
-function writtenBy(widget: unknown): string | null {
+/**
+ * The variable a widget writes on changing, if it is a control. A row of figures that says which one
+ * was touched (ADR 0423) is not one: it is still a figure, that others filter.
+ */
+function writtenBy(document: DocumentObject, widget: unknown): string | null {
   for (const one of list(record(widget).interactions)) {
-    const { action, variable, from } = record(one);
-    if (action === "set_variable" && from === undefined) return text(variable);
+    const { on, action, variable, from } = record(one);
+    if (action !== "set_variable" || from !== undefined) continue;
+    const touched = record(record(document.variables)[String(variable)]).type === "field";
+    if (on !== "select" || !touched) return text(variable);
   }
   return null;
 }
 
 /** A control: it writes a variable on change, or returns some to their value. */
-const isControl = (widget: unknown) =>
-  writtenBy(widget) !== null ||
+const isControl = (document: DocumentObject, widget: unknown) =>
+  writtenBy(document, widget) !== null ||
   list(record(widget).interactions).some((one) => record(one).action === "clear_variables");
 
 /** Whether some control writes the variable. */
 const isWritten = (document: DocumentObject, variable: string) =>
-  list(document.widgets).some((w) => writtenBy(w) === variable);
+  list(document.widgets).some((w) => writtenBy(document, w) === variable);
 
 /** The widgets whose data can be filtered. */
 const figures = (document: DocumentObject) =>
   list(document.widgets)
     .map(record)
-    .filter((w) => !isControl(w) && (isRecord(w.data) || isRecord(w.modelData)));
+    .filter((w) => !isControl(document, w) && (isRecord(w.data) || isRecord(w.modelData)));
 
 function datasetOf(
   document: DocumentObject,
@@ -199,7 +204,7 @@ function datasetOf(
 export function filterControls(document: DocumentObject): readonly FilterControl[] {
   return list(document.widgets).flatMap((raw): FilterControl[] => {
     const widget = record(raw);
-    const variable = writtenBy(widget);
+    const variable = writtenBy(document, widget);
     const id = text(widget.id);
     const declaredType = record(record(document.variables)[variable ?? ""]).type;
     if (variable === null || id === null || typeof declaredType !== "string") return [];

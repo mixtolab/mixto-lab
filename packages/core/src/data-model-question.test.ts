@@ -37,7 +37,7 @@ describe("la pregunta a un modelo", () => {
     });
   });
 
-  it("names its sets once each, and only those of the model (ADR 0410)", () => {
+  it("names its sets once each, and only those of the model (ADR 0430)", () => {
     const withSet = validateDataModel({
       ...JSON.parse(readFileSync(url, "utf8")),
       schemaVersion: 3,

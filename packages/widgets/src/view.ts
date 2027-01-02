@@ -346,6 +346,8 @@ export type PreparedWidget =
       readonly plain?: boolean | undefined;
       /** The wholes its type may need from the source (ADR 0403). */
       readonly wholes?: WholesDeclaration | undefined;
+      /** The controls of the page set right over it fit in its bar (`controlsBeside`, ADR 0421). */
+      readonly controlsBeside?: true | undefined;
     }
   | {
       readonly status: "unavailable";
@@ -467,6 +469,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       category: definition.manifest.category,
       ...(goesPlain(version, options) ? { plain: true } : {}),
       ...(version.data?.wholes ? { wholes: version.data.wholes } : {}),
+      ...(version.controlsBeside ? { controlsBeside: true } : {}),
     };
   });
   return { ok: true, page, widgets: prepared, errors };

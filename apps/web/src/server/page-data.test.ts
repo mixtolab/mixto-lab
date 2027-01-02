@@ -75,6 +75,7 @@ import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import {
+  chosenNames,
   columnAggregations,
   columnFormats,
   dividedColumns,
@@ -841,6 +842,38 @@ describe("quien solo ve la página corre sus datasets por ella (ADR 0183)", () =
         ["sur", [[null]]],
       ]),
     );
+  });
+});
+
+describe("chosenNames (ADR 0423)", () => {
+  const variables = {
+    figure: {
+      type: "field",
+      label: "Figure",
+      default: "loans",
+      choices: [
+        { field: "loans", label: "Loans" },
+        { field: "late", label: "Out of time" },
+        { field: "rate" },
+      ],
+    },
+    zone: { type: "text", label: "Zone", default: "north" },
+  } as const;
+  const slots = [{ axis: ["month"], values: [{ kind: "variable", name: "figure" }] }] as const;
+  const names = (value: unknown, of: unknown = slots) =>
+    Object.fromEntries(chosenNames(of as never, variables as never, { figure: value }));
+
+  it("calls the chosen field what its choice says", () => {
+    expect(names("late")).toEqual({ late: "Out of time" });
+    // Without a value of the view, the one the page starts with.
+    expect(names(null)).toEqual({ loans: "Loans" });
+  });
+
+  it("says nothing of a choice without a name, of one that is not there nor of a fixed field", () => {
+    expect(names("rate")).toEqual({});
+    expect(names("other")).toEqual({});
+    expect(names("late", [{ values: ["late"] }])).toEqual({});
+    expect(names("late", [{ values: [{ kind: "variable", name: "zone" }] }])).toEqual({});
   });
 });
 

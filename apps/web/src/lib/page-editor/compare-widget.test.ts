@@ -132,7 +132,7 @@ function expectValid(document: DocumentObject) {
   expect(checked.ok ? [] : checked.problems).toEqual([]);
 }
 
-describe("comparing a widget over a model (ADR 0411)", () => {
+describe("comparing a widget over a model (ADR 0431)", () => {
   it("says what it lacks: a date in its model, or a filter that says which period", () => {
     const widget = widgetIn(overModel(), "bar_chart");
     expect(missingInModel(widget, MODEL)).toBe("filter");
@@ -197,7 +197,7 @@ describe("comparing a widget over a model (ADR 0411)", () => {
   });
 });
 
-describe("which set it looks at (ADR 0410)", () => {
+describe("which set it looks at (ADR 0430)", () => {
   it("one of its model, one that a control says, or everything", () => {
     const one = setWithin(overModel(), "bar_chart", { kind: "value", name: "both" });
     expectValid(one);
@@ -210,7 +210,7 @@ describe("which set it looks at (ADR 0410)", () => {
   });
 });
 
-describe("a control that says which set the page looks at (ADR 0412)", () => {
+describe("a control that says which set the page looks at (ADR 0432)", () => {
   const SETS = [
     { value: "both", label: "Running in both" },
     { value: "watched", label: "Watched" },

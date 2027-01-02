@@ -2792,7 +2792,7 @@
       "unavailable": "The data source isn't responding. Try again in a moment."
     },
     "updatedToday": "updated today at {time}",
-    "updatedOn": "updated on {date} at {time}",
+    "updatedOn": "updated on {date}, {time}",
     "edit": "Edit page",
     "share": {
       "button": "Share",
@@ -2891,11 +2891,11 @@
     "kpiRow": {
       "empty": "This row has no indicators.",
       "strip": {
-        "weeksBefore": "{change} on the {count, plural, one {week} other {# weeks}} before",
-        "daysBefore": "{change} on the {count, plural, one {day} other {# days}} before",
-        "yearBefore": "{change} on the year before",
-        "versus": "{change} vs {value}",
-        "versusDates": "{change} vs {from} – {to}",
+        "baseIn": "{value} in {period}",
+        "baseOn": "{value}, {period}",
+        "baseWhole": "{base}, whole",
+        "baseNamed": "{value}, {name}",
+        "periodIn": "against {period}",
         "short": "{amount} short",
         "over": "{amount} over",
         "even": "right on goal",
@@ -3909,7 +3909,16 @@
       "codeOnly": "This widget is still configured in the code.",
       "restInCode": "This is still changed in the code: {options}.",
       "seeCode": "See its code",
-      "comparison": "Comparison"
+      "comparison": "Comparison",
+      "touch": {
+        "title": "On touching a figure",
+        "which": "The figure that is touched is drawn in:",
+        "none": "Add a chart of the same table so that it draws the figure that is touched.",
+        "several": "It draws more than one figure: leave only one to be able to choose it here.",
+        "clash": "It uses the same name for another calculation: change it in the code.",
+        "variable": "Chosen figure",
+        "chosen": "Whoever reads the page chooses it"
+      }
     },
     "data": {
       "label": "Data",
@@ -4009,6 +4018,7 @@
         "last_measure": "The chart needs at least one measure."
       },
       "fromCode": "It comes from the code of the page and is changed there.",
+      "chosen": "Whoever reads the page chooses it.",
       "unreadable": "You cannot see the data of this chart: its look can be changed.",
       "codeOnly": "This chart asks for something that is only changed in the code.",
       "noData": "It uses no data.",
