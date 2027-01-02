@@ -14,6 +14,7 @@ import {
   heightOf,
   isGrouped,
   modelChoiceOf,
+  moveSeries,
   pickIn,
   setField,
   setHeight,
@@ -218,6 +219,46 @@ export function roomIn(type: EditorWidgetType, widget: Dict | null, slot: Editor
   return Math.max(0, most - count(slot.name));
 }
 
+/** What is configured one by one of a slot, if its fields go one beside another and can be moved. */
+const seriesOf = (type: EditorWidgetType, slot: string) =>
+  type.panel?.series.find((one) => one.slot === slot);
+
+/** What a field of a slot for both things is in it: what separates, or what is measured. */
+function isMeasured(field: BoundField, widget: Dict | null, datum: Datum): boolean {
+  if (field.kind === "fixed") return true;
+  if (field.kind === "model") {
+    if (datum.kind === "column") return false;
+    const { fields } = modelOf(datum.model, widget);
+    return fields.find((one) => one.name === field.name)?.role === "measure";
+  }
+  if (isGrouped(widget)) return field.agg !== null;
+  const columns = datum.kind === "column" ? datum.dataset.columns : [];
+  const column = columns.find((one) => one.name === field.column);
+  return column !== undefined && columnRole(column) === "measure";
+}
+
+/**
+ * The place where one more goes. What separates the rows is read before what is measured of them: in a
+ * slot for both things it enters before the first figure, and its place can be changed afterwards.
+ * One that takes the place of another, or that goes among others of its kind, goes where it was said.
+ */
+export function placeIn<Place extends Pick<FieldPlace, "slot" | "index">>(
+  type: EditorWidgetType,
+  widget: Dict | null,
+  datum: Datum,
+  place: Place,
+  use?: LooseUse,
+): Place {
+  const slot = slotNamed(type, place.slot);
+  const fields = fieldsOf(widget, place.slot);
+  const series = seriesOf(type, place.slot);
+  if (slot === undefined || !both(slot) || place.index < fields.length) return place;
+  const entered = datum.kind === "column" ? roleOf(datum) : entering(slot, datum, use)?.field.role;
+  if (entered !== "dimension" || series === undefined || series.paired.length > 0) return place;
+  const first = fields.findIndex((field) => isMeasured(field, widget, datum));
+  return first < 0 ? place : { ...place, index: first };
+}
+
 /** The places where the widget already shows that piece of data. */
 export function placesOf(
   type: EditorWidgetType,
@@ -264,24 +305,36 @@ export function placeFor(
   );
   const count = (slot: EditorSlot) => fieldsOf(widget, slot.name).length;
   const free = natural.find((slot) => count(slot) < slot.max);
-  if (free) return { slot: free.name, index: count(free), taken: false };
+  if (free) {
+    const last = { slot: free.name, index: count(free), taken: false };
+    return placeIn(type, widget, datum, last);
+  }
   const [first] = natural;
   return first ? { slot: first.name, index: first.max - 1, taken: true } : null;
 }
 
-/** The document with that piece of data in that place; `null` if it cannot be written here. */
+/**
+ * The document with that piece of data in that place; `null` if it cannot be written here. In a place
+ * that is not taken and has others after it, it goes between them.
+ */
 export function putField(
   document: DocumentObject,
   id: string,
   type: EditorWidgetType,
   datum: Datum,
-  place: Pick<FieldPlace, "slot" | "index">,
+  place: Pick<FieldPlace, "slot" | "index"> & { readonly taken?: boolean },
   /** How a column of a model is used there; without it, as proposed. */
   use?: LooseUse,
 ): DocumentObject | null {
   const widget = widgetIn(document, id);
   const slot = slotNamed(type, place.slot);
   if (slot === undefined || !fitsIn(slot, datum)) return null;
+  const last = fieldsOf(widget, place.slot).length;
+  const series = seriesOf(type, place.slot);
+  if (place.taken === false && place.index < last && series !== undefined) {
+    const added = putField(document, id, type, datum, { slot: place.slot, index: last }, use);
+    return added && moveSeries(added, id, series, last, place.index);
+  }
   if (datum.kind !== "column") {
     const seen = { ...datum, model: modelOf(datum.model, widget) };
     const brought = entering(slot, seen, use);

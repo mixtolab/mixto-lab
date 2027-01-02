@@ -344,6 +344,57 @@ describe("a table that cannot be read without a value", () => {
   });
 });
 
+describe("one more column of a table", () => {
+  const table = typeOf("table");
+  const add = (document: DocumentObject, id: string, given: Datum) => {
+    const place = placeFor(table, widgetIn(document, id), given);
+    const next = place && putField(document, id, table, given, place);
+    if (!next) throw new Error("It has no place");
+    expect(problems(next)).toEqual([]);
+    return next;
+  };
+
+  it.each([
+    ["a table", datum(READINGS, "temperature"), datum(READINGS, "zone"), datum(READINGS, "rain")],
+    ["a model", measured("harvest"), measured("plot"), measured("trees")],
+  ] as const)(
+    "is read before the figures if it separates the rows of %s",
+    (_, one, cut, figure) => {
+      const { document, id } = start(table, one);
+      const [separates, first] = namesIn(document, id, "columns");
+      const two = add(document, id, figure);
+      const [, , second] = namesIn(two, id, "columns");
+      // What was said of each column, and what names one by its place, goes with it.
+      const widget = widgetIn(two, id);
+      if (!widget) throw new Error("no widget");
+      widget.options = {
+        columns: [{ label: "A" }, { label: "B" }, { label: "C" }],
+        sortBy: 2,
+        views: [{ label: "All", column: 0, value: 1 }],
+      };
+      const three = add(two, id, cut);
+      const names = namesIn(three, id, "columns");
+      expect(names).toEqual([separates, names[1], first, second]);
+      expect(placesOf(table, widgetIn(three, id), cut)).toEqual([
+        { slot: "columns", index: 1, taken: true },
+      ]);
+      const options = widgetIn(three, id)?.options as Record<string, unknown>;
+      expect(options.sortBy).toBe(3);
+      expect(options.views).toEqual([{ label: "All", column: 0, value: 1 }]);
+      expect(options.columns).toEqual([{ label: "A" }, {}, { label: "B" }, { label: "C" }]);
+    },
+  );
+
+  it("goes where it is said if it takes the place of another, and a figure always goes last", () => {
+    const { document, id } = start(table, measured("harvest"));
+    const more = add(document, id, measured("trees"));
+    expect(namesIn(more, id, "columns")).toEqual(["date", "harvest", "trees"]);
+    const taking = { slot: "columns", index: 1 };
+    const put = putField(more, id, table, measured("plot"), taking);
+    expect(namesIn(put ?? page(), id, "columns")).toEqual(["date", "plot", "trees"]);
+  });
+});
+
 describe("what cannot be taken out", () => {
   it("is said with its reason", () => {
     const row = typeOf("kpi-row");

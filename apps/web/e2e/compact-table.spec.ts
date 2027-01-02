@@ -77,7 +77,7 @@ test.describe("on a computer", () => {
     await openPage(page);
     const area = zona(page, "Cien mil filas");
     const focused = (place: number) =>
-      area.locator(`tr[aria-rowindex="${place + 1}"] [data-name]:focus`);
+      area.locator(`tr[data-row="${place - 1}"] [data-name]:focus`);
     expect(await area.locator("tr[data-row]").count()).toBeLessThan(150);
 
     await area.locator('tr[data-row="0"] [data-name]').focus();

@@ -4054,6 +4054,11 @@
         "apart": "“{figure}” cannot be split the way this chart is: nothing joins their tables.",
         "variable": "Chosen figure",
         "chosen": "Whoever reads the page chooses it"
+      },
+      "touchRow": {
+        "by": "Filters by",
+        "which": "Filters these widgets by “{field}”:",
+        "none": "There are no other widgets to filter yet."
       }
     },
     "data": {

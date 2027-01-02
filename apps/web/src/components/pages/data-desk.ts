@@ -49,6 +49,7 @@ import {
   fieldOf,
   fitsIn,
   placeFor,
+  placeIn,
   placesOf,
   putField,
   roomIn,
@@ -60,7 +61,7 @@ import { type Area, removeWidget } from "@/lib/page-editor/structure";
 import { sourcesIn, useAutoTitle, useFieldNames } from "./field-names";
 
 type Dict = Record<string, unknown>;
-export type Place = Pick<FieldPlace, "slot" | "index">;
+export type Place = Pick<FieldPlace, "slot" | "index"> & { readonly taken?: boolean };
 
 /** What the list shows: a model with its tables, or every table on its own. */
 export type DataSpace =
@@ -309,11 +310,13 @@ export function useDataDesk({
       : null;
 
   /** Puts it in that place of the chosen chart, or offers it a new one if it cannot go there. */
-  const put = (datum: Datum, place: Place) => {
+  const put = (datum: Datum, given: Place) => {
     setWaiting(null);
     setStarting(null);
     if (chart === null || type === null || document === null) return;
-    const other = namesOf(fieldsOf(widget, place.slot))[place.index]?.name;
+    const there = namesOf(fieldsOf(widget, given.slot))[given.index]?.name;
+    const other = given.taken === false ? undefined : there;
+    const place = { ...placeIn(type, widget, datum, given), taken: other !== undefined };
     if (!write(putField(document, chart.id, type, datum, place))) {
       setStarting(datum);
       return;

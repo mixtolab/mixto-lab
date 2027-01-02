@@ -195,7 +195,7 @@ function withoutLeftovers(document: DocumentObject, gone: Dict): DocumentObject 
 }
 
 /** The variables it wrote that nobody else writes or reads, with whoever returned them to their value. */
-function withoutItsVariables(document: DocumentObject, gone: Dict): DocumentObject {
+export function withoutItsVariables(document: DocumentObject, gone: Dict): DocumentObject {
   const writes = (widget: Dict) =>
     list(widget.interactions).flatMap((one) => {
       const { action, variable } = record(one);

@@ -83,11 +83,17 @@ import {
   setAreas,
 } from "@/lib/page-editor/structure";
 import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
+import {
+  filterByTouched,
+  touchedFields,
+  touchedTargets,
+  touchName,
+} from "@/lib/page-editor/touched-row";
 import { useAppFormat } from "@/lib/use-format";
 import type { ViewVariable } from "@/lib/viewer/model";
 import { shortName } from "./data-desk";
 import { sourcesIn, useFieldNames } from "./field-names";
-import { ControlFilters, ControlStart, useControlName } from "./filters-panel";
+import { ControlFilters, ControlStart, Target, useControlName } from "./filters-panel";
 import {
   areTogether,
   choiceOptions,
@@ -257,6 +263,15 @@ export function WidgetPanel({
         {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
         {editing === null ? null : (
           <TouchSection
+            editing={editing}
+            types={types}
+            datasets={datasets}
+            models={models}
+            opened={opened}
+          />
+        )}
+        {editing === null ? null : (
+          <TouchedRowSection
             editing={editing}
             types={types}
             datasets={datasets}
@@ -435,6 +450,85 @@ function TouchSection({
                 </span>
               )}
             </div>
+          ))}
+        </fieldset>
+      )}
+    </Folding>
+  );
+}
+
+/** Which widgets are filtered by what is touched in this one (ADR 0451). */
+function TouchedRowSection({
+  editing: { document, id, change },
+  types,
+  datasets,
+  models,
+  opened,
+}: {
+  editing: Editing;
+  types: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  opened: Opened;
+}) {
+  const t = useTranslations("pages.panel.touchRow");
+  const filters = useTranslations("pages.filters");
+  const name = useControlName(types);
+  const locale = useLocale();
+  const catalog = { types, datasets, models };
+  const fields = touchedFields(document, id, catalog);
+  const title = touchName(document, id, catalog);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [rejected, setRejected] = useState(false);
+  const field =
+    fields.find((one) => one.field === asked) ??
+    fields.find((one) => one.variable !== null) ??
+    fields[0];
+  if (title === null || field === undefined) return null;
+  const targets = touchedTargets(document, id, field.field, catalog);
+  return (
+    <Folding name="touch" title={locale.startsWith("es") ? title.es : title.en} opened={opened}>
+      {rejected ? (
+        <p role="alert" className="text-caption text-danger">
+          {filters("rejected")}
+        </p>
+      ) : null}
+      {fields.length < 2 ? null : (
+        <PanelSelect
+          label={t("by")}
+          value={field.field}
+          options={fields.map((one) => ({ value: one.field, label: one.label }))}
+          onChange={setAsked}
+        />
+      )}
+      {targets.length === 0 ? (
+        <p className="text-muted-foreground">{t("none")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-muted-foreground">
+            {t("which", { field: field.label })}
+          </legend>
+          {targets.map((target) => (
+            <Target
+              key={target.id}
+              target={target}
+              name={name(target)}
+              comparison={false}
+              onChange={(checked, column) => {
+                const { id: to } = target;
+                const next = filterByTouched(
+                  document,
+                  id,
+                  field.field,
+                  to,
+                  checked,
+                  catalog,
+                  column,
+                );
+                setRejected(next === null);
+                if (next !== null) change(next);
+              }}
+            />
           ))}
         </fieldset>
       )}

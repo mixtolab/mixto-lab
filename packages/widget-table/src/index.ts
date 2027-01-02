@@ -945,6 +945,8 @@ const v9 = {
         },
       },
     },
+    // The total of what its rows do not add up to (ADR 0403): a ratio, a snapshot, a distinct count.
+    wholes: { totals: {} },
     extra: {
       ...v8.data.extra,
       // A total that is beside its rows says how much it changed, like them.
@@ -978,7 +980,7 @@ const v9 = {
   }),
   optionLabels: {
     ...v8.optionLabels,
-    touch: t("Al tocar una fila", "On tapping a row"),
+    touch: t("Qué hace una fila al tocarla", "What a row does on tapping it"),
     initials: t("Iniciales en cada fila", "Initials on each row"),
     initialsOf: t(
       "De qué columna son las iniciales (su lugar en la ranura; vacío: la primera)",
@@ -1010,9 +1012,9 @@ const v9 = {
       ...v1.valueLabels.abbreviate,
     },
     touch: {
-      auto: t("Automático", "Automatic"),
-      open: t("La abre", "Opens it"),
-      filter: t("Filtra la página", "Filters the page"),
+      auto: t("Filtra o, si no, se abre", "Filters or, if not, opens"),
+      open: t("Se abre", "Opens"),
+      filter: t("Filtra", "Filters"),
       nothing: t("Nada", "Nothing"),
     },
     search: {

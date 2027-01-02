@@ -4054,6 +4054,11 @@
         "apart": "«{figure}» no se puede separar como este gráfico: nada une sus tablas.",
         "variable": "Cifra elegida",
         "chosen": "La elige quien lee la página"
+      },
+      "touchRow": {
+        "by": "Filtra por",
+        "which": "Filtra por «{field}» estas piezas:",
+        "none": "No hay otras piezas que se puedan filtrar todavía."
       }
     },
     "data": {

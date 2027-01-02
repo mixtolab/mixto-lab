@@ -78,6 +78,7 @@ import {
 import { type StartingCatalog, withStartingChart } from "@/lib/page-editor/starting-charts";
 import { type Area, areaOf } from "@/lib/page-editor/structure";
 import { followTouched } from "@/lib/page-editor/touched-figure";
+import { followTouchedRow } from "@/lib/page-editor/touched-row";
 import { pageHref } from "@/lib/page-href";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import { ChartStrip, isEmpty, type SideTool } from "./chart-strip";
@@ -287,17 +288,13 @@ export function PageEditor({
     [put, saved],
   );
   const write = useCallback(
-    (next: DocumentObject, about: string | null = null) =>
-      edit(
-        writeDocument(
-          followTouched(
-            current.current.written.document,
-            withAsked(current.current.written.document, next, sources.widgets),
-            { types: sources.widgets, datasets: sources.datasets, models },
-          ),
-        ),
-        about,
-      ),
+    (next: DocumentObject, about: string | null = null) => {
+      const before = current.current.written.document;
+      const catalog = { types: sources.widgets, datasets: sources.datasets, models };
+      const asked = withAsked(before, next, sources.widgets);
+      const figures = followTouched(before, asked, catalog);
+      edit(writeDocument(followTouchedRow(before, figures, catalog)), about);
+    },
     [edit, sources.widgets, sources.datasets, models],
   );
   const step = useCallback(
