@@ -6,6 +6,7 @@
  */
 import { plainColumn } from "@mixto/core";
 import es from "../messages/es.json" with { type: "json" };
+import { sinDesbordeHorizontal } from "./cuenta";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente, type Fuente } from "./fuente";
@@ -27,7 +28,7 @@ const lugar = (escritorio: Caja, filaTelefono: number, alto: number) => ({
 });
 const escribe = (variable: string) => [{ on: "change", action: "set_variable", variable }];
 
-async function armar(page: Page): Promise<void> {
+async function armar(page: Page): Promise<string> {
   await completarPrimerArranque(page);
   const filas = TIENDAS.map((t, i) => `('${t}', date '2026-12-01' + ${i}, ${i + 1})`).join(", ");
   await crearFuente(FUENTE, { ventas: `select * from (values ${filas}) as v(tienda, dia, venta)` });
@@ -114,6 +115,47 @@ async function armar(page: Page): Promise<void> {
       tienda: { type: "choice", label: "Tienda", default: null },
     },
   );
+  return id;
+}
+
+/** Seven filters in one bar: more than fit in a line, also on a computer. */
+async function armarBarra(page: Page, dataset: string): Promise<void> {
+  const nombres = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"];
+  await crearPagina(
+    page,
+    dataset,
+    "barra",
+    [
+      {
+        id: "barra",
+        type: "filter-bar",
+        typeVersion: 1,
+        title: "Filtros",
+        layout: lugar(caja(0, 0, 12, 1), 0, 1),
+        options: {},
+      },
+      ...nombres.map((nombre, i) => ({
+        id: nombre,
+        type: "control-select",
+        typeVersion: 1,
+        title: `Agrupación ${nombre} de tiendas`,
+        layout: {
+          ...lugar(caja((i % 3) * 4, Math.floor(i / 3), 4, 1), i, 1),
+          parent: { widget: "barra", area: "filters" },
+        },
+        options: {},
+        interactions: escribe(nombre),
+        data: {
+          dataset: "ventas",
+          params: {},
+          shape: { groupBy: ["tienda"], sort: [{ field: "tienda", direction: "asc" }] },
+          slots: { value: ["tienda"] },
+        },
+      })),
+    ],
+    true,
+    Object.fromEntries(nombres.map((n) => [n, { type: "choice", label: n, default: null }])),
+  );
 }
 
 const fichaTienda = (page: Page) => page.getByRole("button", { name: /^Tienda: / });
@@ -122,9 +164,36 @@ test.afterAll(async () => {
   await borrarFuente(FUENTE);
 });
 
+let dataset = "";
 test.beforeEach(async ({ page }) => {
   await resetInstallation();
-  await armar(page);
+  dataset = await armar(page);
+});
+
+test("los filtros que no caben pasan a otra línea; en un teléfono la fila se desliza", async ({
+  page,
+}) => {
+  await armarBarra(page, dataset);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(rutaDe("barra"));
+  const fichas = page.getByRole("button", { name: /^Agrupación / });
+  await expect(fichas).toHaveCount(7);
+  const cajas = async () =>
+    Promise.all((await fichas.all()).map(async (ficha) => (await ficha.boundingBox()) ?? null));
+  // All of them are in sight with nothing slid: a mouse has no way to slide a line (ADR 0468).
+  for (const caja of await cajas()) {
+    expect(caja?.x).toBeGreaterThanOrEqual(0);
+    expect((caja?.x ?? 0) + (caja?.width ?? 0)).toBeLessThanOrEqual(1440);
+  }
+  expect(new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size).toBe(2);
+  await sinDesbordeHorizontal(page, "siete filtros en un computador");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size)
+    .toBe(1);
+  await sinDesbordeHorizontal(page, "siete filtros en un teléfono");
+  await fichas.last().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("con teclado, las flechas recorren la lista de una tienda sin elegir; Enter elige y cierra", async ({

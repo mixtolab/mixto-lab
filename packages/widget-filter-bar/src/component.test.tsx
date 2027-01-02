@@ -18,12 +18,15 @@ const props: WidgetViewProps<ReactNode> = {
 };
 
 describe("the filter bar", () => {
-  it("draws its area as one line that scrolls, and nothing else", () => {
+  it("draws its area as one line, that goes on below where there is room and scrolls on a phone", () => {
     const html = renderToStaticMarkup(<FilterBarWidget {...props} />);
     expect(html).toContain("<p>filtros</p></div>");
     expect(html).not.toContain("another area");
     for (const rule of ["flex!", "gap-2!", "flex-nowrap", "overflow-x-auto", "shrink-0"]) {
       expect(html).toContain(rule);
+    }
+    for (const rule of ["flex-wrap", "overflow-x-visible"]) {
+      expect(html).toContain(`@cell-xl:[&amp;&gt;[data-mx-grid]]:${rule}`);
     }
   });
 
