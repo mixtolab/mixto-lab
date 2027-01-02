@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@mixto/agent": "workspace:*",
+    "@mixto/arch-light": "workspace:*",
     "@mixto/charts": "workspace:*",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.1",

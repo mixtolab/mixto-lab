@@ -1,10 +1,10 @@
 "use client";
 
+import type { ArchLight } from "@mixto/arch-light";
 import { Button } from "@mixto/ui";
 import { Pause, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { ArchLight } from "./arch-light/engine";
 
 /**
  * `waiting`: the page has just arrived and the form can already be used. `lit`: the light is on.
@@ -30,7 +30,7 @@ export function PublicFrame({ logo, children }: { logo: ReactNode; children: Rea
   useEffect(() => {
     let gone = false;
     const start = async () => {
-      const { lightArches } = await import("./arch-light/engine");
+      const { lightArches } = await import("@mixto/arch-light");
       if (gone || !canvas.current || !form.current) return;
       light.current = lightArches(canvas.current, form.current, () => setPaused(true));
       setScene(light.current ? "lit" : "none");
