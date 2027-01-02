@@ -587,6 +587,14 @@ export const DATA_MODEL_PROBLEM_REASONS = [
    * as if they were one number.
    */
   "currency_not_used",
+  /**
+   * It is shown as an amount and nothing of what it reads is one: it divides two counts, or the column it adds
+   * up is not marked as an amount in its dataset.
+   */
+  "not_an_amount",
+  /** It is shown in something other than what it gives: kilos as boxes, an amount as a percentage.
+   * `params.expected`, `params.actual`. */
+  "shown_in_another_unit",
   // Against the datasets (`checkDataModelDatasets`).
   /** The dataset is not there, has no published version or whoever is checking does not see it. */
   "unknown_dataset",

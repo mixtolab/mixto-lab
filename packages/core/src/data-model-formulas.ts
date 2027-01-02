@@ -513,14 +513,16 @@ function checkFormat(
   const shown = shownMagnitude(kind.magnitude);
   if (format.kind === "currency") {
     if (shown?.kind === "currency") return kind;
-    // A calculation that does not give an amount is not shown with the sign of a currency.
-    bad(at, "mixed_units", { expected: shown?.name ?? null, actual: format.kind });
+    // A calculation that does not give an amount is not shown with the sign of a currency. With nothing
+    // that says what it is in, what is missing is somewhere else: the column it adds up is not marked.
+    if (shown === null) bad(at, "not_an_amount");
+    else bad(at, "shown_in_another_unit", { expected: shown.name, actual: format.kind });
     return null;
   }
   const unit = format.kind === "number" ? format.unit : undefined;
   const clash = format.kind === "percent" || unit !== undefined ? shown : null;
   if (clash && !(clash.kind === "unit" && clash.name === unit)) {
-    bad(at, "mixed_units", { expected: clash.name, actual: unit ?? null });
+    bad(at, "shown_in_another_unit", { expected: clash.name, actual: unit ?? null });
     return null;
   }
   return withOwnUnit(measure, kind);

@@ -4339,6 +4339,8 @@
       "table_not_named": "Al contar filas hay que decir de qué tabla.",
       "broken_measure": "Usa una medida que tiene su propio problema.",
       "currency_not_used": "Dice de dónde sale la moneda, pero ninguna columna la toma.",
+      "not_an_amount": "Se muestra como dinero y nada de lo que usa es dinero. Si una de sus columnas lo es, márcala así en su tabla.",
+      "shown_in_another_unit": "Se muestra en algo distinto de lo que da la fórmula.",
       "unknown_dataset": "La tabla no está publicada o no la puedes ver.",
       "unknown_column": "La tabla no trae esa columna.",
       "ambiguous_column": "La tabla trae dos columnas con ese nombre.",

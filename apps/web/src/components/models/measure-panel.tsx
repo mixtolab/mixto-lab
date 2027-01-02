@@ -7,7 +7,7 @@ import {
   type DataModelMeasure,
 } from "@mixto/core/data-model";
 import { Select, TextArea, TextField } from "@mixto/ui";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { FormulaEditor } from "@/components/formula-editor/formula-editor";
@@ -36,7 +36,15 @@ import {
   SEVERAL_SETS,
   withColumnMoney,
 } from "@/lib/model-editor/measure-form";
-import { columnName, datasetOf, type PartProps, tableTitle, titleOf, titlesOf } from "./shared";
+import {
+  columnName,
+  datasetOf,
+  inOrder,
+  type PartProps,
+  tableTitle,
+  titleOf,
+  titlesOf,
+} from "./shared";
 import type { MeasureTrial } from "./use-model-draft";
 
 const MODEL_NAMING = { kind: "model" } as const;
@@ -68,6 +76,7 @@ export function MeasurePanel({
 }) {
   const t = useTranslations("models.measures");
   const reasons = useTranslations("models.problem");
+  const locale = useLocale();
   const columnOf = (of: MeasureForm) =>
     datasetOf(datasets, model, of.table)?.columns.find((one) => one.name === of.column);
   const [form, setForm] = useState(() => openedMeasureForm(initial, columnOf(initial)));
@@ -78,8 +87,16 @@ export function MeasurePanel({
     setForm(withColumnMoney(next, columnOf(next), currency));
   };
 
-  const tables = Object.entries(model.tables);
-  const sets = Object.entries(model.sets ?? {});
+  const tables = inOrder(
+    Object.entries(model.tables),
+    ([table]) => tableTitle(datasets, model, table),
+    locale,
+  );
+  const sets = inOrder(
+    Object.entries(model.sets ?? {}),
+    ([one, declared]) => titleOf(one, declared),
+    locale,
+  );
   const columns = datasetOf(datasets, model, form.table)?.columns ?? [];
   const usable =
     form.agg === "sum" || form.agg === "avg" ? columns.filter(isNumberColumn) : columns;
@@ -115,13 +132,15 @@ export function MeasurePanel({
 
   /** What can be put in a formula, written as it names it. */
   const references: FormulaName[] = [
-    ...Object.entries(model.measures)
-      .filter(([other]) => other !== name)
-      .map(([other, measure]) => ({
-        insert: `[${other.replaceAll("]", "]]")}]`,
-        label: titleOf(other, measure),
-        kind: "measure" as const,
-      })),
+    ...inOrder(
+      Object.entries(model.measures).filter(([other]) => other !== name),
+      ([other, measure]) => titleOf(other, measure),
+      locale,
+    ).map(([other, measure]) => ({
+      insert: `[${other.replaceAll("]", "]]")}]`,
+      label: titleOf(other, measure),
+      kind: "measure" as const,
+    })),
     ...tables.map(([table]) => ({
       insert: `COUNTROWS([${table.replaceAll("]", "]]")}])`,
       label: t("countRowsOf", { table: tableTitle(datasets, model, table) }),

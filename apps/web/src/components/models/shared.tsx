@@ -14,6 +14,19 @@ export interface PartProps {
 }
 
 /** What a piece is called for the person. */
+/**
+ * Pieces of the model in the order of their titles. A document that was saved brings them in the order of
+ * the database, which is that of the length of their inner names: nobody finds anything in it.
+ */
+export function inOrder<T>(
+  pieces: readonly T[],
+  titleIn: (piece: T) => string,
+  locale: string,
+): readonly T[] {
+  const order = new Intl.Collator(locale, { numeric: true });
+  return pieces.toSorted((a, b) => order.compare(titleIn(a), titleIn(b)));
+}
+
 export const titleOf = (name: string, piece: { label?: string | undefined } | undefined): string =>
   piece?.label ?? name;
 

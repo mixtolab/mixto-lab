@@ -4339,6 +4339,8 @@
       "table_not_named": "Counting rows needs to say from which table.",
       "broken_measure": "It uses a measure that has its own problem.",
       "currency_not_used": "It says where the currency comes from, but no column takes it.",
+      "not_an_amount": "It is shown as money and nothing it uses is money. If one of its columns is, mark it so in its table.",
+      "shown_in_another_unit": "It is shown in something other than what the formula gives.",
       "unknown_dataset": "The table is not published or you cannot see it.",
       "unknown_column": "The table does not provide that column.",
       "ambiguous_column": "The table has two columns with that name.",

@@ -9,11 +9,11 @@ import {
   isPlainMeasure,
 } from "@mixto/core/data-model";
 import { Select, TextArea, TextField } from "@mixto/ui";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { nameFor, usesOfSet } from "@/lib/model-editor/document";
-import { type PartProps, tableTitle, titleOf, titlesOf } from "./shared";
+import { inOrder, type PartProps, tableTitle, titleOf, titlesOf } from "./shared";
 
 const MIN_DAYS = 2;
 
@@ -48,6 +48,7 @@ export function SetPanel({
   onRemove: (name: string) => void;
 }) {
   const t = useTranslations("models.sets");
+  const locale = useLocale();
   const before = name === null ? undefined : model.sets?.[name];
   const [label, setLabel] = useState(before?.label ?? name ?? "");
   const [description, setDescription] = useState(before?.description ?? "");
@@ -55,12 +56,18 @@ export function SetPanel({
   const [has, setHas] = useState(before?.has ?? "");
   const [written, setWritten] = useState(String(before?.atLeastDays ?? ""));
 
-  const cuts = cutsForSets(model);
-  const measures = Object.entries(model.measures).filter(([one]) => isPlainMeasure(model, one));
+  const cutTitle = (one: string) => titleOf(one, model.dimensions[one]);
+  const placed = (one: string, table: string) =>
+    `${tableTitle(datasets, model, table)} · ${cutTitle(one)}`;
+  const cuts = inOrder(cutsForSets(model), ([one, { table }]) => placed(one, table), locale);
+  const measures = inOrder(
+    Object.entries(model.measures).filter(([one]) => isPlainMeasure(model, one)),
+    ([one, measure]) => titleOf(one, measure),
+    locale,
+  );
   // What it already had is shown even if it is no longer of use: that is what has to be fixed.
   const lostCut = dimension !== "" && !cuts.some(([one]) => one === dimension);
   const lostMeasure = has !== "" && !measures.some(([one]) => one === has);
-  const cutTitle = (one: string) => titleOf(one, model.dimensions[one]);
   const days = daysOf(written);
   const ready = label.trim() !== "" && dimension !== "" && has !== "" && days !== null;
   const uses = name === null ? "" : titlesOf(model, usesOfSet(model, name), datasets);
@@ -106,7 +113,7 @@ export function SetPanel({
           <option value="" />
           {cuts.map(([one, { table }]) => (
             <option key={one} value={one}>
-              {`${tableTitle(datasets, model, table)} · ${cutTitle(one)}`}
+              {placed(one, table)}
             </option>
           ))}
           {lostCut ? <option value={dimension}>{cutTitle(dimension)}</option> : null}
