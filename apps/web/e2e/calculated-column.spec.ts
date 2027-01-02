@@ -17,7 +17,7 @@ const words = es.datasets.calculated;
 test.beforeEach(async () => {
   await resetInstallation();
   await crearFuente(FUENTE, {
-    // One day nothing was lent: the share of that one is empty.
+    // Some days nothing was lent (8) and some nothing was lost (13): what is divided by them is empty.
     dias: `select date '2031-03-01' + n as dia, (n % 5) * 10 as prestados, n % 3 as perdidos,
       case when n % 2 = 0 then 'Norte' else 'Sur' end as sede from generate_series(1, 40) as n`,
   });
@@ -59,7 +59,8 @@ async function addTaken(page: Page, operator: string | null = null): Promise<voi
 
 async function save(page: Page): Promise<void> {
   await button(page, es.datasets.actions.saveDraft).click();
-  await expect(page.getByTestId("draft-state")).toHaveText("Guardado");
+  // The table was already published: what was just kept is not for the readers yet.
+  await expect(page.getByTestId("draft-state")).toHaveText(es.datasets.header.draftAhead);
 }
 
 test("a column is made by touching the others, kept with the table and published", async ({
@@ -128,7 +129,10 @@ test("if the query no longer brings what it uses, it says so and it is mended th
 
   await showQuery(page);
   const text = page.getByRole("textbox", { name: "Texto de la consulta" });
-  await text.fill(`select dia, prestados, sede from ${FUENTE.nombre}.dias order by dia`);
+  await text.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    `select dia, prestados, sede from ${FUENTE.nombre}.dias order by dia`,
+  );
   await text.press("ControlOrMeta+Enter");
   await button(page, "Filas").click();
   await expect(header(page, "Quedaron")).toContainText(es.datasets.grid.unmade);
@@ -145,13 +149,32 @@ test("if the query no longer brings what it uses, it says so and it is mended th
   await save(page);
 });
 
+test("whoever arrives by its address finds it open, with the number it was made with", async ({
+  page,
+}) => {
+  const id = await openTable(page);
+  await button(rowsOf(page), es.datasets.grid.add).click();
+  await button(making(page), words.kinds.formula).click();
+  await making(page)
+    .getByRole("textbox", { name: words.formula })
+    .fill("IFEMPTY([prestados], 12.5)");
+  await making(page).getByLabel(words.name).fill("Estimados");
+  await button(making(page), words.add).click();
+  await save(page);
+
+  // The server already draws it open, and nothing of what it sends is blocked (`fixtures.ts`).
+  await page.goto(`/w/${ESPACIO.direccion}/datasets/${id}?column=estimados`);
+  const own = page.getByRole("region", { name: "Lo que se puede cambiar de Estimados" });
+  await expect(own.getByRole("textbox", { name: words.filling })).toHaveValue("12,5");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("it is made the same way, with its column in sight", async ({ page }) => {
     await openTable(page);
     await addTaken(page, words.operators.share);
-    await expect(making(page)).toContainText("Vacía en 8 de 40 filas");
+    await expect(making(page)).toContainText("Vacía en 13 de 40 filas, porque perdidos es cero");
     const made = rowsOf(page).locator("th[data-making]");
     await expect(made).toBeInViewport({ ratio: 1 });
     await expect(made).toContainText("prestados como % de perdidos");

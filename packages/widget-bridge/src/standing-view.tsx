@@ -14,6 +14,8 @@ const AWAY = 9;
 const NEAR = 8;
 const LEAST = 1.5;
 const CORNER = 2.5;
+/** The corner of what is pointed at, in pixels. */
+const ROUND = 4;
 const AFTER_FLOOR = 4;
 
 export function StandingView({
@@ -234,12 +236,8 @@ export function StandingView({
             className={`group outline-none ${isTouched ? "cursor-pointer" : ""} ${isOut ? "opacity-40" : ""}`}
           >
             {/* What is pointed at or chosen, from the top to its name. */}
-            <rect
-              x={coordinate(left)}
-              y={0}
-              width={coordinate(each)}
-              height={coordinate(height)}
-              rx={4}
+            <path
+              d={block(left, left + each, 0, height, { top: ROUND, bottom: ROUND })}
               className={`stroke-transparent stroke-(length:--mx-stroke-line) group-hover:fill-muted/60 group-focus-visible:stroke-ring ${isChosen ? "fill-primary/10" : drawn.isTold(step) ? "fill-muted/60" : "fill-transparent"}`}
             />
             {chosen.showLinks && (place < steps.length - 1 || path.compares || scale.zero) ? (

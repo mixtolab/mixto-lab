@@ -7,10 +7,12 @@ import { readNumber, writeNumber } from "@/lib/calculated-column/numbers";
 export const fieldClass =
   "h-control rounded-theme border bg-surface px-2 text-support text-surface-foreground md:h-8";
 
-/** As wide as what is written in it, between the one of a couple of letters and the one of a short name. */
-export const widthOf = (text: string, least: number, most = 24) => ({
-  width: `calc(${Math.min(most, Math.max(least, text.length + 1))}ch + 1.25rem)`,
-});
+/**
+ * How many letters a field has room for: those written in it, between a couple of them and a short name. It goes in
+ * `size` and not in a style: the server already draws it, and the content policy blocks a style that it sends.
+ */
+export const roomFor = (text: string, least: number, most = 24): number =>
+  Math.min(most, Math.max(least, text.length + 1));
 
 export function NumberField({
   locale,
@@ -42,7 +44,7 @@ export function NumberField({
       autoFocus={focused}
       aria-invalid={text.trim() !== "" && readNumber(text, locale) === null}
       className={`${fieldClass} numeric aria-invalid:border-danger`}
-      style={widthOf(text, 4)}
+      size={roomFor(text, 4)}
       value={text}
       onChange={({ target }) => {
         setTyped(target.value);

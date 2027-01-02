@@ -48,6 +48,10 @@ const lightOf = (color: string): number =>
     0,
   );
 
+/** A surface is dark when what is written on it is lighter than it. */
+export const isDark = ({ text, background }: Pick<ChartTheme, "text" | "background">): boolean =>
+  lightOf(text) > lightOf(background);
+
 /** What is written over a color: the one of the two inks of the theme that is read best. */
 export const inkOver =
   ({ text, background }: Pick<ChartTheme, "text" | "background">) =>
@@ -60,11 +64,11 @@ export const inkOver =
 const AGAIN = 0.6;
 
 export function paintOf(
-  { categorical, background, text, axisLabel }: ChartTheme,
+  theme: ChartTheme,
   { paint, accent, names }: Pick<PartsOptions, "paint" | "accent" | "names">,
 ): (part: Part) => Shades {
-  // A surface is dark when what is written on it is lighter than it.
-  const amount = lightOf(text) > lightOf(background) ? DARK : LIGHT;
+  const { categorical, background, text, axisLabel } = theme;
+  const amount = isDark(theme) ? DARK : LIGHT;
   const shades = (color: string): Shades => ({
     full: color,
     soft: mixThemeColors(background, color, amount.soft),

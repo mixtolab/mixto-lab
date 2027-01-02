@@ -30,7 +30,7 @@ import {
   servesIn,
 } from "@/lib/calculated-column/recipe";
 import type { TableEnvironment } from "../results-grid";
-import { fieldClass, NumberField, widthOf } from "./number-field";
+import { fieldClass, NumberField, roomFor } from "./number-field";
 import type { MakingDesk } from "./use-making";
 
 const SIGNS = { subtract: "−", add: "+", multiply: "×", divide: "÷", share: "%" } as const;
@@ -145,7 +145,7 @@ export function MakingSentence({
           <input
             aria-label={t("between")}
             className={fieldClass}
-            style={widthOf(recipe.between, 3)}
+            size={roomFor(recipe.between, 3)}
             value={recipe.between}
             onChange={({ target }) => change({ ...recipe, between: target.value })}
           />
@@ -193,7 +193,7 @@ export function MakingSentence({
                 <input
                   aria-label={t("filling")}
                   className={fieldClass}
-                  style={widthOf(recipe.with, 10)}
+                  size={roomFor(recipe.with, 10)}
                   value={recipe.with}
                   onChange={({ target }) => change({ ...recipe, with: target.value })}
                 />
@@ -241,7 +241,7 @@ export function MakingSentence({
                   <input
                     aria-label={t("bandName", { at: index + 1 })}
                     className={fieldClass}
-                    style={widthOf(name, 8)}
+                    size={roomFor(name, 8)}
                     value={name}
                     onChange={({ target }) => at(index, { name: target.value })}
                   />
@@ -265,7 +265,7 @@ export function MakingSentence({
                 <input
                   aria-label={t("restName")}
                   className={fieldClass}
-                  style={widthOf(recipe.rest, 6)}
+                  size={roomFor(recipe.rest, 6)}
                   value={recipe.rest}
                   onChange={({ target }) => change({ ...recipe, rest: target.value })}
                 />
