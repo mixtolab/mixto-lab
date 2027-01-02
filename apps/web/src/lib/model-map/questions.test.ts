@@ -39,7 +39,7 @@ const MODEL: DataModel = {
   },
 };
 const valid = (document: DataModel) => {
-  const checked = validateDataModel({ schemaVersion: 2, ...document });
+  const checked = validateDataModel({ schemaVersion: 3, ...document });
   return checked.ok ? [] : checked.problems;
 };
 
@@ -76,6 +76,24 @@ describe("what the screen of a model asks", () => {
       sort: [{ field: "day", direction: "desc" }],
       limit: { count: 12, rest: false },
     });
+  });
+
+  it("goes by the column its cut goes by, also for the values of that column", () => {
+    const { zone } = MODEL.dimensions;
+    if (zone === undefined) throw new Error("no zone");
+    const model = {
+      ...MODEL,
+      dimensions: { ...MODEL.dimensions, zone: { ...zone, orderBy: "name" } },
+    };
+    // The twelve months of a year fit: none of them is gathered with the others.
+    expect(measureBy(model, "rain", { dimension: "zone" }).question).toMatchObject({
+      sort: [{ field: "zone", direction: "asc" }],
+      limit: { count: 12, rest: true },
+    });
+    const values = columnAsked(model, zone.table, { name: zone.column, type: "text" }).asked;
+    expect(values.document.dimensions.each_value).toMatchObject({ orderBy: "name" });
+    expect(values.question.sort).toEqual([{ field: "each_value", direction: "asc" }]);
+    expect(valid(values.document)).toEqual([]);
   });
 
   it("tries a join nobody accepted yet, naming it so that no other path answers", () => {
