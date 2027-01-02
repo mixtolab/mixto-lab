@@ -11,7 +11,9 @@ import { type DatasetColumn, type DatasetColumnType, plainColumn } from "../data
 import { magnitudeOf } from "../format";
 import type { FormulaType } from "./catalog";
 import { type CheckedFormula, checkFormula } from "./check";
+import { formulaDivides } from "./divides";
 import { expandFormula } from "./expand";
+import { namesIn } from "./names";
 import { type FormulaNode, type FormulaProblem, formulaProblem } from "./nodes";
 import { formulaStorageProblem } from "./schema";
 
@@ -25,6 +27,8 @@ export interface CalculatedColumn {
 }
 
 type Columns = readonly DatasetColumn[];
+/** What is needed to know which one comes out of which. */
+type Related = readonly Pick<DatasetColumn, "name" | "formula">[];
 
 /** What a whole number is saved as: a whole calculation may not fit in the integer of a source. */
 export const calculatedType = (type: FormulaType): DatasetColumnType =>
@@ -34,7 +38,7 @@ export const calculatedType = (type: FormulaType): DatasetColumnType =>
 export const queriedColumns = (columns: Columns): DatasetColumn[] =>
   columns.filter((column) => column.formula === undefined);
 
-const formulasOf = (columns: Columns): ReadonlyMap<string, FormulaNode> =>
+const formulasOf = (columns: Related): ReadonlyMap<string, FormulaNode> =>
   new Map(columns.flatMap(({ name, formula }) => (formula === undefined ? [] : [[name, formula]])));
 
 /** Whether this dataset has some calculated column. */
@@ -75,12 +79,31 @@ export function calculatesWithToday(columns: Columns, among?: ReadonlySet<string
   );
 }
 
-/** These columns and the calculated ones that come from any of them. */
-export function withCalculatedFrom(names: Iterable<string>, columns: Columns): Set<string> {
+/** The calculated columns whose figure comes out of a division (`WidgetColumn.divided`, ADR 0261). */
+export const dividingColumns = (columns: Columns): Set<string> =>
+  new Set(
+    calculatedColumns(columns)
+      .filter(({ formula }) => formulaDivides(formula, () => false))
+      .map(({ name }) => name),
+  );
+
+/** These columns and the calculated ones that come from any of them, also through another calculated one. */
+export function withCalculatedFrom(names: Iterable<string>, columns: Related): Set<string> {
   const out = new Set(names);
-  // What each one uses already has the other calculated ones in place: one pass over them is enough.
-  const found = calculatedColumns(columns).filter(({ uses }) => uses.some((one) => out.has(one)));
-  for (const { name } of found) out.add(name);
+  // By what each one names, and not by what is left with the others in their place: closing a calculated
+  // column closes what comes out of it, although what it uses is open.
+  let left = [...formulasOf(columns)].map(
+    ([name, formula]) => [name, namesIn(formula).columns] as const,
+  );
+  for (let grew = out.size > 0; grew; ) {
+    const still = left.filter(([name, uses]) => {
+      if (!uses.some((one) => out.has(one.name))) return true;
+      out.add(name);
+      return false;
+    });
+    grew = still.length < left.length;
+    left = still;
+  }
   return out;
 }
 

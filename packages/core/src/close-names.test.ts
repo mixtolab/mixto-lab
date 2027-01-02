@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { closestNames, type NameWork } from "./names";
+import { closestNames, type NameWork } from "./close-names";
 
 it("sugiere los más parecidos primero, sin mirar tildes, mayúsculas ni separadores", () => {
   const names = ["ventas_diarias", "Ventas-Día", "clientes", "bodegas"];
@@ -48,4 +48,13 @@ it("el trabajo de comparar tiene tope, también con miles de nombres largos y pa
 
 it("un nombre larguísimo se compara por su comienzo", () => {
   expect(closestNames("a".repeat(1_000_000), ["a".repeat(100)])).toHaveLength(1);
+});
+
+it("dos letras cruzadas son un solo error, también en un nombre corto", () => {
+  expect(closestNames("RUOND", ["ROUND", "FLOOR"])).toEqual(["ROUND"]);
+  expect(closestNames("vetnas", ["ventas", "rentas"])).toEqual(["ventas", "rentas"]);
+  // At the start, at the end, and in a row where nothing else came that close.
+  expect(closestNames("bacd", ["abcd"])).toEqual(["abcd"]);
+  expect(closestNames("abdc", ["abcd"])).toEqual(["abcd"]);
+  expect(closestNames("badc", ["abcd"])).toEqual([]);
 });
