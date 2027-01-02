@@ -151,7 +151,11 @@ test("one made before keeps its lines and the order of its data, and takes the n
 test("in a narrow place no name is broken in two and no figure goes past the edge", async ({
   page,
 }) => {
-  const dataset = await prepararSeries(page, ["ACCESORIOS", "VESTUARIO", "CALZADO DEPORTIVO"]);
+  const dataset = await prepararSeries(page, [
+    "METROPOLITANA NORTE",
+    "VESTUARIO",
+    "CALZADO DEPORTIVO",
+  ]);
   const box = { x: 0, y: 0, w: 4, h: 4 };
   await crearPagina(page, dataset, "narrow", [
     {

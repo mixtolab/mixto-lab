@@ -129,9 +129,17 @@ const longestOf = (texts: readonly string[]): readonly string[] =>
   [...new Set(texts)].toSorted((one, other) => other.length - one.length).slice(0, TRIED);
 
 /** Texts one over the other, which take as much as the widest. They are drawn, and nobody hears them. */
-function Widest({ texts, className }: { texts: readonly string[]; className: string }) {
+function Widest({
+  texts,
+  className,
+  part,
+}: {
+  texts: readonly string[];
+  className: string;
+  part?: "value" | "change";
+}) {
   return (
-    <span className={`grid ${className}`}>
+    <span data-part={part} className={`grid ${className}`}>
       {longestOf(texts).map((text) => (
         <i key={text} data-text={text} className="not-italic before:content-[attr(data-text)]" />
       ))}
@@ -140,26 +148,38 @@ function Widest({ texts, className }: { texts: readonly string[]; className: str
 }
 
 /**
- * Whether a line with its change beside the value fits without breaking a word: `null`, until it is
- * seen. What it would take is drawn out of sight with the letter of the theme, and does not
- * depend on how the lines are, so looking at it never moves it.
+ * What a line gives way to so as not to break a word, in this order: the change goes from beside the
+ * value to under it, and then the place leaves, which the order of the lines already says.
  */
-function useFits() {
+type Room = "beside" | "under" | "bare";
+
+/**
+ * How much room a line has: `null`, until it is seen. What it would take is drawn out of sight with
+ * the letter of the theme, and does not depend on how the lines are, so looking at it never moves it.
+ */
+function useRoom() {
   const line = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState<boolean | null>(null);
+  const [room, setRoom] = useState<Room | null>(null);
   useLayoutEffect(() => {
     const needed = line.current;
-    const room = needed?.parentElement;
-    if (!needed || !room) return;
-    const measure = () => setFits(needed.offsetWidth <= room.clientWidth);
+    const cell = needed?.parentElement;
+    if (!needed || !cell) return;
+    const wide = (part: string) =>
+      needed.querySelector<HTMLElement>(`[data-part="${part}"]`)?.offsetWidth ?? 0;
+    const measure = () => {
+      const left = cell.clientWidth - needed.offsetWidth;
+      // Under the value, only what is wider of the two takes room.
+      const under = left + Math.min(wide("value"), wide("change"));
+      setRoom(left >= 0 ? "beside" : under >= 0 ? "under" : "bare");
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(needed);
-    observer.observe(room);
+    observer.observe(cell);
     return () => observer.disconnect();
   }, []);
-  return { line, fits };
+  return { line, room };
 }
 
 type Lit = "half" | "below" | "mover" | "highest" | "lowest";
@@ -292,7 +312,6 @@ export function Lines({
       ? marked(entry)
       : chosen.strongBars === "all" || (chosen.strongBars === "main" && matters(entry));
 
-  const moves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
   const percent = compares && chosen.differences !== "none";
   const both = compares && chosen.differences === "both";
   const share = chosen.showShare && parts;
@@ -310,9 +329,13 @@ export function Lines({
     change: percent ? say.change(own.values[row], contrast?.values[row]).main : "",
   }));
   const longest = Math.max(...written.map(({ value, change }) => value.length + change.length));
-  const { line, fits } = useFits();
-  const placed = PLACED[percent && !(fits ?? longest <= LONG) ? "under" : "beside"];
-  const named = `${NAME[chosen.barPlace]} ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]} ${placed.all}`;
+  const { line, room } = useRoom();
+  const fits = room === null ? longest <= LONG : room === "beside";
+  const placed = PLACED[percent && !fits ? "under" : "beside"];
+  const showPlace = chosen.showPosition && room !== "bare";
+  const hasMoves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
+  const moves = hasMoves && showPlace;
+  const named = `${NAME[chosen.barPlace]} ${INSET[chosen.barPlace][showPlace ? "placed" : "alone"]} ${placed.all}`;
 
   const mark = (entry: Entry): ReactNode => {
     const row = main.rows[entry.at] ?? [];
@@ -420,45 +443,50 @@ export function Lines({
         </p>
       ) : null}
       <div className="@container min-w-0 pb-1.5">
-        {percent ? (
-          <div aria-hidden="true" className="invisible absolute inset-x-0 h-0 overflow-hidden">
-            <div ref={line} className="flex w-max px-card text-body">
-              {chosen.showPosition ? <i className="min-w-5" /> : null}
-              {moves ? <i className="min-w-6" /> : null}
-              <span
-                className={`flex gap-2 pr-3 ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]}`}
-              >
-                {shown.some((entry) => mark(entry) !== null) ? <i className="w-4" /> : null}
-                <Widest texts={shown.flatMap((entry) => nameOf(entry).split(/\s+/))} className="" />
-              </span>
+        <div aria-hidden="true" className="invisible absolute inset-x-0 h-0 overflow-hidden">
+          <div ref={line} className="flex w-max px-card text-body">
+            {chosen.showPosition ? <i className="min-w-5" /> : null}
+            {hasMoves ? <i className="min-w-6" /> : null}
+            <span
+              className={`flex gap-2 pr-3 ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]}`}
+            >
+              {shown.some((entry) => mark(entry) !== null) ? <i className="w-4" /> : null}
+              <Widest texts={shown.flatMap((entry) => nameOf(entry).split(/\s+/))} className="" />
+            </span>
+            <Widest
+              part="value"
+              texts={[...written.map(({ value }) => value), ...(closes ? [whole] : [])]}
+              className={`${WRITTEN} font-emphasis`}
+            />
+            {percent ? (
               <Widest
-                texts={[...written.map(({ value }) => value), ...(closes ? [whole] : [])]}
-                className={`${WRITTEN} font-emphasis`}
+                part="change"
+                texts={written.map(({ change }) => change)}
+                className={WRITTEN}
               />
-              <Widest texts={written.map(({ change }) => change)} className={WRITTEN} />
-              {detail ? (
-                <Widest
-                  texts={shown.map(({ at: row }) => detail.text(row))}
-                  className={`${WRITTEN} ${NARROW_GONE}`}
-                />
-              ) : null}
-              {share ? (
-                <Widest
-                  texts={shown.map(({ value }) =>
-                    total === null ? "" : write.share((value ?? 0) / total),
-                  )}
-                  className={`${WRITTEN} ${NARROW_GONE}`}
-                />
-              ) : null}
-            </div>
+            ) : null}
+            {detail ? (
+              <Widest
+                texts={shown.map(({ at: row }) => detail.text(row))}
+                className={`${WRITTEN} ${NARROW_GONE}`}
+              />
+            ) : null}
+            {share ? (
+              <Widest
+                texts={shown.map(({ value }) =>
+                  total === null ? "" : write.share((value ?? 0) / total),
+                )}
+                className={`${WRITTEN} ${NARROW_GONE}`}
+              />
+            ) : null}
           </div>
-        ) : null}
+        </div>
         <table aria-label={t("label")} className={GRID} onPointerLeave={() => setPointed(null)}>
           <thead className="contents text-caption text-muted-foreground">
             <tr
               className={`${LINE} min-h-7 border-b-(length:--mx-border-thin) [&>th]:font-regular`}
             >
-              {chosen.showPosition ? (
+              {showPlace ? (
                 <th scope="col" className={`col-start-1 p-0 ${placed.all}`}>
                   <span className="sr-only">{t("place")}</span>
                 </th>
@@ -532,7 +560,7 @@ export function Lines({
                     onPointerDown={() => setPointed(entry.at)}
                     className={`${LINE} ${height} hover:bg-muted/60 data-lit:bg-primary/10`}
                   >
-                    {chosen.showPosition ? (
+                    {showPlace ? (
                       <td
                         className={`numeric col-start-1 min-w-5 p-0 text-right text-caption text-muted-foreground ${placed.all}`}
                       >

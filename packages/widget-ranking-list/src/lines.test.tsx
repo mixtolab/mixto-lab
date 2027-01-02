@@ -116,8 +116,10 @@ describe("the lines of a ranking", () => {
   it("say which ones make half, and draw it under the last of them", () => {
     const html = draw(libraries());
     expect(plain(html)).toContain("Half of it comes from 1 of 3");
-    expect(html.indexOf("data-half")).toBeGreaterThan(html.indexOf("Central"));
-    expect(html.indexOf("data-half")).toBeLessThan(html.indexOf("Harbour"));
+    // Of the table: the names are also in what is measured, out of sight.
+    const table = html.slice(html.indexOf("<table"));
+    expect(table.indexOf("data-half")).toBeGreaterThan(table.indexOf("Central"));
+    expect(table.indexOf("data-half")).toBeLessThan(table.indexOf("Harbour"));
     expect(draw(libraries(), { showHalf: false })).not.toContain("data-half");
   });
 
