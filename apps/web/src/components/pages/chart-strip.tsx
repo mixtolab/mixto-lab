@@ -100,7 +100,7 @@ export function ChartStrip({
       ref={bar}
       tabIndex={-1}
       aria-label={chart === null ? side("label") : t("label", { name: chart.name })}
-      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 items-center gap-2 border-b bg-background px-3 text-body outline-none"
+      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 md:h-10 items-center gap-2 border-b bg-background px-3 text-body outline-none"
     >
       {/* `relative`: what is only heard goes inside what scrolls, and does not widen the screen. */}
       <div className="relative flex h-full min-w-0 flex-1 items-center gap-4 overflow-x-auto overscroll-x-contain pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] [scrollbar-width:none]">

@@ -24,7 +24,7 @@ export function Strip({
     <section
       aria-label={label}
       data-whole={whole || undefined}
-      className="group/strip sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 items-center gap-2 border-b bg-background px-3 text-body max-md:data-whole:h-auto max-md:data-whole:items-start max-md:data-whole:py-1.5"
+      className="group/strip sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 md:h-10 items-center gap-2 border-b bg-background px-3 text-body max-md:data-whole:h-auto max-md:data-whole:items-start max-md:data-whole:py-1.5"
     >
       {children}
     </section>

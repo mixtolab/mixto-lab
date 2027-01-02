@@ -119,8 +119,11 @@ function datesIn(
   const known: TriedLevel = level ?? { level: "row", groups: each, heads: [], corner: null };
   if (step !== "day") return { keys: dated, level: known, loose: known.heads, names };
   // Days without those on which nothing is measured are still days one after another.
-  const days = headsOf({ keys, axis }, each, write, environment, true);
-  const { heads: loose } = headsOf({ keys, axis }, each, write, environment, false);
+  const days = headsOf({ keys, axis }, each, write, environment, { daily: true });
+  const { heads: loose } = headsOf({ keys, axis }, each, write, environment, {
+    daily: false,
+    starts: null,
+  });
   return { keys: dated, level: { ...known, ...days }, loose, names };
 }
 

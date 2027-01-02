@@ -132,7 +132,7 @@ export function DataTree({
       aria-label={t("label")}
       className="flex h-full min-h-0 flex-col bg-background text-body text-foreground"
     >
-      <div className="flex flex-col gap-2 px-2.5 pt-2.5 pb-2">
+      <div className="flex flex-col gap-1.5 px-2 pt-2 pb-1.5">
         <div className="flex items-center gap-1">
           <SpaceMenu
             spaces={spaces}
@@ -270,14 +270,14 @@ function Group({
       data-current={look.current || undefined}
       className={look.dim ? "opacity-40" : ""}
     >
-      <div className="sticky top-0 layer-sticky flex h-9 items-center gap-1 bg-background md:h-8">
+      <div className="sticky top-0 layer-sticky flex h-9 items-center gap-1 bg-background md:h-7">
         <h3 id={id} className="flex min-w-0 flex-1">
           <button
             type="button"
             aria-expanded={open}
             disabled={fixed}
             title={group.description ?? name}
-            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-theme px-2 enabled:hover:bg-accent enabled:hover:text-accent-foreground ${look.current ? "text-primary" : ""}`}
+            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-theme px-1.5 md:h-7 enabled:hover:bg-accent enabled:hover:text-accent-foreground ${look.current ? "text-primary" : ""}`}
             onClick={onToggle}
           >
             <ChevronRight
@@ -317,7 +317,7 @@ function Group({
           )}
         </p>
       ) : (
-        <ul className="pb-1.5">{children}</ul>
+        <ul className="pb-1">{children}</ul>
       )}
     </section>
   );
@@ -361,7 +361,7 @@ export function TreeRow({
   children?: ReactNode;
 }) {
   const inUse = pressed === true || lit;
-  const shape = `flex h-touch min-w-0 flex-1 items-center gap-2 rounded-theme px-2 text-left md:h-7 ${quiet ? "text-muted-foreground" : ""}`;
+  const shape = `flex h-touch min-w-0 flex-1 items-center gap-2 rounded-theme px-2 text-left md:h-6.5 ${quiet ? "text-muted-foreground" : ""}`;
   const inside = (
     <>
       <DataGlyph
@@ -374,7 +374,7 @@ export function TreeRow({
       <span className="min-w-0 flex-1 truncate">{row.label}</span>
       {beside === null ? null : (
         <span
-          className={`numeric max-w-1/2 shrink-0 truncate text-caption ${children === null ? "" : "pointer-coarse:pr-8 md:group-focus-within/row:pr-6 md:group-hover/row:pr-6"} ${inUse ? "text-primary" : "text-muted-foreground"}`}
+          className={`numeric max-w-5/9 shrink-0 truncate text-caption ${children === null ? "" : "pointer-coarse:pr-8 md:group-focus-within/row:pr-6 md:group-hover/row:pr-6"} ${inUse ? "text-primary" : "text-muted-foreground"}`}
         >
           {beside}
         </span>

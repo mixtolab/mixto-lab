@@ -267,7 +267,7 @@ export interface SeriesPart {
   readonly lead?: string | undefined;
   /** The same for its comparison. */
   readonly comparedLead?: string | undefined;
-  /** Its comparison goes in gray and fills like it: with one line, the color says which is which. */
+  /** Its comparison goes in gray: with one line, the color says which is which. */
   readonly comparedQuiet?: boolean | undefined;
 }
 
@@ -650,12 +650,8 @@ export function seriesOption(
         ...(comparedColor === undefined ? tone : { palettePlace: ACCENTS.indexOf(comparedColor) }),
         ...(comparedStroke === "dashed" ? { dashed: true } : {}),
         ...(part.type === "bar" ? { muted: true, unseen: true } : {}),
-        ...(part.comparedQuiet
-          ? {
-              ...(comparedColor === undefined ? { muted: true } : {}),
-              ...(part.area && part.stack === null ? { areaStyle: {} } : {}),
-            }
-          : {}),
+        // Gray, and without a fill of its own: two of them over each other are a third color.
+        ...(part.comparedQuiet && comparedColor === undefined ? { muted: true } : {}),
         ...(part.comparedLead === undefined ? {} : { leadName: part.comparedLead }),
         ...(part.stems && part.type === "line" ? { stems: true } : {}),
         compared: true,

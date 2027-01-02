@@ -13,6 +13,11 @@ describe("a period in a few words", () => {
     expect(said("2025-12-01", "2025-12-31", "en").text).toBe("Dec 2025");
   });
 
+  it("leaves out the dot some languages cut a month with", () => {
+    expect(said("2025-12-01", "2025-12-31", "es-CL").text).toBe("dic 2025");
+    expect(said("2025-11-01", "2026-02-28", "es-CL").text).toBe("nov 2025 – feb 2026");
+  });
+
   it("knows how long February is", () => {
     expect(said("2024-02-01", "2024-02-29").whole).toBe(true);
     expect(said("2024-02-01", "2024-02-28").whole).toBe(false);

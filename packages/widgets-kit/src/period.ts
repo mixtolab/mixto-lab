@@ -1,5 +1,5 @@
 /** How a period is said in a few words, beside the figure of it (ADR 0422). */
-import { calendarWriter } from "@mixto/core/calendar";
+import { type CalendarWriter, calendarWriter } from "@mixto/core/calendar";
 import type { WrittenIn } from "@mixto/core/format";
 
 export interface PeriodText {
@@ -11,6 +11,10 @@ export interface PeriodText {
 const DAY_MS = 86_400_000;
 const endsMonth = (day: string) =>
   new Date(Date.parse(day) + DAY_MS).toISOString().slice(8, 10) === "01";
+
+/** Some months by their names, without the dot that some languages cut them with. */
+export const monthsText = (calendar: CalendarWriter, from: string, to: string): string =>
+  calendar.months(from, to).replace(/(\p{L})\.(?=$|[\s–-])/gu, "$1");
 
 /**
  * The dates of a period as short as they can be said: a whole year by its number and whole months by
@@ -31,8 +35,8 @@ export function periodText(
   return {
     text:
       first === last
-        ? `${calendar.months(from, to)} ${first}`
-        : `${calendar.months(from, from)} ${first} – ${calendar.months(to, to)} ${last}`,
+        ? `${monthsText(calendar, from, to)} ${first}`
+        : `${monthsText(calendar, from, from)} ${first} – ${monthsText(calendar, to, to)} ${last}`,
     whole: true,
   };
 }

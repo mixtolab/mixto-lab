@@ -56,18 +56,18 @@ export function Workbench({
       {...dropping}
     >
       {bar}
-      <div className="min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[19rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)]">
+      <div className="min-w-0 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_auto] lg:grid-rows-[auto_minmax(0,1fr)]">
         <div
-          className={`min-h-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r ${listed ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:overflow-hidden max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-16" : "max-lg:hidden"}`}
+          className={`min-h-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r ${listed ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:overflow-hidden max-lg:rounded-t-theme-large max-lg:border-t max-lg:shadow-floating md:max-lg:left-13" : "max-lg:hidden"}`}
         >
           {list}
         </div>
-        <div className="sticky top-14 layer-sticky min-w-0 md:top-0 lg:relative lg:col-span-2 lg:col-start-2 lg:row-start-1">
+        <div className="sticky top-12 layer-sticky min-w-0 md:top-0 lg:relative lg:col-span-2 lg:col-start-2 lg:row-start-1">
           {strip}
           {over}
         </div>
         <div
-          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*28)] md:[--mx-sticky-top:calc(var(--spacing)*14)] lg:col-start-2 lg:row-start-2 lg:overscroll-contain lg:[--mx-sticky-top:0px] ${flush ? "lg:min-h-0" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
+          className={`min-w-0 [--mx-sticky-top:calc(var(--spacing)*26)] md:[--mx-sticky-top:calc(var(--spacing)*10)] lg:col-start-2 lg:row-start-2 lg:overscroll-contain lg:[--mx-sticky-top:0px] ${flush ? "lg:min-h-0" : "lg:overflow-y-auto"} ${covered ? "max-lg:pb-[52dvh]" : "max-lg:pb-14"}`}
         >
           {children}
         </div>
@@ -76,7 +76,7 @@ export function Workbench({
       {listed || covered ? null : (
         <button
           type="button"
-          className="fixed inset-x-0 bottom-0 layer-nav flex h-[calc(var(--spacing)*11+env(safe-area-inset-bottom))] items-center justify-center gap-2 border-t bg-surface text-body font-emphasis text-surface-foreground pb-[env(safe-area-inset-bottom)] md:left-16 lg:hidden"
+          className="fixed inset-x-0 bottom-0 layer-nav flex h-[calc(var(--spacing)*11+env(safe-area-inset-bottom))] items-center justify-center gap-2 border-t bg-surface text-body font-emphasis text-surface-foreground pb-[env(safe-area-inset-bottom)] md:left-13 lg:hidden"
           onClick={onList}
         >
           {listName}
@@ -110,7 +110,7 @@ export function WorkbenchBar({
   children: ReactNode;
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:h-13 lg:flex-nowrap lg:py-0">
+    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:h-11 lg:flex-nowrap lg:py-0">
       <div className="flex min-w-0 grow basis-full items-center gap-1 lg:basis-0">
         {typeof back === "string" ? (
           <Link

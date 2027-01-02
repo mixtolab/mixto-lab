@@ -253,6 +253,7 @@ export function PageViewer({
   };
 
   const published = !bare && pagesPath === undefined;
+  const inEditor = editing !== undefined;
   const content = (
     <>
       {bare ? null : published ? (
@@ -260,13 +261,16 @@ export function PageViewer({
           <p className="text-body text-muted-foreground">{page.description}</p>
         )
       ) : (
-        // Inside the editor, the screen title is its own: this is a second-level one.
-        <header className="flex flex-wrap items-baseline gap-x-2">
-          <h2 className="text-body-large font-strong">{page.title}</h2>
+        // Inside the editor, the screen title is its own: this is a second-level one. The bar of the
+        // editor already says it, with how it stands, so there it is only heard.
+        <header
+          className={`flex flex-wrap items-baseline gap-x-2 ${inEditor && page.description === null ? "sr-only" : ""}`}
+        >
+          <h2 className={inEditor ? "sr-only" : "text-body-large font-strong"}>{page.title}</h2>
           {page.description === null ? null : (
             <p className="text-body text-muted-foreground">{page.description}</p>
           )}
-          {status === null ? null : (
+          {inEditor || status === null ? null : (
             <p className="numeric flex min-h-[1lh] flex-wrap gap-x-2 text-caption text-muted-foreground">
               {status}
               {reset}
@@ -275,7 +279,7 @@ export function PageViewer({
         </header>
       )}
       {pagesPath === undefined ? null : previewNotes?.(data, environment.timeZone)}
-      {bare ? null : <VariableBar page={page} url={url} withReset={status === null} />}
+      {bare ? null : <VariableBar page={page} url={url} withReset={inEditor || status === null} />}
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />
       ) : (

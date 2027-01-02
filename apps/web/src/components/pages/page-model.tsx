@@ -222,7 +222,7 @@ export function PageModelStrip({
   return (
     <section
       aria-label={t("label")}
-      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 items-center gap-3 border-b bg-background px-3 text-body"
+      className="sticky top-(--mx-sticky-top) layer-sticky flex h-14 min-w-0 md:h-10 items-center gap-3 border-b bg-background px-3 text-body"
     >
       {chart === null ? null : (
         <button

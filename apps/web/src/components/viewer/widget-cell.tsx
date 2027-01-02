@@ -190,11 +190,15 @@ export function WidgetCell(props: WidgetCellProps) {
   const heading = useId();
   const near = useNearViewport(ref);
   const behind = useContext(ChartSurfaceContext);
-  // The two ends of the title line, which the widget may fill (ADR 0311).
+  // The places of the title line that the widget may fill (ADR 0311 and 0424).
   const [lead, setLead] = useState<HTMLElement | null>(null);
+  const [beside, setBeside] = useState<HTMLElement | null>(null);
   const [aside, setAside] = useState<HTMLElement | null>(null);
-  const titled = widget.title !== null && widget.frame !== "bare";
-  const head = useMemo(() => (titled ? { lead, aside } : null), [titled, lead, aside]);
+  const title = widget.frame === "bare" ? null : widget.title;
+  const head = useMemo(
+    () => (title === null ? null : { title, lead, beside, aside }),
+    [title, lead, beside, aside],
+  );
   const bare = widget.frame === "bare";
   // Anything that does not say otherwise is a card.
   const panel = props.inPanel && widget.frame !== "plain" && widget.frame !== "text" && !bare;
@@ -215,12 +219,19 @@ export function WidgetCell(props: WidgetCellProps) {
           {widget.title}
         </h2>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div ref={setLead} className="peer flex min-w-0 items-center gap-2 empty:hidden" />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div
+            ref={setLead}
+            className="peer flex min-w-0 items-center gap-2 self-center empty:hidden"
+          />
           <h2 id={heading} className={TITLE_CLASS}>
             {widget.title}
           </h2>
-          <div ref={setAside} className="ml-auto flex min-w-0 items-center gap-2 empty:hidden" />
+          <div ref={setBeside} className="flex min-w-0 items-baseline empty:hidden" />
+          <div
+            ref={setAside}
+            className="ml-auto flex min-w-0 items-center gap-2 self-center empty:hidden"
+          />
         </div>
       )}
       <CellHeadProvider value={head}>

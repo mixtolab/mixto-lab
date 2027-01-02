@@ -1,4 +1,5 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { CellBeside } from "@mixto/widgets-kit/cell-head";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import type { ValueForm } from "@mixto/widgets-kit/choices";
 import { type ColumnGroup, isShaded } from "@mixto/widgets-kit/columns";
@@ -403,27 +404,31 @@ export default function ComboChart({
     <div
       className={`flex min-w-0 flex-col empty:hidden ${edges ? "px-card" : ""} ${drawn?.how === "axes" ? "gap-2 pb-2" : "gap-1 pb-3"}`}
     >
-      {said.bars || said.lines || together ? (
-        <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-2 md:gap-x-10">
-          {said.bars ? (
-            <Headline
-              summary={said.bars}
-              swatch={bars?.part ? sampleOf(bars.part) : undefined}
-              t={f}
-              shared={shared}
-            />
-          ) : null}
-          {said.lines && line ? (
-            <Headline summary={said.lines} swatch={sampleOf(line.part)} t={f} shared={shared} />
-          ) : null}
-          {together ? (
-            <Together
-              said={together}
-              marked={told !== null}
-              onMark={hasColumns ? () => setMarked((before) => !before) : null}
-              t={t}
-            />
-          ) : null}
+      {said.bars || said.lines ? (
+        <CellBeside>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-0.5">
+            {said.bars ? (
+              <Headline
+                summary={said.bars}
+                swatch={bars?.part ? sampleOf(bars.part) : undefined}
+                t={f}
+                shared={shared}
+              />
+            ) : null}
+            {said.lines && line ? (
+              <Headline summary={said.lines} swatch={sampleOf(line.part)} t={f} shared={shared} />
+            ) : null}
+          </div>
+        </CellBeside>
+      ) : null}
+      {together ? (
+        <div className="flex min-w-0">
+          <Together
+            said={together}
+            marked={told !== null}
+            onMark={hasColumns ? () => setMarked((before) => !before) : null}
+            t={t}
+          />
         </div>
       ) : null}
       {drawn?.how === "axes" && (inTable || chosen.showLegend) && all.length > 1 ? (

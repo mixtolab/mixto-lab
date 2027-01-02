@@ -18,6 +18,7 @@ import {
 } from "@mixto/core/format";
 import type { WidgetColumn, WidgetFormat, WidgetResult } from "@mixto/widgets";
 import type { ValueForm } from "./choices";
+import { type PeriodText, periodText } from "./period";
 
 // With the point and the figures that follow it in a separate group: with `\d+\.?\d*` a long text
 // that is not a number jams the page (ADR 0231).
@@ -153,6 +154,8 @@ export interface Writers {
   readonly list: (items: readonly string[]) => string;
   /** A short period of two calendar days, as the workspace writes its dates: «14–20 dic». */
   readonly range: (from: string, to: string, withYear?: boolean) => string;
+  /** A period on its own, as short as it can be said: «2025», «ene–mar 2025» (`period.ts`). */
+  readonly period: (from: string, to: string) => PeriodText;
   /** Writes a value of this column, with its shape (the dataset setting, and the change on top). */
   readonly of: (
     column: WidgetColumn | undefined,
@@ -255,6 +258,7 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
     comparable,
     list: (items) => formatter.list(items),
     range: (from, to, withYear) => formatter.dateRange(from, to, withYear),
+    period: (from, to) => periodText({ from, to }, environment),
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",

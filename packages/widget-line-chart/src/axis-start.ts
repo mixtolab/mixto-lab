@@ -1,6 +1,7 @@
 /**
  * Where the value axis starts and what is filled under the lines (ADR 0339). A fill says how much
- * there is, so on its own it only goes over a zero; and values that barely move, over a zero, are a
+ * there is, so on its own it only goes over a zero, and under a single line: several fills over each
+ * other are a color that is of none of them (ADR 0424). And values that barely move, over a zero, are a
  * flat line on top of an empty plot: then the axis stays close to them. If nothing moves, there is
  * nothing to see from close, and what is left to say is how much there is.
  */
@@ -48,7 +49,8 @@ export function settled(main: WidgetResult, plan: SeriesPlan, chosen: LineOption
     chosen.axisStart === "zero" ||
     (chosen.axisStart === "auto" && movesFromZero(valuesOf(main, plan)));
   const overZero = minimum === null ? fromZero : minimum <= 0;
-  const filled = chosen.area === "auto" ? overZero : chosen.area !== "none";
+  const alone = plan.series.filter(({ tone }) => tone === undefined).length < 2;
+  const filled = chosen.area === "auto" ? overZero && alone : chosen.area !== "none";
   return {
     ...plan,
     fromZero,

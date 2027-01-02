@@ -46,6 +46,14 @@ describe("what it is compared with", () => {
     expect(periodName(compared, false, write, said)?.name).toContain("previous_year");
   });
 
+  it("whole months are called by their name, and a figure is «in» them", () => {
+    expect(periodName(compared, true, write, said)).toEqual({
+      name: "Mar 2030",
+      lead: "Mar 2030",
+      whole: true,
+    });
+  });
+
   it("some time before is called so, and by its dates only if they are shown", () => {
     const { comparison } = compared;
     if (comparison === undefined || "failed" in comparison) throw new Error("it compares");

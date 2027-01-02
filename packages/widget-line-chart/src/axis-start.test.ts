@@ -57,6 +57,15 @@ describe("where the value axis starts (ADR 0339)", () => {
     expect(drawn(daily([90, 91, null], [null, 91, 20]))).toEqual(FAR);
   });
 
+  it("does not fill under several lines on its own: their fills would mix (ADR 0424)", () => {
+    const one = daily([76, 180, 268], [20, 30, 40]);
+    const two = { ...one, slots: { axis: ["day"], values: ["value", "next"] } };
+    expect(drawn(two)).toEqual({ fromZero: true, filled: false });
+    expect(drawn(two, { area: "filled" })).toEqual(FAR);
+    // A goal is not another line of data.
+    expect(drawn(two, { styles: ["solid", "target"] })).toEqual(FAR);
+  });
+
   it("is what whoever builds the page says, and so is the fill", () => {
     const flat = daily([8749, 8650, 9300]);
     expect(drawn(flat, { axisStart: "zero" })).toEqual(FAR);

@@ -247,6 +247,12 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    */
   readonly starts?: StartDeclaration | undefined;
   /**
+   * A figure alone does not say if it is a lot (ADR 0424): a new widget of this type is compared
+   * from the start, if its data has a period to do it with. It is turned off in its panel. It does
+   * not go in the frozen copy: it does not change what the document may say.
+   */
+  readonly startsCompared?: true | undefined;
+  /**
    * With which value of a closed list the cell goes without a card (ADR 0311): a sentence over the
    * page, for example. It is about how it looks, so it does not go in the frozen copy.
    */
@@ -603,6 +609,7 @@ const versionSchema = z.strictObject({
         .optional(),
     })
     .optional(),
+  startsCompared: z.literal(true).optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
   controlsBeside: z.literal(true).optional(),
   panel: panelSchema.optional(),

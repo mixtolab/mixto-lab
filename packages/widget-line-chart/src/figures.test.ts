@@ -232,9 +232,59 @@ describe("the heads of the columns", () => {
     expect([corner, first?.replace(/\s/g, " ")]).toEqual(["2031", "Mar 24 – 30"]);
   });
 
-  it("do not take for days what goes by months, and say the year when it changes", () => {
-    expect(heads(["2031-01-01", "2031-02-01"])).toEqual(["2031", "Jan 1", "Feb 1"]);
-    expect(heads(["2031-12-01", "2032-01-01"])).toEqual([null, "Dec 1, 2031", "Jan 1, 2032"]);
+  it("say by its name what starts a month or a year, and the year under it when it changes", () => {
+    expect(heads(["2031-01-01", "2031-02-01"])).toEqual(["2031", "Jan", "Feb"]);
+    expect(heads(["2030-01-01", "2031-01-01"])).toEqual([null, "2030", "2031"]);
+    const across = headsOf(
+      { keys: ["2031-12-01", "2032-01-01"], axis: DAY },
+      [
+        { from: 0, to: 0 },
+        { from: 1, to: 1 },
+      ],
+      write,
+      { locale: "en" },
+    );
+    expect(across).toEqual({
+      corner: null,
+      heads: [
+        { text: "Dec", under: "2031", full: "December 2031" },
+        { text: "Jan", under: "2032", full: "January 2032" },
+      ],
+    });
+  });
+
+  it("say each year once, under the month where it starts", () => {
+    const months = Array.from({ length: 5 }, (_, at) =>
+      at < 2 ? `2031-1${at + 1}-01` : `2032-0${at - 1}-01`,
+    );
+    const { heads } = headsOf(
+      { keys: months, axis: DAY },
+      months.map((_, at) => ({ from: at, to: at })),
+      write,
+      { locale: "en" },
+    );
+    expect(heads.map(({ text, under }) => [text, under])).toEqual([
+      ["Nov", "2031"],
+      ["Dec", undefined],
+      ["Jan", "2032"],
+      ["Feb", undefined],
+      ["Mar", undefined],
+    ]);
+    // Whoever hears them still gets the year of each one.
+    expect(heads.map(({ full }) => full)).toContain("March 2032");
+  });
+
+  it("do not take a day for the month it starts, unless it is said", () => {
+    const first = (starts?: "month") =>
+      headsOf(
+        { keys: ["2031-03-01"], axis: DAY },
+        [{ from: 0, to: 0 }],
+        write,
+        { locale: "en" },
+        { daily: false, ...(starts && { starts }) },
+      ).heads[0]?.full;
+    expect(first()).toBe("Mar 1, 2031");
+    expect(first("month")).toBe("March 2031");
   });
 
   it("say a category, or a day that did not come, as an axis would", () => {
@@ -377,7 +427,7 @@ describe("the figures in the columns that fit", () => {
     expect(below?.[1]?.figures.map(({ tone }) => tone)).toEqual(["quiet", "quiet", "quiet"]);
   });
 
-  it("with several, each one is chosen by its row, and only that one is colored", () => {
+  it("with several, each one is chosen by its row, and all say if they are good", () => {
     const run: string[] = [];
     const asked = askedOf(few, {
       contrasts: [before, goal],
@@ -389,7 +439,7 @@ describe("the figures in the columns that fit", () => {
     expect(said(difference)).toEqual(["+10", "-10", "-50"]);
     expect(first?.choose).toMatchObject({ chosen: false, label: "Draw vs previous" });
     expect(second?.choose).toMatchObject({ chosen: true, label: "Draw vs Goal" });
-    expect(first?.figures.map(({ tone }) => tone)).toEqual(["quiet", "quiet", "quiet"]);
+    expect(first?.figures.map(({ tone }) => tone)).toEqual(["down", "up", "quiet"]);
     expect(second?.figures.map(({ tone }) => tone)).toEqual(["down", "up", "up"]);
     first?.choose?.run();
     expect(run).toEqual(["comparison"]);

@@ -1,5 +1,5 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
-import { CellAside } from "@mixto/widgets-kit/cell-head";
+import { CellAside, CellBeside, useCellTitle } from "@mixto/widgets-kit/cell-head";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { type ColumnGroup, stackColumn } from "@mixto/widgets-kit/columns";
 import { comparedNames, periodName } from "@mixto/widgets-kit/compared-name";
@@ -90,6 +90,7 @@ export default function BarChart({
   const box = useRef<HTMLDivElement>(null);
   const room = usePlotRoom(box);
 
+  const title = useCellTitle();
   const [measure, setMeasure] = useState(0);
   const [against, setAgainst] = useState<string | null>(null);
   /** The series someone told apart; `undefined`, nobody did: that of the page. */
@@ -472,18 +473,23 @@ export default function BarChart({
   const head = (
     <div className={`flex min-w-0 flex-col gap-1 pb-3 empty:hidden ${edges ? "px-card" : ""}`}>
       {met && contrast ? (
-        <Met
-          name={own?.name ?? ""}
-          when={range || dated ? when(range) : ""}
-          met={met}
-          said={t(metText(contrast.kind, chosen.goodWhen === "down"), { name: contrast.name })}
-        >
-          {actions}
-        </Met>
+        <CellBeside>
+          <Met
+            title={title}
+            name={own?.name ?? ""}
+            when={range || dated ? when(range) : ""}
+            met={met}
+            said={t(metText(contrast.kind, chosen.goodWhen === "down"), { name: contrast.name })}
+          >
+            {actions}
+          </Met>
+        </CellBeside>
       ) : headline ? (
-        <Headline summary={headline} t={f} shared={shared}>
-          {actions}
-        </Headline>
+        <CellBeside>
+          <Headline summary={headline} title={title} t={f} shared={shared}>
+            {actions}
+          </Headline>
+        </CellBeside>
       ) : range ? (
         actions
       ) : null}
