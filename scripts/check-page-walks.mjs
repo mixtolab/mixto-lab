@@ -145,6 +145,29 @@ function firstArgument(moduleName, opens) {
   return "";
 }
 
+/**
+ * The widths of a window, if they can be read: the number that is written, or those of the list of the loop that goes
+ * through them (`for (const width of [1280, 390])`), which opens its screens with each one.
+ */
+function widthsOf(masked, blocks, index, inside) {
+  const number = /\bwidth:\s*(\d+)\b/.exec(inside)?.[1];
+  if (number !== undefined) return [Number(number)];
+  const name =
+    /\bwidth:\s*(\w+)\s*[,}]/.exec(inside)?.[1] ?? /[{,]\s*(width)\s*[,}]/.exec(inside)?.[1];
+  for (const [a, b] of blocks) {
+    if (a > index || index > b) continue;
+    const loop = /\bfor\s*\(\s*const\s+(\w+)\s+of\s*\[([\d\s,]+)\]\s*\)\s*$/.exec(
+      masked.slice(0, a),
+    );
+    if (loop?.[1] === name)
+      return loop[2]
+        .split(",")
+        .filter((one) => one.trim())
+        .map(Number);
+  }
+  return [];
+}
+
 /** A module of the walks: its blocks, widths, navigations, functions and constants. */
 export function readModule(filePath, original) {
   const text = withoutComments(original, false);
@@ -169,13 +192,13 @@ export function readModule(filePath, original) {
       continue;
     }
     if (isUse && !/\bviewport\b/.test(inside)) continue;
-    const width = /\bwidth:\s*(\d+)\b/.exec(inside)?.[1];
-    if (width === undefined) {
+    const sizes = widthsOf(masked, blocks, m.index, inside);
+    if (sizes.length === 0) {
       problems.push(`${filePath}:${line(m.index)}: the window's width is not a written number`);
       continue;
     }
     const [from, until] = blockOf(blocks, m.index, text.length);
-    widths.push([isUse ? from : m.index, until, Number(width) <= PHONE_WIDTH]);
+    widths.push([isUse ? from : m.index, until, sizes.some((one) => one <= PHONE_WIDTH)]);
   }
   // The stretch that starts further in wins: the last width set before `i`.
   moduleName.onPhone = (i) =>

@@ -191,8 +191,11 @@ test("in a narrow place no name is broken in two and no figure goes past the edg
 
   const placed = new Set<string>();
   // Every 20 pixels: with some widths chosen by hand, each fix held only in those.
-  const widths = Array.from({ length: 34 }, (_, step) => 1440 - step * 20);
-  for (const width of [...widths, 390]) {
+  for (const width of [
+    1440, 1420, 1400, 1380, 1360, 1340, 1320, 1300, 1280, 1260, 1240, 1220, 1200, 1180, 1160, 1140,
+    1120, 1100, 1080, 1060, 1040, 1020, 1000, 980, 960, 940, 920, 900, 880, 860, 840, 820, 800, 780,
+    390,
+  ]) {
     await page.setViewportSize({ width, height: 900 });
     for (const list of lists)
       await expect(async () => {
