@@ -333,11 +333,24 @@ export const looseRole = (model: EditorModel, loose: Loose): "measure" | "dimens
   loose.column === null ? "measure" : isJoin(model, loose) ? "dimension" : columnRole(loose.column);
 
 /**
+ * Which tables are looked at first to complete a chart: those of what it already shows (`near`). For
+ * what is told apart by its name (`named`), before them those that describe their rows: a place, and
+ * not the number of each ticket, which is as many as there are rows.
+ */
+export function tableTurns(
+  model: EditorModel,
+  near: ReadonlySet<string>,
+  named = false,
+): (table: string | undefined) => number {
+  const described = named ? (model.tables ?? []).filter(({ name }) => near.has(name)) : [];
+  const reached = new Set(described.flatMap(({ reaches = [] }) => reaches));
+  return (table) => (table === undefined ? 2 : reached.has(table) ? 0 : near.has(table) ? 1 : 2);
+}
+
+/**
  * The columns that can complete a chart without asking, the preferred first: to separate by, what is
  * not a number; to measure, what its table says can be added up and, without any, how many rows there
- * are. `near`: the tables of what the chart already shows go first. `named`: what is asked for is
- * told apart by its name, so the tables that describe those go before them (a place, and not the
- * number of each ticket, which is as many as there are rows), and dates go last.
+ * are. The tables go in turns (`tableTurns`), and for what is told apart by its name dates go last.
  */
 export function proposals(
   model: EditorModel,
@@ -345,12 +358,8 @@ export function proposals(
   near: ReadonlySet<string>,
   named = false,
 ): readonly Loose[] {
-  const tables = model.tables ?? [];
-  const reached = new Set(
-    named ? tables.filter(({ name }) => near.has(name)).flatMap(({ reaches = [] }) => reaches) : [],
-  );
-  const turn = ({ name }: EditorModelTable) => (reached.has(name) ? 0 : near.has(name) ? 1 : 2);
-  const ordered = [...tables].sort((a, b) => turn(a) - turn(b));
+  const turn = tableTurns(model, near, named);
+  const ordered = [...(model.tables ?? [])].sort((a, b) => turn(a.name) - turn(b.name));
   const all = ordered
     .flatMap((table) => (table.columns ?? []).map((column) => ({ table, column })))
     .filter((one) => one.column.hidden !== true && !isJoin(model, one));

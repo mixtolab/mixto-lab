@@ -13,6 +13,7 @@ import {
   goTogether,
   proposals,
   startLevel,
+  tableTurns,
   usesFor,
 } from "./own-columns";
 
@@ -69,13 +70,19 @@ export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought |
       : !names.has(field.name) && cuts < MAX_CUTS) &&
     picked.every((one) => goTogether(model, one, field));
   const dated = (field: EditorModelField) => field.levels.length > 0;
-  const declared = namesFirst(slot, modelFieldsFor(slot, model), dated).find(serves);
-  if (declared !== undefined) return { model, field: declared };
   const near = new Set(
     picked.flatMap(({ tables = [], columns = [] }) => [...tables, ...columns.map((c) => c.table)]),
   );
+  const fields = modelFieldsFor(slot, model);
+  const turn = tableTurns(model, near, true);
+  const turnOf = ({ columns }: EditorModelField) => turn(columns?.[0]?.table);
+  // What the model declares goes in its order, save for what is told apart by its name.
+  const named = slot.named === true;
+  const ordered = named ? [...fields].sort((a, b) => turnOf(a) - turnOf(b)) : fields;
+  const declared = namesFirst(slot, ordered, dated).find(serves);
+  if (declared !== undefined) return { model, field: declared };
   for (const role of slot.roles) {
-    for (const loose of proposals(model, role, near, slot.named === true)) {
+    for (const loose of proposals(model, role, near, named)) {
       const [use] = usesFor(slot, model, loose);
       if (use === undefined) continue;
       const brought = bringing(model, loose, use);
