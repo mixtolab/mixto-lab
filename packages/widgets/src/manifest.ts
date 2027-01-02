@@ -177,6 +177,12 @@ export interface DataDeclaration {
    * copy: the document it admits is the same.
    */
   readonly wholes?: WholesDeclaration | undefined;
+  /**
+   * How many periods before the one chosen it starts looking at, over a model (ADR 0457): only a type
+   * that tells them apart from the chosen one (`WidgetResult.before`) says it. Like `wholes`, it does not
+   * go in the frozen copy.
+   */
+  readonly before?: number | undefined;
 }
 
 export type WholesDeclaration = Readonly<Record<string, Readonly<Record<string, number>>>>;

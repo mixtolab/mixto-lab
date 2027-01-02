@@ -103,6 +103,16 @@ export interface WidgetResult {
    * says so, with its cause. Without the key, it was not compared.
    */
   readonly comparison?: WidgetComparison | FailedComparison | undefined;
+  /**
+   * If the widget also looks before the period chosen (ADR 0457): which days were chosen, and since when
+   * it looks. Without the key, every row is of the days chosen.
+   */
+  readonly before?:
+    | {
+        readonly current: { readonly from: string; readonly to: string };
+        readonly from: string;
+      }
+    | undefined;
 }
 
 /**

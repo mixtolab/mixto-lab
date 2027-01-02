@@ -6,7 +6,7 @@
  */
 import type { StartingQuestion } from "@mixto/widgets";
 import { columnRole, isDate } from "./column-use";
-import { setComparison, startCompared } from "./compare-widget";
+import { lookBackOf, setComparison, setLookBack, startCompared } from "./compare-widget";
 import { isRecord } from "./document";
 import {
   type BoundField,
@@ -47,6 +47,7 @@ import {
   type ModelChoice,
   modelDataFor,
   nextModelField,
+  startingLookBack,
   withField,
   withNext,
 } from "./model-widget";
@@ -638,8 +639,11 @@ function askingModel(
     asked,
     list(sort).filter((one) => names.has(pickIn(record(one).field))),
   );
-  // A type that does not draw the other period does not ask for it.
-  return type.data?.compare === true ? document : setComparison(document, id, null, null);
+  // A type that does not draw the other period does not ask for it, nor for those before.
+  const drawn = type.data?.compare === true ? document : setComparison(document, id, null, null);
+  const before = startingLookBack(type, model);
+  const looks = lookBackOf(widget) !== null;
+  return looks === (before !== null) ? drawn : setLookBack(drawn, id, before);
 }
 
 function askingDataset(

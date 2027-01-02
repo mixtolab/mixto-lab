@@ -237,6 +237,8 @@ export interface EditorWidgetType {
     readonly model: boolean;
     /** It knows how to show the comparison with another period (ADR 0264). */
     readonly compare: boolean;
+    /** How many periods before the one chosen it starts looking at (ADR 0457); without it, none. */
+    readonly before?: number;
     /** The additional shape that draws how a measure is going over time, if it has one. */
     readonly trend: EditorTrend | null;
     /** The additional shape with the total of the measures, if it has one. */

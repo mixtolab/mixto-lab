@@ -340,6 +340,13 @@ describe("a widget over a model is compared and looks at its sets (ADR 0430 and 
       [[`${at}/compare/against/field`, "unknown_field"]],
     ],
     [
+      "to look back and also compare with another period (ADR 0457)",
+      (data) => {
+        data.before = { amount: 12 };
+      },
+      [[`${at}/before`, "before_and_compare"]],
+    ],
+    [
       "to order by what changed without another period",
       (data) => {
         delete data.compare;
@@ -1871,6 +1878,8 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
     for (const reason of ["document_too_large", "too_deep", "not_json", "code_not_allowed"]) {
       covered.add(reason);
     }
+    // Of the widgets over a model of today's version: in the cases of ADR 0430 and 0431.
+    covered.add("before_and_compare");
     expect(PAGE_PROBLEM_REASONS.filter((r) => !covered.has(r))).toEqual([]);
   });
 

@@ -7,9 +7,11 @@ import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import {
   againstOf,
   comparedPeriod,
+  lookBackOf,
   missingInModel,
   STARTING_SHIFT,
   setComparison,
+  setLookBack,
   setSamePoint,
   setWithin,
   stopsAtSamePoint,
@@ -28,7 +30,7 @@ import type {
   EditorParameter,
 } from "./model";
 import { initialModelChoice, modelFieldsFor, withField } from "./model-widget";
-import { type Datum, startWith } from "./place-field";
+import { changeType, type Datum, startWith } from "./place-field";
 import { widgetIn } from "./widget-options";
 
 const registry = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
@@ -442,5 +444,76 @@ describe("a new widget that starts compared (ADR 0424)", () => {
 
   it("is not in the types that do not ask for it", () => {
     expect(againstOf(born("table", MODEL, page()).widget)).toBeNull();
+  });
+});
+
+describe("looking before the period chosen (ADR 0457)", () => {
+  /** A type that says what is out of the usual: it starts with a year of history. */
+  const looking = (name: string) => {
+    const type = typeOf(name);
+    if (type.data === null) throw new Error(name);
+    return { ...type, data: { ...type.data, before: 12 } };
+  };
+  const start = (type = looking("bar-chart"), model = MODEL) =>
+    addWidget(
+      emptyPageDocument("P"),
+      type,
+      {
+        title: "",
+        typeName: type.type,
+        dataset: null,
+        fields: {},
+        model: initialModelChoice(type, model),
+      },
+      TYPES,
+      { datasets: [], models: [model] },
+    );
+
+  it("a type that says so starts looking back, if its model has a date", () => {
+    const document = start();
+    expectValid(document);
+    expect(lookBackOf(widgetIn(document, "bar_chart"))).toEqual({ amount: 12 });
+    expect(lookBackOf(widgetIn(overModel(), "bar_chart"))).toBeNull();
+    const undated = { ...MODEL, fields: MODEL.fields.filter((one) => one.name !== "date") };
+    expect(lookBackOf(widgetIn(start(looking("bar-chart"), undated), "bar_chart"))).toBeNull();
+  });
+
+  it("how far is chosen, in the periods it shows or in others, and it can be turned off", () => {
+    const far = setLookBack(start(), "bar_chart", { amount: 90, unit: "day" });
+    expectValid(far);
+    expect(asked(far).before).toEqual({ amount: 90, unit: "day" });
+    const type = looking("bar-chart");
+    const choice = initialModelChoice(type, MODEL);
+    const { name } = measureSlot("bar-chart");
+    const other = setModelField(far, "bar_chart", type, choice, name, 0, "hours_change");
+    expect(asked(other).before).toEqual({ amount: 90, unit: "day" });
+    const off = setLookBack(far, "bar_chart", null);
+    expectValid(off);
+    expect(asked(off)).not.toHaveProperty("before");
+    // Another figure does not bring it back.
+    const again = setModelField(off, "bar_chart", type, choice, name, 0, "hours");
+    expect(asked(again)).not.toHaveProperty("before");
+  });
+
+  it("does not go together with comparing: the last one chosen stays", () => {
+    const compared = setComparison(start(), "bar_chart", null, { kind: "previous_year" });
+    expectValid(compared);
+    expect(asked(compared)).not.toHaveProperty("before");
+    const back = setLookBack(compared, "bar_chart", { amount: 6 });
+    expectValid(back);
+    expect(asked(back)).not.toHaveProperty("compare");
+    const both = structuredClone(back);
+    asked(both).compare = { against: { kind: "previous_year" } };
+    const page = validatePage(both);
+    expect(page.ok ? [] : page.problems.map((one) => one.reason)).toEqual(["before_and_compare"]);
+  });
+
+  it("goes and comes with the type it is drawn as", () => {
+    const [from, to] = [looking("bar-chart"), typeOf("ranking-list")];
+    const source = { kind: "model" as const, model: MODEL };
+    const plain = changeType(start(), "bar_chart", from, to, source, "Ranking");
+    expect(asked(plain ?? {})).not.toHaveProperty("before");
+    const back = changeType(plain ?? {}, "bar_chart", to, from, source, "Bars");
+    expect(asked(back ?? {}).before).toEqual({ amount: 12 });
   });
 });

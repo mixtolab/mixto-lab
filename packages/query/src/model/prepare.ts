@@ -22,6 +22,7 @@ import {
 } from "@mixto/core/data-model";
 import { openAccessGate } from "../access";
 import { modelError, questionError } from "./errors";
+import { type LookedBack, lookBack } from "./look-back";
 import { questionRoutes } from "./routes";
 import type { ModelDataset, ModelEngineInput } from "./types";
 
@@ -41,7 +42,10 @@ export interface Prepared {
   readonly input: ModelEngineInput;
   /** With the columns the question brings (ADR 0368). */
   readonly model: DataModel;
+  /** If it looks back (ADR 0457), with the earlier days in its filters. */
   readonly question: DataModelQuestion;
+  /** The days that were asked for and since when it looks, if it also looks before them. */
+  readonly before: LookedBack["before"] | null;
   readonly tables: ReadonlyMap<string, PreparedTable>;
   readonly brokenRelations: ReadonlySet<string>;
   readonly brokenMeasures: ReadonlySet<string>;
@@ -143,8 +147,9 @@ export function prepare(
     throw questionError(first?.reason ?? "invalid_question", { problems: [...read.problems] });
   }
   // With the columns the question brings: from here on they are measures and cuts like the others.
-  const { question } = read;
-  const model = withOwnColumns(input.model, question.columns, moments);
+  const model = withOwnColumns(input.model, read.question.columns, moments);
+  const looked = lookBack(model, read.question);
+  const question = looked?.question ?? read.question;
 
   const definitions = new Map(
     Object.values(model.tables).flatMap((table) => {
@@ -195,6 +200,7 @@ export function prepare(
     input,
     model,
     question,
+    before: looked?.before ?? null,
     tables,
     brokenRelations: broken.relations,
     brokenMeasures: broken.measures,

@@ -109,26 +109,29 @@ interface SetRead {
 }
 
 async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<SetRead> {
-  const { model, question } = engine.prepared;
+  const { model, question, before } = engine.prepared;
   const field = model.time?.dimension;
   const { period } = engine;
+  const during = (range: DateRange): Filters =>
+    field === undefined ? [] : [{ field, op: "between", value: [range.from, range.to] }];
   const base: DataModelQuestion = {
     ...question,
     columns: {},
     measures: [set.has],
     by: [{ dimension: set.dimension }],
-    filters: question.filters.filter((one) => one.field === field),
+    // Who is in a set is said by the days that were asked for, not by those before them.
+    filters: before
+      ? during(before.current)
+      : question.filters.filter((one) => one.field === field),
+    before: null,
     sets: [],
     currency: null,
     sort: [],
     limit: null,
   };
-  const during = (range: DateRange): Filters =>
-    field === undefined ? [] : [{ field, op: "between", value: [range.from, range.to] }];
-
   // No day has anything to be compared with: nobody has a figure in the other period.
   if (period !== null && period.fetch === null) return { found: { kind: "values", values: [] } };
-  const asked = period?.current ?? commonRange(engine.prepared);
+  const asked = period?.current ?? before?.current ?? commonRange(engine.prepared);
   const own = asked && elapsed(asked, engine.formulaClock.settings.today);
   const current = own === null ? null : widened(own, set.atLeastDays);
   const compared = period?.fetch ? widened(period.fetch, set.atLeastDays) : null;

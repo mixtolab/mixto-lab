@@ -294,6 +294,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
                   Object.values(data.extra).every((extra) => !extra.required) &&
                   Object.values(data.slots).some((slot) => slot.roles.includes("measure")),
                 compare: data.compare,
+                ...(data.before === undefined ? {} : { before: data.before }),
                 trend: trendOf(data),
                 totals: totalsOf(data, version.panel),
                 asked: askedBy(version, optionSchema),

@@ -1063,6 +1063,7 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
       ...(period.samePoint === undefined ? {} : { samePoint: period.samePoint }),
       unpaired: period.unpaired,
     },
+    ...(prepared.before === null ? {} : { before: prepared.before }),
     ...(told.length === 0 ? {} : { sets: told }),
     notices,
   };

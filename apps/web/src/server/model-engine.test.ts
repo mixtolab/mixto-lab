@@ -5128,6 +5128,100 @@ describe("the sets of a model (ADR 0430)", () => {
     expect(answer.sets).toEqual([{ name: "comparables", values: storesOf(now).size }]);
   });
 
+  describe("looking before the days asked for (ADR 0457)", () => {
+    const byWeek = (day: string) => {
+      const date = new Date(`${day}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+      return date.toISOString().slice(0, 10);
+    };
+    const sums = (rows: readonly Line[], key: (row: Line) => string) => {
+      const found = new Map<string, number>();
+      for (const row of rows) found.set(key(row), (found.get(key(row)) ?? 0) + row.cents);
+      return [...found].sort(([x], [y]) => (x < y ? -1 : 1));
+    };
+    const got = (answer: DataModelAnswer) =>
+      answer.rows.map((row) => [String(row[0]).slice(0, 10), cents(row[1])]);
+    const cut = (level: string) => [{ dimension: "fecha", level }];
+
+    it("brings as many periods more, of those it is cut by, and says which days were asked for", async () => {
+      const months = await ask({
+        measures: ["venta"],
+        by: cut("month"),
+        filters: [september],
+        before: { amount: 1 },
+      });
+      const upTo = lines().filter((row) => row.day >= "2026-08-01" && row.day <= "2026-09-30");
+      expect(got(months)).toEqual(sums(upTo, (row) => `${row.day.slice(0, 7)}-01`));
+      expect(months.before).toEqual({
+        current: { from: "2026-09-01", to: "2026-09-30" },
+        from: "2026-08-01",
+      });
+      // September starts on a Tuesday: the first week is whole, and so is the one it starts in.
+      const weeks = await ask({
+        measures: ["venta"],
+        by: cut("week"),
+        filters: [september],
+        before: { amount: 2 },
+      });
+      const since = lines().filter((row) => row.day >= "2026-08-17" && row.day <= "2026-09-30");
+      expect(got(weeks)).toEqual(sums(since, (row) => byWeek(row.day)));
+      expect(weeks.before?.from).toBe("2026-08-17");
+    });
+
+    it("with a unit of its own, it looks back that long whatever it is cut by", async () => {
+      const days = await ask({
+        measures: ["venta"],
+        by: cut("day"),
+        filters: [between("2026-09-28", "2026-09-30")],
+        before: { amount: 1, unit: "month" },
+      });
+      const since = lines().filter((row) => row.day >= "2026-08-28" && row.day <= "2026-09-30");
+      expect(got(days)).toEqual(sums(since, (row) => row.day));
+    });
+
+    it("without a start there is nothing before: it already looks at everything", async () => {
+      const question = {
+        measures: ["venta"],
+        by: cut("month"),
+        filters: [{ field: "fecha", op: "lte", value: "2026-09-30" }],
+      };
+      const answer = await ask({ ...question, before: { amount: 1 } });
+      expect(answer).toEqual(await ask(question));
+      expect(answer).not.toHaveProperty("before");
+    });
+
+    it("who is in a set is said by the days asked for, and its past comes with it", async () => {
+      const rows = moved();
+      const stores = storesOf(rows.filter(inSeptember));
+      expect(stores.has(closed())).toBe(false);
+      const answer = await ask(
+        {
+          measures: ["venta"],
+          sets: ["comparables"],
+          by: cut("month"),
+          filters: [september],
+          before: { amount: 1 },
+        },
+        { model: withSets(), setup: moving() },
+      );
+      const inside = rows.filter((row) => stores.has(row.tienda ?? ""));
+      const upTo = inside.filter((row) => row.day >= "2026-08-01" && row.day <= "2026-09-30");
+      expect(got(answer)).toEqual(sums(upTo, (row) => `${row.day.slice(0, 7)}-01`));
+    });
+
+    it("a total that is not cut by the date has no periods to bring", async () => {
+      const question = { measures: ["venta"], filters: [september] };
+      expect(await ask({ ...question, before: { amount: 1 } })).toEqual(await ask(question));
+    });
+
+    it("it does not go together with comparing", async () => {
+      const question = { measures: ["venta"], filters: [september], before: { amount: 1 } };
+      await expect(ask({ ...question, by: cut("month"), compare: oneMonth })).rejects.toMatchObject(
+        { details: { reason: "before_and_compare" } },
+      );
+    });
+  });
+
   describe("a short period", () => {
     const day = "2026-09-18";
     const holiday = between(day, day);

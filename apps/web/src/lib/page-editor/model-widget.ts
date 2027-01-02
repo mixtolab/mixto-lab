@@ -167,6 +167,15 @@ export function offersCurrency(choice: ModelChoice): boolean {
   return choice.model.fields.some((field) => field.money && picked.has(field.name));
 }
 
+/**
+ * How far back that type starts looking over a model (ADR 0457); `null` if it only looks at the period
+ * chosen, or if the model has no date to go back by.
+ */
+export const startingLookBack = ({ data }: EditorWidgetType, model: EditorModel) =>
+  data?.before !== undefined && model.fields.some((field) => field.levelRequired)
+    ? { amount: data.before }
+    : null;
+
 /** The `modelData` part of a widget, with the alias the page gives the model. */
 export function modelDataFor(type: EditorWidgetType, choice: ModelChoice, alias: string) {
   const fields = new Map(choice.model.fields.map((field) => [field.name, field]));
