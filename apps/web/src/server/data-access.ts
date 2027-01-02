@@ -30,6 +30,8 @@ import {
   can,
   checkDataAccessPolicy,
   type DataAccessPolicy,
+  type DatasetColumn,
+  datasetDefinitionDocument,
   decideAccess,
   hasFullAccess,
   isPositionalColumnName,
@@ -46,6 +48,7 @@ import {
   USER_ATTRIBUTE_MAX_VALUES,
   type UserAttributeType,
 } from "@mixto/core";
+import { accessOverCalculated, withCalculatedFrom } from "@mixto/core/formula";
 import {
   type Database,
   type DatabaseExecutor,
@@ -984,16 +987,33 @@ async function accessFacts(
   return { policy: { rows, columns }, grants };
 }
 
+/** The columns of the published version, or none if it is not published. */
+async function publishedColumns(
+  db: DatabaseExecutor,
+  { workspaceId, datasetId }: DatasetAccessTarget,
+): Promise<readonly DatasetColumn[]> {
+  const [row] = await db
+    .select({ definition: datasetVersion.definition })
+    .from(dataset)
+    .innerJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
+    .where(and(eq(dataset.id, datasetId), eq(dataset.workspaceId, workspaceId)));
+  return row === undefined ? [] : datasetDefinitionDocument.parse(row.definition).value.columns;
+}
+
 /**
  * What whoever asks receives of this dataset: which rows, which columns empty and which do not
  * arrive. `null` if the dataset has no policy: it behaves as before this contract.
+ *
+ * A calculated column is as closed as the most closed of those it comes from (ADR 0520), so it is decided with the
+ * columns that are going to be read: `columns`, if whoever asks already has them, or those of the published
+ * version.
  *
  * `actor` is that of the request, already read again from the database.
  */
 export async function datasetAccessDecision(
   db: DatabaseExecutor,
   actor: Actor,
-  target: DatasetAccessTarget,
+  target: DatasetAccessTarget & { readonly columns: readonly DatasetColumn[] | "published" },
   reader: DataReader = "person",
 ): Promise<AccessDecision | null> {
   if (!isUuid(target.datasetId)) throw new AppError("not_found", "Dataset not found");
@@ -1005,23 +1025,36 @@ export async function datasetAccessDecision(
       id: target.datasetId,
     }),
   };
-  return decideAccess(facts.policy, subject);
+  const decision = decideAccess(facts.policy, subject);
+  // Nothing closed by column: there is nothing a calculation could take out.
+  if (decision === null || (decision.masked.length === 0 && decision.hidden.length === 0)) {
+    return decision;
+  }
+  const columns =
+    target.columns === "published" ? await publishedColumns(db, target) : target.columns;
+  return accessOverCalculated(decision, columns);
 }
 
-/** Says which columns the workspace keeps from everyone (ADR 0032). */
+/**
+ * Says which columns of a dataset the workspace keeps from everyone (ADR 0032), also those calculated with one
+ * of them. `columns`: all those the dataset has.
+ */
 export async function keptColumns(
   db: DatabaseExecutor,
   workspaceId: string,
-): Promise<(dataset: string, column: string) => boolean> {
+): Promise<(dataset: string, columns: readonly DatasetColumn[]) => ReadonlySet<string>> {
   const rows = await db
     .select({ dataset: datasetColumnClass.datasetId, column: datasetColumnClass.columnName })
     .from(datasetColumnClass)
     .where(
       and(eq(datasetColumnClass.workspaceId, workspaceId), eq(datasetColumnClass.class, "hidden")),
     );
-  const key = (dataset: string, column: string) => JSON.stringify([dataset.toLowerCase(), column]);
-  const kept = new Set(rows.map((one) => key(one.dataset, one.column)));
-  return (dataset, column) => kept.has(key(dataset, column));
+  const kept = new Map<string, string[]>();
+  for (const one of rows) {
+    const id = one.dataset.toLowerCase();
+    kept.set(id, [...(kept.get(id) ?? []), one.column]);
+  }
+  return (dataset, columns) => withCalculatedFrom(kept.get(dataset.toLowerCase()) ?? [], columns);
 }
 
 /** The workspace datasets with a row policy: in the others no row is withheld. */

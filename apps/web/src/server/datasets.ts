@@ -45,6 +45,7 @@ import {
   isUuid,
   normalizeDatasetFolder,
 } from "@mixto/core";
+import { checkCalculatedColumns, hasCalculated } from "@mixto/core/formula";
 import {
   connection,
   type Database,
@@ -358,11 +359,22 @@ function serializeDefinition(definition: DatasetDefinition): Record<string, unkn
   }
 }
 
-/** What is missing for it to be saved as a version: the checks the schema does not make. */
-function assertSavable(query: string, definition: DatasetDefinition): void {
+/**
+ * What is missing for it to be saved as a version: the checks the schema does not make. `currency`: that of the
+ * workspace, which is the one of an amount that does not say its own.
+ */
+function assertSavable(
+  query: string,
+  definition: DatasetDefinition,
+  currency: string | null,
+): void {
   const problems: { field: string; problem: string }[] = [];
   if (query.trim() === "") problems.push({ field: "query", problem: "required" });
-  for (const p of checkDatasetDefinition(definition)) {
+  const { columns } = definition;
+  for (const p of [
+    ...checkDatasetDefinition(definition),
+    ...checkCalculatedColumns(columns, currency),
+  ]) {
     problems.push({ field: p.path, problem: p.problem });
   }
   if (problems.length > 0) {
@@ -1206,7 +1218,13 @@ export async function saveVersion(
       });
     }
     const content = contentOf(draft.queryText, draft.definition);
-    assertSavable(content.query, content.definition);
+    const [settings] = hasCalculated(content.definition.columns)
+      ? await tx
+          .select({ currency: workspace.currency })
+          .from(workspace)
+          .where(eq(workspace.id, row.workspaceId))
+      : [];
+    assertSavable(content.query, content.definition, settings?.currency ?? null);
 
     let created = true;
     let version: VersionRow;

@@ -18,6 +18,7 @@ export * from "./nodes";
 export * from "./numbers";
 export * from "./plan";
 export * from "./print";
+export * from "./rows";
 export * from "./running";
 export * from "./schema";
 export * from "./text";

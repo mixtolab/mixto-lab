@@ -20,6 +20,7 @@ import {
   validateDataModelQuestion,
   withOwnColumns,
 } from "@mixto/core/data-model";
+import { accessOverCalculated } from "@mixto/core/formula";
 import { openAccessGate } from "../access";
 import { modelError, questionError } from "./errors";
 import { type LookedBack, lookBack } from "./look-back";
@@ -198,7 +199,11 @@ export function prepare(
       definition,
       dataset,
       columns: new Map(dataset?.definition.columns.map((column) => [column.name, column])),
-      decision: closed ? CLOSED : policy === undefined ? null : decideAccess(policy, subject),
+      decision: closed
+        ? CLOSED
+        : policy === undefined
+          ? null
+          : accessOverCalculated(decideAccess(policy, subject), dataset?.definition.columns ?? []),
       broken: broken.tables.has(name) || dataset === null,
     });
   }

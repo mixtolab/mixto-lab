@@ -18,6 +18,7 @@
  */
 import {
   type CommonType,
+  type QueryParam,
   quoteIdentifier,
   type Row,
   type SourceFormulas,
@@ -39,8 +40,10 @@ type NamedType = Pick<DatasetColumn, "name" | "type">;
 
 /** A saved copy, where the statement reads it. */
 export interface CheckedCopy {
-  /** How a statement names its table. */
+  /** How a statement names its table, or the query over it that delivers its rows. */
   readonly from: string;
+  /** The values of `from`, which goes once in each statement. */
+  readonly params?: readonly QueryParam[] | undefined;
   /** Its columns as they were saved. */
   readonly columns: readonly { readonly name: string; readonly type: CommonType }[];
   /** The columns its published version declares: with them the engine decides what it answers. */
@@ -53,7 +56,7 @@ export interface SummaryCheck {
   readonly summary: CheckedCopy;
   readonly detail: CheckedCopy;
   /** Runs a statement where both tables are, and delivers its rows in their common form. */
-  readonly read: (sql: string) => Promise<readonly Row[]>;
+  readonly read: (sql: string, params?: readonly QueryParam[]) => Promise<readonly Row[]>;
 }
 
 export interface SummaryProblem {
@@ -127,7 +130,7 @@ export async function checkSummary(input: SummaryCheck): Promise<SummaryVerdict>
   // At least one statement: the groups are compared even without figures.
   for (let from = 0; from === 0 || from < figures.length; from += FIGURES_PER_STATEMENT) {
     const some = figures.slice(from, from + FIGURES_PER_STATEMENT);
-    const [row] = await input.read(comparison(input, keys, some));
+    const [row] = await input.read(comparison(input, keys, some), input.detail.params);
     if (row === undefined || row.length !== some.length + 1) {
       throw new AppError("internal", "The comparison of the summary did not answer");
     }
@@ -197,7 +200,7 @@ async function keyOf(
   const { zone } = own.cut;
   if (from === "date") return zone === null ? key(calendarCut(dialect, own, quoted)) : null;
   if (from !== "datetime") return "different";
-  const [range] = await input.read(`SELECT MIN(${quoted}) FROM ${detail.from}`);
+  const [range] = await input.read(`SELECT MIN(${quoted}) FROM ${detail.from}`, detail.params);
   const first = range?.[0] ?? null;
   // Without any value, all its rows go in the group without a date.
   if (first === null) return key(castTo(dialect, "date")("NULL"));
@@ -259,6 +262,7 @@ async function instantCut(
   const universal = fill(dialect, "clock_date", fill(dialect, "instant_clock", quoted, "'UTC'"));
   const rows = await read(
     `SELECT DISTINCT ${universal} AS d FROM ${detail.from} WHERE ${quoted} IS NOT NULL LIMIT ${DAYS_MAX + 1}`,
+    detail.params,
   );
   if (rows.length > DAYS_MAX) throw new TooManyPeriods();
   const level: PeriodLevel = own.cut.grain;

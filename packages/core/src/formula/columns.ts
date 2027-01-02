@@ -6,7 +6,8 @@
  * who only reads that document does not load it.
  */
 import type { AccessDecision } from "../data-access";
-import type { DatasetColumn, DatasetColumnType } from "../datasets";
+import { mergeMeasuredColumns } from "../dataset-schema";
+import { type DatasetColumn, type DatasetColumnType, plainColumn } from "../datasets";
 import { magnitudeOf } from "../format";
 import type { FormulaType } from "./catalog";
 import { type CheckedFormula, checkFormula } from "./check";
@@ -36,6 +37,10 @@ export const queriedColumns = (columns: Columns): DatasetColumn[] =>
 const formulasOf = (columns: Columns): ReadonlyMap<string, FormulaNode> =>
   new Map(columns.flatMap(({ name, formula }) => (formula === undefined ? [] : [[name, formula]])));
 
+/** Whether this dataset has some calculated column. */
+export const hasCalculated = (columns: Columns): boolean =>
+  columns.some((column) => column.formula !== undefined);
+
 /** With each calculated column it names replaced by its formula. */
 function expand(formulas: ReadonlyMap<string, FormulaNode>, name: string, formula: FormulaNode) {
   // The column itself goes in as a name too: that way one that names itself is a cycle from the start.
@@ -61,6 +66,24 @@ export function calculatedColumns(columns: Columns): CalculatedColumn[] {
   });
 }
 
+/** Whether some calculated column, or one of these, gives something else each day (`TODAY`). */
+export function calculatesWithToday(columns: Columns, among?: ReadonlySet<string>): boolean {
+  const asks = (node: FormulaNode): boolean =>
+    node.kind === "call" && (node.fn === "today" || node.args.some(asks));
+  return calculatedColumns(columns).some(
+    ({ name, formula }) => (among === undefined || among.has(name)) && asks(formula),
+  );
+}
+
+/** These columns and the calculated ones that come from any of them. */
+export function withCalculatedFrom(names: Iterable<string>, columns: Columns): Set<string> {
+  const out = new Set(names);
+  // What each one uses already has the other calculated ones in place: one pass over them is enough.
+  const found = calculatedColumns(columns).filter(({ uses }) => uses.some((one) => out.has(one)));
+  for (const { name } of found) out.add(name);
+  return out;
+}
+
 /**
  * The check of the formula of a column against the others of its dataset. `currency` is the one of the
  * workspace: that of an amount that does not say its own.
@@ -82,7 +105,10 @@ export function checkColumnFormula(
       const [found, again] = columns.filter((column) => column.name === named);
       if (found === undefined) return null;
       if (again !== undefined) return "ambiguous";
-      return { type: found.type, magnitude: currency === null ? null : magnitudeOf(found, currency) };
+      return {
+        type: found.type,
+        magnitude: currency === null ? null : magnitudeOf(found, currency),
+      };
     },
     measure: () => null,
     table: () => false,
@@ -128,6 +154,39 @@ export function checkCalculatedColumns(
 }
 
 /**
+ * The columns of a dataset after running its query again: those the query brings now, each with the settings it
+ * had, and the calculated ones, with the type their formula gives over what there is now. `measured` may already
+ * bring the calculated ones: whoever ran it completed the rows.
+ */
+export function measuredWithCalculated(
+  previous: Columns,
+  measured: readonly DatasetColumn[],
+): DatasetColumn[] {
+  const calculated = previous.filter((column) => column.formula !== undefined);
+  const names = new Set(calculated.map(({ name }) => name));
+  const queried = mergeMeasuredColumns(
+    queriedColumns(previous),
+    measured.filter(({ name }) => !names.has(name)),
+  );
+  const columns = [...queried, ...calculated];
+  return [
+    ...queried,
+    ...calculated.map((column): DatasetColumn => {
+      const { name, formula } = column;
+      if (formula === undefined) return column;
+      const checked = checkColumnFormula(columns, { name, formula }, null);
+      // One that no longer fits stays as it was: whoever edits is told, and fixes it.
+      if (!checked.ok) return column;
+      const [now] = mergeMeasuredColumns(
+        [column],
+        [plainColumn(name, calculatedType(checked.type))],
+      );
+      return { ...(now ?? column), formula };
+    }),
+  ];
+}
+
+/**
  * The same decision, also over the calculated columns: each one is as closed as the most closed of those
  * it comes from. It is worked out with the columns that are going to be read, and never saved: whoever
  * marks a column closes what comes out of it too.
@@ -147,21 +206,14 @@ export function accessOverCalculated(
   if (decision === null || (decision.masked.length === 0 && decision.hidden.length === 0)) {
     return decision;
   }
-  const masked = new Set(decision.masked);
-  const hidden = new Set(decision.hidden);
-  const derived: string[] = [];
-  for (const { name, uses } of calculatedColumns(columns)) {
-    if (hidden.has(name)) continue;
-    if (uses.some((one) => hidden.has(one))) {
-      hidden.add(name);
-      masked.delete(name);
-      derived.push(name);
-    } else if (!masked.has(name) && uses.some((one) => masked.has(one))) {
-      masked.add(name);
-      derived.push(name);
-    }
-  }
-  if (derived.length === 0) return decision;
+  const hidden = withCalculatedFrom(decision.hidden, columns);
+  const masked = withCalculatedFrom(decision.masked, columns);
+  for (const name of hidden) masked.delete(name);
+  const before = new Set([...decision.masked, ...decision.hidden]);
+  const closed = [...masked, ...hidden];
+  const derived = closed.filter((name) => !before.has(name));
+  const raised = decision.masked.some((name) => hidden.has(name));
+  if (derived.length === 0 && !raised) return decision;
   return {
     ...decision,
     masked: [...masked].sort(),

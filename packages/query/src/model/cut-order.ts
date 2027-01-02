@@ -54,7 +54,7 @@ async function readOrder(
       select: { kind: "groups", keys: [value], measures: [{ agg: "min", column: order }] },
       keepOrder: false,
     },
-    place.compile(1, table),
+    place.compile(1, table, new Set([column, orderBy])),
     place.dialect,
     null,
   );

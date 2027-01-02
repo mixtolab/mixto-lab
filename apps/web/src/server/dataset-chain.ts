@@ -13,7 +13,13 @@
  *   those copies.
  */
 import { createHash } from "node:crypto";
-import type { ColumnInfo, ConnectorRegistry, SqlDialect } from "@mixto/connectors";
+import {
+  type ColumnInfo,
+  type ConnectorRegistry,
+  type QueryParam,
+  quoteIdentifier,
+  type SqlDialect,
+} from "@mixto/connectors";
 import {
   type AccessDecision,
   type Actor,
@@ -25,6 +31,7 @@ import {
   type AgentSummaryRule,
   AppError,
   can,
+  type DatasetColumn,
   type DatasetColumnType,
   type DatasetDefinition,
   type DatasetReference,
@@ -33,6 +40,7 @@ import {
   isAppError,
   isUuid,
 } from "@mixto/core";
+import { type Calculation, calculateRows, withCalculatedFrom } from "@mixto/core/formula";
 import {
   connection,
   type DatabaseExecutor,
@@ -41,12 +49,19 @@ import {
   datasetVersion,
 } from "@mixto/db";
 import type { MaterializationStore, SavedReadingOwner } from "@mixto/platform";
-import { openAccessGate, type ParsedTemplate, parseTemplate, usedContext } from "@mixto/query";
+import {
+  type CompiledQuery,
+  openAccessGate,
+  type ParsedTemplate,
+  parseTemplate,
+  usedContext,
+} from "@mixto/query";
 import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { type DataReader, datasetAccessDecision, datasetAccessFacts } from "./data-access";
 import type { DatasetUsageProvider } from "./datasets";
-import { currentConnectionStamp, queryContextOf } from "./query-context";
+import { calculationOf, currentConnectionStamp, queryContextOf } from "./query-context";
 import {
+  calculatedCopyRows,
   copyContext,
   copyFingerprint,
   copyTableOf,
@@ -281,7 +296,8 @@ export async function sourceAccess(
 ): Promise<{ whole: boolean; governed: boolean }> {
   // The decision first: it is the one that says whether there is a policy, and with it, whether the
   // columns serve.
-  const access = await datasetAccessDecision(db, actor, target, reader);
+  const { columns } = definition;
+  const access = await datasetAccessDecision(db, actor, { ...target, columns }, reader);
   if (access === null) return { whole: true, governed: false };
   if (access.rows.kind !== "all" || access.masked.length > 0) {
     return { whole: false, governed: true };
@@ -289,9 +305,9 @@ export async function sourceAccess(
   // Without measured columns there is nothing to compare against here: it is compared on reading
   // the copy.
   const fits =
-    definition.columns.length === 0
+    columns.length === 0
       ? !access.positional?.some(({ among }) => among === null)
-      : policyFits(access, definition.columns);
+      : policyFits(access, columns);
   return { whole: fits, governed: true };
 }
 
@@ -318,17 +334,19 @@ const restricted = () =>
     details: { reason: "source_access_restricted" },
   });
 
-/** The columns the policy of an origin leaves out for everyone. */
+/**
+ * The columns the policy of an origin leaves out for everyone, also those calculated with one of them. `columns`:
+ * all those it has.
+ */
 export async function hiddenColumns(
   db: DatabaseExecutor,
   actor: Actor,
   target: ChainTarget,
+  columns: readonly DatasetColumn[],
 ): Promise<string[]> {
   const { policy } = await datasetAccessFacts(db, actor, target);
-  return policy.columns
-    .filter((rule) => rule.class === "hidden")
-    .map((rule) => rule.column)
-    .sort();
+  const hidden = policy.columns.filter((rule) => rule.class === "hidden").map((one) => one.column);
+  return [...withCalculatedFrom(hidden, columns)].sort();
 }
 
 // ── What a copy depends on ───────────────────────────────────────────────────────────
@@ -340,7 +358,18 @@ interface SourceStamp {
   readonly fingerprint: string;
   /** Its hidden columns, in order. */
   readonly hidden: readonly string[];
+  /**
+   * What its calculated columns are worked out with (ADR 0520), if it has any: another zone gives other values. The
+   * day is not here: a copy that asked for today's date keeps the one it was made on, like one that asked its
+   * source.
+   */
+  readonly settings?: readonly [string, number];
 }
+
+const settingsStamp = (calculation: Calculation | null): Pick<SourceStamp, "settings"> =>
+  calculation === null
+    ? {}
+    : { settings: [calculation.settings.timezone, calculation.settings.weekStart] };
 
 /**
  * What was already found out about each dataset in one same walk; `null` if it has no fingerprint.
@@ -361,7 +390,12 @@ function stampOf(sources: readonly SourceStamp[]): string {
     .update(
       JSON.stringify([
         "chain/v1",
-        ordered.map(({ datasetId, fingerprint, hidden }) => [datasetId, fingerprint, hidden]),
+        ordered.map(({ datasetId, fingerprint, hidden, settings }) => [
+          datasetId,
+          fingerprint,
+          hidden,
+          ...(settings === undefined ? [] : [settings]),
+        ]),
       ]),
       "utf8",
     )
@@ -459,7 +493,10 @@ async function sourceStamp(
   const path = new Set([...reading, datasetId]);
   const fingerprint = await fingerprintToday(deps, db, actor, workspaceId, query, path, known);
   if (fingerprint === null) return null;
-  return { datasetId, fingerprint, hidden: await hiddenColumns(db, actor, target) };
+  const columns = query.definition?.columns ?? [];
+  const calculation = await calculationOf({ db, now: deps.now }, workspaceId, columns);
+  const hidden = await hiddenColumns(db, actor, target, columns);
+  return { datasetId, fingerprint, hidden, ...settingsStamp(calculation) };
 }
 
 // ── Publish, move and delete ───────────────────────────────────────────────────────────
@@ -470,7 +507,7 @@ export async function assertSeesWhole(
   actor: Actor,
   target: ChainTarget,
 ): Promise<void> {
-  const access = await datasetAccessDecision(db, actor, target);
+  const access = await datasetAccessDecision(db, actor, { ...target, columns: "published" });
   if (access !== null && (access.rows.kind !== "all" || access.masked.length > 0)) {
     throw new AppError("forbidden", "Not allowed: this dataset has data you cannot see in full", {
       details: { reason: "data_access_restricted" },
@@ -658,7 +695,10 @@ export interface ChainSource {
   readonly name: string;
   readonly datasetId: string;
   readonly copy: SavedCopy;
+  /** The columns of the copy the credential lets read. */
   readonly columns: readonly string[];
+  /** What delivers its rows, with its calculated columns. Its first value goes in that place. */
+  readonly rows: (dialect: SqlDialect, firstParameter: number) => CompiledQuery;
 }
 
 export interface ChainReading {
@@ -750,14 +790,38 @@ export async function chainReading(
         },
       );
     }
-    const access = await datasetAccessDecision(db, actor, { workspaceId, datasetId }, reader);
-    if (access !== null && !policyFits(access, state.copy.described)) throw restricted();
-    const hidden = await hiddenColumns(db, actor, { workspaceId, datasetId });
-    const columns = state.copy.columns.filter((column) => !hidden.includes(column));
-    if (columns.length === 0) throw restricted();
     const { copy } = state;
-    const stamp = { datasetId, fingerprint: copy.fingerprint, hidden };
-    chosen.set(datasetId, { datasetId, copy, columns, stamp });
+    const declared = definition.columns;
+    const origin = { workspaceId, datasetId };
+    const access = await datasetAccessDecision(db, actor, { ...origin, columns: declared }, reader);
+    const calculation = await calculationOf({ db, now: deps.now }, workspaceId, declared);
+    // One that no longer fits what the copy brings is not there: whoever names it finds out.
+    const brought =
+      (calculation === null ? null : calculateRows(copy.described, calculation)?.columns) ??
+      copy.described;
+    if (access !== null && !policyFits(access, brought)) throw restricted();
+    const hidden = new Set(await hiddenColumns(db, actor, origin, declared));
+    const visible = new Set(brought.map(({ name }) => name).filter((name) => !hidden.has(name)));
+    const columns = copy.columns.filter((column) => !hidden.has(column));
+    if (columns.length === 0) throw restricted();
+    const stamp = {
+      datasetId,
+      fingerprint: copy.fingerprint,
+      hidden: [...hidden],
+      ...settingsStamp(calculation),
+    };
+    // Only what the credential reaches: a hidden column is not even named.
+    const reached = {
+      id: copy.id,
+      described: copy.described.filter(({ name }) => !hidden.has(name)),
+    };
+    chosen.set(datasetId, {
+      datasetId,
+      copy,
+      columns,
+      rows: (dialect, first) => calculatedCopyRows(reached, dialect, calculation, visible, first),
+      stamp,
+    });
   }
   const read = [...chosen.values()];
   return {
@@ -773,7 +837,8 @@ export async function chainReading(
     sources: references.flatMap(({ name, datasetId }) => {
       const source = chosen.get(datasetId);
       if (source === undefined) return [];
-      return [{ name, datasetId, copy: source.copy, columns: source.columns }];
+      const { copy, columns, rows } = source;
+      return [{ name, datasetId, copy, columns, rows }];
     }),
     stamp: stampOf(read.map((source) => source.stamp)),
   };
@@ -784,13 +849,19 @@ export async function chainReading(
  * and the dataset text goes whole inside parentheses, with its own `with` and its order.
  */
 export function chainStatement(
-  sql: string,
-  sources: readonly ChainSource[],
-  quote: (name: string) => string,
-): string {
-  const tables = sources.map(
-    (source) =>
-      `${quote(source.name)} as (select ${source.columns.map(quote).join(", ")} from ${quote(copyTableOf(source.copy.id))})`,
-  );
-  return `with ${tables.join(", ")} (\n${sql}\n)`;
+  { sql, params: own }: Pick<CompiledQuery, "sql" | "params">,
+  sources: readonly Pick<ChainSource, "name" | "rows">[],
+  dialect: SqlDialect,
+): CompiledQuery {
+  const before: QueryParam[] = [];
+  const tables = sources.map(({ name, rows }) => {
+    const { sql: table, params } = rows(dialect, own.length + before.length + 1);
+    before.push(...params);
+    return `${quoteIdentifier(dialect, name)} as (${table})`;
+  });
+  return {
+    sql: `with ${tables.join(", ")} (\n${sql}\n)`,
+    // With `?` placeholders, the order of the list is that of the text.
+    params: dialect.parameters.style === "positional" ? [...before, ...own] : [...own, ...before],
+  };
 }

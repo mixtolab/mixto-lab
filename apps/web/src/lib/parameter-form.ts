@@ -10,6 +10,7 @@ import {
   datasetDefinitionSchema,
   RESERVED_PARAMETER_NAMES,
 } from "@mixto/core";
+import { checkCalculatedColumns } from "@mixto/core/formula";
 import { textContextAt } from "./sql-autocomplete";
 
 /** `{{name}}`, or `{{name.from}}` and `{{name.to}}` for the ends of a date range. */
@@ -254,7 +255,9 @@ function problemPath(path: readonly PropertyKey[]): string {
  */
 export function definitionProblems(definition: unknown): DatasetProblem[] {
   const parsed = datasetDefinitionSchema.safeParse(definition);
-  if (parsed.success) return checkDatasetDefinition(parsed.data);
+  if (parsed.success) {
+    return [...checkDatasetDefinition(parsed.data), ...checkCalculatedColumns(parsed.data.columns)];
+  }
   return parsed.error.issues.map((issue) => ({
     path: problemPath(issue.path),
     problem: issue.path.at(-1) === "name" ? "invalid_name" : "invalid_value",

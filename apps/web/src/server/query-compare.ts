@@ -431,7 +431,7 @@ async function compareRows(
     datasetId: string,
     params: unknown,
     requireParameters?: readonly string[],
-    summary?: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect">,
+    summary?: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "pushdownKinds" | "onDialect">,
   ): Promise<Fetched> => {
     // A dataset with a copy has no parameters: nothing of it can be asked with another range.
     if (copy !== null && datasetId === request.datasetId && requireParameters === undefined) {
@@ -499,7 +499,8 @@ async function compareRows(
       workspaceId: actor.workspaceId,
     });
     if (current === null) throw new AppError("forbidden", "Not a member of this workspace");
-    return datasetAccessDecision(deps.db, current, { workspaceId, datasetId });
+    const target = { workspaceId, datasetId, columns: "published" } as const;
+    return datasetAccessDecision(deps.db, current, target);
   };
   const accessBefore =
     published === null ? "" : JSON.stringify(accessKey(await accessOf(request.datasetId)));
@@ -845,9 +846,9 @@ async function compareRows(
       pushdown: NonNullable<QueryRunRequest["pushdown"]>,
       onDialect: NonNullable<QueryRunRequest["onDialect"]>,
     ): Promise<QueryRunResponse> => {
-      const { columns: pushdownColumns } = started.dataset;
+      const { columns: pushdownColumns, kinds: pushdownKinds } = started.dataset;
       const required = require === undefined ? undefined : [require];
-      const summary = { pushdown, pushdownColumns, onDialect };
+      const summary = { pushdown, pushdownColumns, pushdownKinds, onDialect };
       const got = await run(request.datasetId, params, required, summary);
       // Of an open copy everything is the same run.
       if (got.run.runId !== started.run.runId) usedRuns.add(got.run.runId);

@@ -208,6 +208,8 @@ export class SourceBuilder {
   private readonly ownDates = new Map<string, SourceColumnRef>();
   /** Those that, because of what is asked of them, already have a date the connector delivers. */
   private readonly bounded = new Set<string>();
+  /** The columns that are read of the table the question starts from, noted as each one is asked for. */
+  private readonly rootColumns = new Set<string>();
   /** Whether a text of the table the question starts from is read. */
   private readsText = false;
   private readonly flags: Flag[] = [];
@@ -237,10 +239,10 @@ export class SourceBuilder {
     this.own = own;
   }
 
-  /** The query of a table inside the statement. */
-  private embed(table: string, params: QueryParam[]): string {
+  /** The query of a table inside the statement, from which `columns` are read. */
+  private embed(table: string, params: QueryParam[], columns: Iterable<string>): string {
     this.tables.add(table);
-    return this.engine.embed(table, params);
+    return this.engine.embed(table, params, columns);
   }
 
   private next(prefix: string): string {
@@ -355,6 +357,7 @@ export class SourceBuilder {
         return () => `t0.${this.own}_asof`;
       }
       this.fromSummary(column, false);
+      this.rootColumns.add(column);
       return () => this.readOwn(column, "t0");
     }
     this.join(path);
@@ -644,7 +647,10 @@ export class SourceBuilder {
     let source: string;
     // The policy of the rates dataset holds here too: its forbidden rows do not convert.
     if (table.decision !== null) {
-      const compiled = place.compile(params.length + 1, rates.table);
+      const { rows } = table.decision;
+      const policies = rows.kind === "filtered" ? rows.filters.map((one) => one.column) : [];
+      const read = new Set([...fields.map((field) => field.name), ...policies]);
+      const compiled = place.compile(params.length + 1, rates.table, read);
       const wrapped = compilePushdown(
         { filters: [], select: { kind: "rows", fields }, keepOrder: false },
         { sql: compiled.sql, params: [...params, ...compiled.params] },
@@ -654,7 +660,13 @@ export class SourceBuilder {
       params.splice(0, params.length, ...wrapped.params);
       names.splice(0, names.length, "k0", "k1", "k2");
       source = `(\n${wrapped.sql}\n)`;
-    } else source = this.embed(rates.table, params);
+    } else {
+      source = this.embed(
+        rates.table,
+        params,
+        fields.map((field) => field.name),
+      );
+    }
     const [dateRef = "", currencyRef = "", valueRef = ""] = names.map((name) => `x.${name}`);
     const rowDate = this.read(dateType, dateRef);
     let day = rowDate;
@@ -711,7 +723,10 @@ export class SourceBuilder {
     const source =
       root.kind === "table" && root.summary
         ? this.summarySql(root.table, root.summary, params)
-        : this.embed(root.table, params);
+        : this.embed(root.table, params, [
+            ...this.rootColumns,
+            ...(root.kind === "snapshot" ? [root.date, ...root.key] : []),
+          ]);
     const where = compared.length === 0 ? [] : [conditionsSql(compared, "x", params, dialect)];
     if (root.kind === "table") {
       const only = where.length === 0 ? "" : `\nWHERE ${where.join(" AND ")}`;
@@ -800,7 +815,10 @@ export class SourceBuilder {
       ([detail, own]) => `${read(own.column)} AS ${this.quoted(detail)}`,
     );
     const counts = [...this.counts].map(([column, name]) => `${read(column)} AS ${name}`);
-    const source = this.engine.embedSummary(pick, table, params);
+    const source = this.engine.embedSummary(pick, table, params, [
+      ...[...pick.columns.values()].map((own) => own.column),
+      ...this.counts.keys(),
+    ]);
     return `(\nSELECT ${[...columns, ...counts].join(", ")}\nFROM ${source} AS s\n)`;
   }
 
@@ -907,7 +925,9 @@ export class SourceBuilder {
     }
 
     const selected = [...join.columns].map(([column, name]) => `${read(column)} AS ${name}`);
-    const source = this.embed(join.table, params);
+    const since = validity === undefined || reverse ? [] : [validity.since, validity.until];
+    const moment = validity === undefined || !reverse ? [] : [validity.at.column];
+    const source = this.embed(join.table, params, [...join.columns.keys(), ...since, ...moment]);
     const inner = `SELECT ${[...selected, ...bounds].join(", ")}\nFROM ${source} AS x`;
     const keyNames = new Set(keys.map((column) => join.columns.get(column) ?? ""));
     const names = [...join.columns.values()];
@@ -978,7 +998,7 @@ export class SourceBuilder {
     const read = (column: string) =>
       this.read(engine.columnType(spec.table, column), `x.${this.quoted(column)}`);
     const selected = [...calendar.columns].map(([column, name]) => `${read(column)} AS ${name}`);
-    const source = this.embed(spec.table, params);
+    const source = this.embed(spec.table, params, [spec.dayColumn, ...calendar.columns.keys()]);
     const keyed = read(spec.dayColumn);
     const rows = `SELECT ${[`${keyed} AS d`, ...selected].join(", ")}\nFROM ${source} AS x`;
     const table2 = this.markedSql(rows, ["d"], [...calendar.columns.values()]);

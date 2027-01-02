@@ -366,6 +366,7 @@ export async function editorDatasets(
     const raw = definitions.get(d.version);
     if (raw === undefined) return [];
     const definition = datasetDefinitionDocument.parse(raw).value;
+    const closed = kept(d.id, definition.columns);
     return [
       {
         id: d.id,
@@ -381,7 +382,7 @@ export async function editorDatasets(
             unit,
             ...(currency ? { currency } : {}),
             ...(dateUnit ? { dateUnit } : {}),
-            ...(kept(d.id, name) ? { hidden: true } : {}),
+            ...(closed.has(name) ? { hidden: true } : {}),
           }),
         ),
         source:
@@ -452,12 +453,13 @@ export async function editorModels(
   const columns = new Map(
     [...datasets].map(([id, one]) => [id, one.published?.definition.columns ?? []]),
   );
+  const closed = new Map([...columns].map(([id, all]) => [id, kept(id, all)]));
   return readable.map(({ id, name, model }) => ({
     id,
     name,
     fields: modelFields(model, columns, order).map((field) =>
       (field.columns ?? []).some(({ table, column }) =>
-        kept(model.tables[table]?.datasetId ?? "", column),
+        closed.get(model.tables[table]?.datasetId ?? "")?.has(column),
       )
         ? { ...field, hidden: true }
         : field,

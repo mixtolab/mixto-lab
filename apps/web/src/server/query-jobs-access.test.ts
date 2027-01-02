@@ -1026,7 +1026,8 @@ describe("los rodeos propios de la cola", () => {
       published(protectedWhole),
     );
     expect((await rowOf(jobId)).requestVersion).toBe(QUERY_JOB_REQUEST_VERSION);
-    // It went up from 4 to 5 with the page it is asked through (ADR 0183).
-    expect(QUERY_JOB_REQUEST_VERSION).toBe(5);
+    // It went up from 4 to 5 with the page it is asked through (ADR 0183), and from 5 to 6 with the calculated
+    // columns of what runs (ADR 0520).
+    expect(QUERY_JOB_REQUEST_VERSION).toBe(6);
   });
 });

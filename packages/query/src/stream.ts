@@ -25,6 +25,7 @@ import { AppError } from "@mixto/core";
 import type { CompiledQuery } from "./compile";
 import {
   BATCH_ROWS,
+  type CalculatedRows,
   CLOSE_GRACE_MS,
   cancelledError,
   closeWithin,
@@ -58,6 +59,8 @@ export interface StreamOptions {
   readonly elapsedMs?: number | undefined;
   /** The clock, in milliseconds. For tests. */
   readonly now?: (() => number) | undefined;
+  /** What completes each row with the calculated columns of the dataset (`calculateRows`, ADR 0520). */
+  readonly calculate?: ((columns: readonly ColumnInfo[]) => CalculatedRows | null) | undefined;
 }
 
 /** What whoever saves receives. */
@@ -150,6 +153,7 @@ export async function streamQuery<T>(
     const reading = await untilAborted(opening, signal);
     cursor = reading;
     const types = checkColumns(reading.columns);
+    const calculation = options.calculate?.(reading.columns) ?? null;
 
     let finished = false;
     const batches = (async function* (): AsyncGenerator<readonly Row[]> {
@@ -157,7 +161,10 @@ export async function streamQuery<T>(
         const batch: unknown = await untilAborted(reading.next(), signal);
         if (batch === null) break;
         if (!Array.isArray(batch)) throw invalidResult("batch");
-        const checked = batch.map((row: unknown) => checkRow(row, types));
+        const checked = batch.map((row: unknown) => {
+          const read = checkRow(row, types);
+          return calculation === null ? read : calculation.complete(read);
+        });
         rows += checked.length;
         if (rows > limits.maxRows) throw tooManyRowsError(limits.maxRows);
         const read = reported(reading.stats().bytesRead);
@@ -169,7 +176,8 @@ export async function streamQuery<T>(
       }
       finished = true;
     })();
-    const value = await consume({ columns: reading.columns, batches, signal });
+    const columns = calculation?.columns ?? reading.columns;
+    const value = await consume({ columns, batches, signal });
     // Saving only a part and giving it as whole would be another figure.
     if (!finished) {
       throw new AppError("internal", "The result was not read to its end", {

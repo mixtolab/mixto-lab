@@ -10,13 +10,15 @@
 
 import { quoteIdentifier } from "@mixto/connectors";
 import { AppError, type DatasetDefinition, materializationColumnsDocument } from "@mixto/core";
+import { calculateRows } from "@mixto/core/formula";
 import { datasetCopy } from "@mixto/db";
 import type { LoadedTable } from "@mixto/platform";
 import { checkSummary } from "@mixto/query/model";
 import { and, eq } from "drizzle-orm";
 import { type ChainTarget, publishedQuery } from "./dataset-chain";
+import { calculationOf } from "./query-context";
 import type { CopySource } from "./query-run";
-import { copyTableOf } from "./saved-copy";
+import { calculatedCopyRows, copyTableOf } from "./saved-copy";
 import type { SavedDatasetDeps } from "./saved-datasets";
 
 /**
@@ -68,15 +70,32 @@ export async function summaryCheckOf(
       details: { reason: "saved_copy_gone", table },
     });
   }
-  const saved = materializationColumnsDocument.parse(copy.columns).value.columns;
+  const described = materializationColumnsDocument.parse(copy.columns).value.columns;
+  // The summary read the detail with its calculated columns (`chainReading`): it is compared with the same ones.
+  const calculation = await calculationOf(deps, workspaceId, detail.columns);
+  const rows = { id: input.copyId, described };
+  const named = new Set(
+    summaryOf.columns.flatMap((one) => (one.source === null ? [] : [one.source])),
+  );
+  const calculated =
+    calculation === null
+      ? []
+      : (calculateRows(described, calculation)?.columns ?? []).filter(({ name }) =>
+          detail.columns.some((one) => one.name === name && one.formula !== undefined),
+        );
+  const reads = calculated.some(({ name }) => named.has(name));
+  const from = reads
+    ? calculatedCopyRows(rows, store.dialect, calculation, named, 1)
+    : { sql: quoteIdentifier(store.dialect, table), params: [] };
   return async (loaded) => {
     const verdict = await checkSummary({
       dialect: store.dialect,
       summaryOf,
       summary: { from: loaded.from, columns: loaded.columns, published: columns },
       detail: {
-        from: quoteIdentifier(store.dialect, table),
-        columns: saved,
+        from: reads ? `(${from.sql}) as detail` : from.sql,
+        params: from.params,
+        columns: [...described, ...calculated],
         published: detail.columns,
       },
       read: loaded.read,
