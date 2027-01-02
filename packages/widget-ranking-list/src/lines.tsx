@@ -71,6 +71,13 @@ const BAR: Readonly<Record<BarPlace, string>> = {
   behind: "col-start-3 col-end-5 self-stretch py-0.5 pr-1 pl-1.5",
   none: "hidden",
 };
+/** With the name over its figures, the bar goes behind it from edge to edge, or beside the figures. */
+const BAR_BELOW: Readonly<Record<BarPlace, string>> = {
+  auto: "col-start-3 col-end-10 row-start-1 self-stretch py-0.5 pl-1.5",
+  beside: "col-start-3 col-end-5 row-start-2 h-5",
+  behind: "col-start-3 col-end-10 row-start-1 self-stretch py-0.5 pl-1.5",
+  none: "hidden",
+};
 /** How strong each bar is: behind a name it has to let it be read. */
 const STRENGTH: Readonly<Record<BarPlace, { readonly strong: string; readonly soft: string }>> = {
   auto: {
@@ -99,16 +106,26 @@ const LONG = 14;
 const TRIED = 3;
 const PLACED = {
   beside: {
+    figure: FIGURE,
     value: "",
     change: `${FIGURE} col-start-7`,
     changeHead: `${FIGURE} col-start-7`,
     all: "row-start-1",
   },
   under: {
+    figure: FIGURE,
     value: "self-end @cell-xl:self-center",
     change: `${WRITTEN} col-start-5 row-start-2 self-start @max-cell-xl:text-caption @cell-xl:col-start-7 @cell-xl:row-start-1 @cell-xl:self-center`,
     changeHead: `${FIGURE} col-start-3 col-end-5 @cell-xl:col-start-7 @cell-xl:col-end-8`,
     all: "row-start-1 row-end-3 @cell-xl:row-end-2",
+  },
+  /** The name alone in the first line, and every figure in the second. */
+  below: {
+    figure: `${WRITTEN} row-start-2`,
+    value: "",
+    change: `${WRITTEN} col-start-7 row-start-2`,
+    changeHead: `${FIGURE} col-start-7`,
+    all: "row-start-1",
   },
 } as const;
 /** What only goes when there is room for it. */
@@ -148,10 +165,10 @@ function Widest({
 }
 
 /**
- * What a line gives way to so as not to break a word, in this order: the change goes from beside the
- * value to under it, and then the place leaves, which the order of the lines already says.
+ * How a line is laid out so as not to break a word, in this order: the change beside the value, under
+ * it, and then all the figures below the name, which has the whole line for itself.
  */
-type Room = "beside" | "under" | "bare";
+type Room = "beside" | "under" | "below";
 
 /**
  * How much room a line has: `null`, until it is seen. What it would take is drawn out of sight with
@@ -168,10 +185,9 @@ function useRoom() {
       needed.querySelector<HTMLElement>(`[data-part="${part}"]`)?.offsetWidth ?? 0;
     const measure = () => {
       const left = cell.clientWidth - needed.offsetWidth;
-      // Under the value, only what is wider of the two takes room. Without room for that either, the
-      // number of its place goes, and the air between the name and the figures, which have their own.
+      // Under the value, only what is wider of the two takes room.
       const under = left + Math.min(wide("value"), wide("change"));
-      setRoom(left >= 0 ? "beside" : under >= 0 ? "under" : "bare");
+      setRoom(left >= 0 ? "beside" : under >= 0 ? "under" : "below");
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -332,11 +348,10 @@ export function Lines({
   const longest = Math.max(...written.map(({ value, change }) => value.length + change.length));
   const { line, room } = useRoom();
   const fits = room === null ? longest <= LONG : room === "beside";
-  const placed = PLACED[percent && !fits ? "under" : "beside"];
-  const showPlace = chosen.showPosition && room !== "bare";
-  const hasMoves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
-  const moves = hasMoves && showPlace;
-  const named = `${NAME[chosen.barPlace]} ${INSET[chosen.barPlace][showPlace ? "placed" : "alone"]} ${placed.all}`;
+  const below = room === "below";
+  const placed = PLACED[below ? "below" : percent && !fits ? "under" : "beside"];
+  const moves = chosen.showPosition && chosen.showMoved && entries.some(({ moved }) => moved);
+  const named = `${below ? "col-start-3 col-end-10" : NAME[chosen.barPlace]} ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]} ${placed.all}`;
 
   const mark = (entry: Entry): ReactNode => {
     const row = main.rows[entry.at] ?? [];
@@ -388,16 +403,16 @@ export function Lines({
     const tone = FIGURE_TONES[toned && said ? said.tone : "quiet"];
     return (
       <>
-        <td className={`${FIGURE} ${placed.value} col-start-5`}>
+        <td className={`${placed.figure} ${placed.value} col-start-5`}>
           {size === null ? null : say.value(all?.value)}
         </td>
         {detail ? <td className={`${ROOMY} col-start-6 row-start-1`} /> : null}
         {percent ? <td className={`${placed.change} ${tone}`}>{said?.main}</td> : null}
         {both ? (
-          <td className={`${FIGURE} ${ROOMIER} ${tone} col-start-8`}>{said?.other}</td>
+          <td className={`${placed.figure} ${ROOMIER} ${tone} col-start-8`}>{said?.other}</td>
         ) : null}
         {share ? (
-          <td className={`${FIGURE} ${ROOMY} col-start-9 text-muted-foreground`}>
+          <td className={`${placed.figure} ${ROOMY} col-start-9 text-muted-foreground`}>
             {size === null || total === null ? null : write.share(size / total)}
           </td>
         ) : null}
@@ -447,7 +462,7 @@ export function Lines({
         <div aria-hidden="true" className="invisible absolute inset-x-0 h-0 overflow-hidden">
           <div ref={line} className="flex w-max px-card text-body">
             {chosen.showPosition ? <i className="min-w-5" /> : null}
-            {hasMoves ? <i className="min-w-6" /> : null}
+            {moves ? <i className="min-w-6" /> : null}
             <span
               className={`flex gap-2 pr-3 ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]}`}
             >
@@ -487,7 +502,7 @@ export function Lines({
             <tr
               className={`${LINE} min-h-7 border-b-(length:--mx-border-thin) [&>th]:font-regular`}
             >
-              {showPlace ? (
+              {chosen.showPosition ? (
                 <th scope="col" className={`col-start-1 p-0 ${placed.all}`}>
                   <span className="sr-only">{t("place")}</span>
                 </th>
@@ -561,7 +576,7 @@ export function Lines({
                     onPointerDown={() => setPointed(entry.at)}
                     className={`${LINE} ${height} hover:bg-muted/60 data-lit:bg-primary/10`}
                   >
-                    {showPlace ? (
+                    {chosen.showPosition ? (
                       <td
                         className={`numeric col-start-1 min-w-5 p-0 text-right text-caption text-muted-foreground ${placed.all}`}
                       >
@@ -587,7 +602,7 @@ export function Lines({
                     ) : null}
                     <th
                       scope="row"
-                      className={`relative z-1 flex min-w-0 items-center gap-2 py-1 text-left font-regular ${room === "bare" ? "pr-0" : "pr-3"} ${named}`}
+                      className={`relative z-1 flex min-w-0 items-center gap-2 py-1 text-left font-regular ${below ? "pr-0" : "pr-3"} ${named}`}
                     >
                       {mark(entry)}
                       <span className="min-w-0 break-words">{nameOf(entry)}</span>
@@ -595,7 +610,7 @@ export function Lines({
                     {withBar ? (
                       <td
                         aria-hidden="true"
-                        className={`min-w-0 p-0 ${placed.all} ${BAR[chosen.barPlace]}`}
+                        className={`min-w-0 p-0 ${below ? BAR_BELOW[chosen.barPlace] : `${placed.all} ${BAR[chosen.barPlace]}`}`}
                       >
                         <LineBar
                           entry={entry}
@@ -608,11 +623,11 @@ export function Lines({
                         />
                       </td>
                     ) : null}
-                    <td className={`${FIGURE} ${placed.value} col-start-5 font-emphasis`}>
+                    <td className={`${placed.figure} ${placed.value} col-start-5 font-emphasis`}>
                       {say.value(own.values[entry.at])}
                     </td>
                     {detail ? (
-                      <td className={`${FIGURE} ${ROOMY} col-start-6 text-muted-foreground`}>
+                      <td className={`${placed.figure} ${ROOMY} col-start-6 text-muted-foreground`}>
                         {detail.text(entry.at)}
                       </td>
                     ) : null}
@@ -625,10 +640,12 @@ export function Lines({
                       </td>
                     ) : null}
                     {both ? (
-                      <td className={`${FIGURE} ${ROOMIER} ${tone} col-start-8`}>{change.other}</td>
+                      <td className={`${placed.figure} ${ROOMIER} ${tone} col-start-8`}>
+                        {change.other}
+                      </td>
                     ) : null}
                     {share ? (
-                      <td className={`${FIGURE} ${ROOMY} col-start-9 text-muted-foreground`}>
+                      <td className={`${placed.figure} ${ROOMY} col-start-9 text-muted-foreground`}>
                         {total === null ? null : write.share((entry.value ?? 0) / total)}
                       </td>
                     ) : null}

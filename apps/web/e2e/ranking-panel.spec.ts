@@ -206,12 +206,15 @@ test("in a narrow place no name is broken in two and no figure goes past the edg
         const [value, change] = [...(rows[0]?.querySelectorAll("td:not([aria-hidden])") ?? [])]
           .slice(-2)
           .map((one) => one.getBoundingClientRect());
-        return { broken, past, under: (change?.top ?? 0) >= (value?.bottom ?? 0) - 1 };
+        const name = rows[0]?.querySelector("th")?.getBoundingClientRect();
+        const below = (value?.top ?? 0) >= (name?.bottom ?? 0) - 1;
+        const under = (change?.top ?? 0) >= (value?.bottom ?? 0) - 1;
+        return { broken, past, place: below ? "below" : under ? "under" : "beside" };
       });
       expect(seen, `at ${width}`).toMatchObject({ broken: [], past: 0 });
-      placed.add(seen.under ? "under" : "beside");
+      placed.add(seen.place);
     }).toPass({ timeout: 5000 });
   }
-  // Where it fits it goes beside, and only where it does not, under.
-  expect([...placed].toSorted()).toEqual(["beside", "under"]);
+  // Where it fits it goes beside; where it does not, under, and only then the name takes the line.
+  expect([...placed].toSorted()).toEqual(["below", "beside", "under"]);
 });
