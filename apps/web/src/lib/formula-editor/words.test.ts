@@ -1,7 +1,7 @@
 import type { FormulaNode } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
 import { writtenAs } from "./assist";
-import { type FormulaVocabulary, formulaWords, type NamedColumn } from "./words";
+import { type FormulaVocabulary, formulaWords, type NamedColumn, tableWords } from "./words";
 
 const column = (
   name: string,
@@ -205,5 +205,32 @@ describe("lo que se toca en la lista", () => {
     expect(writtenAs(zone, "cut")).toBe("[Zona]");
     expect(writtenAs(rows, "figure")).toBe("COUNTROWS([Mediciones])");
     expect(writtenAs(rows, "table")).toBe("[Mediciones]");
+  });
+});
+
+describe("una fórmula sobre las columnas de una sola tabla", () => {
+  const own = tableWords([
+    column("lluvia_mm", "Lluvia"),
+    column("codigo", "Código"),
+    column("zona", "Código"),
+    column("raro", "Con ] dentro"),
+  ]);
+
+  it("se lee con el nombre que se ve y se guarda con el de adentro", () => {
+    const parsed = own.read("[Lluvia] * 2");
+    expect(parsed.ok && own.write(parsed.formula)).toBe("[Lluvia] * 2");
+    expect(parsed.ok && parsed.formula).toMatchObject({ args: [{ name: "lluvia_mm" }, {}] });
+    // The one inside also works: it is the one of its query.
+    expect(own.read("[lluvia_mm] * 2")).toMatchObject({ formula: parsed.ok && parsed.formula });
+  });
+
+  it("dos que se llaman igual se escriben distinto, y vuelven a ser las mismas", () => {
+    for (const name of ["codigo", "zona", "raro"]) {
+      const formula: FormulaNode = { kind: "column", name };
+      const parsed = own.read(own.write(formula));
+      expect(parsed.ok && parsed.formula).toEqual(formula);
+    }
+    expect(own.column("codigo")?.insert).not.toBe(own.column("zona")?.insert);
+    expect(own.column("otra")).toBeNull();
   });
 });

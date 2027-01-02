@@ -774,7 +774,7 @@ describe("looking only at some of its rows", () => {
         const at = KINDS.indexOf(name);
         const column = columns[at];
         if (column === undefined) throw new Error(`No está ${name}`);
-        const sketch = sketchOf(rows, at, column.type, { timeZone });
+        const sketch = sketchOf(rows.length, (row) => rows[row]?.[at], column.type, { timeZone });
         const bars = sketch.kind === "range" ? sketch.bars.length : barsIn(sketch);
         expect(bars).toBeGreaterThan(1);
         for (const [first, last] of [
@@ -784,7 +784,7 @@ describe("looking only at some of its rows", () => {
         ] as const) {
           const chosen = lookAt(at, column, sketch, [first, last]);
           if (chosen === null) throw new Error(`Nada que mirar en ${name}`);
-          const seen = [...rowsLooked(rows, [chosen])]
+          const seen = [...rowsLooked({ columns, rows }, [chosen])]
             .map((row) => JSON.stringify(rows[row]))
             .sort();
           const said = JSON.stringify(chosen.of);

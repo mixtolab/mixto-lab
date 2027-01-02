@@ -1,6 +1,6 @@
 # 0520. A table has columns calculated with a formula
 
-Date: 2027-01-02. Status: accepted. It uses the formula language ([ADR 0228](0228-formula-language.md)) and it is what
+Date: 2027-01-02. Status: accepted. It uses the formula language ([ADR 0228](0228-formula-language-contract.md)) and it is what
 [issue 229](https://github.com/mixtolab/mixto-lab/issues/229) asks for.
 
 ## Context
@@ -33,6 +33,32 @@ filters, the other tables and the agents have to find it as one more.
   where whoever asks writes the formula: this one is written by whoever writes the query of the table, which also
   runs over every row. Without the barrier, the source uses its indexes.
 
+- **A whole chain is as closed as its most closed link.** What a formula names decides it, not what is left once the others are
+  written inside it: a column made from a protected one that nothing else shows is protected too. The panel that closes columns
+  says which one it comes from and does not offer to leave it more open.
+- **What is missing closes only what uses it.** If the query stops bringing a column, brings two with its name or changes its
+  type, the calculated ones that use it are not delivered and the rest of the table is. The editor does not save them like that:
+  it says which ones they are and goes to them. If the query brings one with the same name, the calculated one is the one that counts.
+- **The saved copy of a table keeps only what its query brought.** Its calculated columns are worked out on reading it, so
+  changing a formula does not ask for another copy. When another table or a summary is made from it, what it uses is calculated and
+  kept with the rest. The fingerprint of those takes in the time zone and the first day of the week, but only if something is calculated. A
+  formula with `TODAY()` stays with the day of the copy there, and a summary made with one is not offered to a model.
+
+### On screen
+
+- **The editor works the rows out on its own side**, when each one is looked at, over what it had already read. A formula gives its
+  values while it is written, without asking the source, and with the same function the server uses
+  (`columnCalculations`, in the core). The answer of a query says which columns are calculated, so they are not taken for its own.
+- **Looking for rows in the whole table by a calculated column is done by the source**, with the draft saved first. Keeping only
+  the rows that are looked at writes their condition in the query, so it is not offered by a calculated one: the query does not know it.
+- **A column is a sentence before it is a formula**: two columns and an operation, bands, a part of a date, two texts, what goes in the
+  empty ones. Each sentence writes a formula and is read back from it; what does not fit in one is opened as text. What someone chose of how
+  it is seen stays when the formula changes, and what nobody chose follows it.
+- **A ratio of each row is not added up.** Instead, the editor offers the measure that gives the right total and takes it to the
+  model, with its formula already written over the columns of the query.
+- **Whether figures come from a division is said by the engine** (`divided`), also through a model, so that a widget writes them
+  with the same decimals without reading the formula.
+
 ## Options that were left out
 
 - Writing the formula inside the SQL of the query. It would lose the structure: neither its access nor the editor could be
@@ -41,3 +67,6 @@ filters, the other tables and the agents have to find it as one more.
   another column.
 - Calculating it always in the source, also to list rows. A query that is not accepted inside another one (two columns with the
   same name, a `show`) would stop working, and the line an error names would be another.
+- Keeping the calculated columns in the saved copy. Every change of a formula would ask for reading the source again.
+- Steps one after another, as other tools do to clean a table, and columns brought from another table. The query does the first
+  and a model the second; they would be two more ways of saying the same.

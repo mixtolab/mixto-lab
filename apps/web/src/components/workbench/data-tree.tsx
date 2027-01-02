@@ -369,6 +369,7 @@ export function TreeRow({
         measure={measure}
         set={set}
         note={row.note}
+        calculated={row.calculated === true}
         className={inUse ? "text-primary" : "text-muted-foreground"}
       />
       <span className="min-w-0 flex-1 truncate">{row.label}</span>

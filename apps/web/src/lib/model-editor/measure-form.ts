@@ -12,6 +12,7 @@ import {
   isFormulaMeasure,
 } from "@mixto/core/data-model";
 import { namesIn, parseFormula, printFormula } from "@mixto/core/formula";
+import type { NewMeasure } from "../model-map/address";
 
 export const AGGREGATIONS = [
   "sum",
@@ -89,6 +90,23 @@ export function emptyMeasureForm(model: DataModel, currency: string | undefined)
     moneyColumn: "",
   };
 }
+
+/** One that is started with what was said of it in another place. */
+export const startedMeasureForm = (
+  model: DataModel,
+  currency: string | undefined,
+  started: NewMeasure | undefined,
+): MeasureForm => ({
+  ...emptyMeasureForm(model, currency),
+  ...(started === undefined
+    ? {}
+    : {
+        label: started.name,
+        mode: "formula",
+        formula: started.formula,
+        ...(started.percent ? { format: "percent" } : {}),
+      }),
+});
 
 export function measureForm(
   model: DataModel,

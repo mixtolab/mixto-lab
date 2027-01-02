@@ -217,6 +217,17 @@
     transform: translateY(8px);
   }
 }
+/* The values of a column that was just calculated come in from the first row down (ADR 0520). `--at`: which one. */
+@utility value-arrives {
+  animation: value-arrives var(--mx-duration-slow) var(--mx-ease-arrive) backwards;
+  animation-delay: calc(var(--mx-duration-slow) * 0.05 * var(--at, 0));
+}
+@keyframes value-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 @utility border-b-thick {
   border-bottom-style: var(--tw-border-style, solid);
   border-bottom-width: var(--mx-border-thick);

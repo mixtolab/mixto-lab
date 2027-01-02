@@ -23,7 +23,12 @@ import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/wor
 import { createDatasetClient } from "@/lib/dataset-client";
 import { createModelClient } from "@/lib/model-client";
 import { removeMeasure, removeRelation, removeSet, withSet } from "@/lib/model-editor/document";
-import { emptyMeasureForm, type MeasureForm, measureForm } from "@/lib/model-editor/measure-form";
+import {
+  emptyMeasureForm,
+  type MeasureForm,
+  measureForm,
+  startedMeasureForm,
+} from "@/lib/model-editor/measure-form";
 import type { ModelDataset } from "@/lib/model-editor/types";
 import type { ModelPlace } from "@/lib/model-map/address";
 import {
@@ -184,7 +189,11 @@ export function ModelEditor({
     if (Object.keys(model.tables).length === 0) return { kind: "bring" };
     if (place?.kind === "calendar" || place?.kind === "history") return { kind: place.kind };
     return place?.kind === "new-measure"
-      ? { kind: "measure", name: null, initial: emptyMeasureForm(model, environment.currency) }
+      ? {
+          kind: "measure",
+          name: null,
+          initial: startedMeasureForm(model, environment.currency, place.measure),
+        }
       : null;
   });
   // There is always something chosen while there is something measured: what most pages ask for.

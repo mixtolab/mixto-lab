@@ -8,6 +8,7 @@ import {
   Lock,
   type LucideIcon,
   Sigma,
+  SquareFunction,
   SquaresIntersect,
   ToggleLeft,
   Type,
@@ -32,6 +33,7 @@ export function DataGlyph({
   type,
   measure = false,
   set = false,
+  calculated = false,
   note = null,
   className = "",
 }: {
@@ -40,6 +42,8 @@ export function DataGlyph({
   measure?: boolean;
   /** Who is in both periods (ADR 0430). */
   set?: boolean;
+  /** A column that is calculated from others of its table (ADR 0520). */
+  calculated?: boolean;
   note?: RowNote | null;
   className?: string;
 }) {
@@ -52,6 +56,8 @@ export function DataGlyph({
           ? Sigma
           : set
             ? SquaresIntersect
-            : TYPES[type];
+            : calculated
+              ? SquareFunction
+              : TYPES[type];
   return <Icon aria-hidden className={`size-3.5 shrink-0 ${className}`} />;
 }

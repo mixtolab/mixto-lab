@@ -40,8 +40,8 @@ export function Segmented<Value extends string>({
           className={`${wide ? "flex-auto whitespace-nowrap" : ""} h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
             value === option.value
               ? "bg-surface text-surface-foreground shadow-raised"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
+              : "text-muted-foreground enabled:hover:text-foreground"
+          } disabled:opacity-50`}
           onClick={() => onChange(option.value)}
         >
           {option.icon ? (

@@ -6,7 +6,7 @@
  */
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
-import { type TableRows, useLooks } from "@/components/datasets/use-looks";
+import { useLooks } from "@/components/datasets/use-looks";
 import {
   type Brought,
   type Joinable,
@@ -16,6 +16,7 @@ import {
 } from "@/lib/bring/api";
 import { type BringStart, createBringClient } from "@/lib/bring/client";
 import { type ApiFailure, createDatasetClient } from "@/lib/dataset-client";
+import type { TableRows } from "@/lib/dataset-table/table-rows";
 import { useAnswer } from "./use-answer";
 
 /** How long it waits for the rest of what is being written. */
@@ -256,6 +257,8 @@ export function useBring({
       if ("connectionId" in next) setOpenSource(next.connectionId);
     },
     seen,
+    /** Its rows, when they were read. */
+    read,
     /** Which of its rows are being looked at: it changes nothing of what is brought. */
     looks,
     /** The person asks for its rows, even if it costs. */

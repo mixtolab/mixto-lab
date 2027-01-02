@@ -372,7 +372,7 @@ export async function editorDatasets(
         id: d.id,
         name: d.name,
         columns: definition.columns.map(
-          ({ name, type, label, role, format, decimals, currency, unit, dateUnit }) => ({
+          ({ name, type, label, role, format, decimals, currency, unit, dateUnit, formula }) => ({
             name,
             type,
             label,
@@ -382,6 +382,7 @@ export async function editorDatasets(
             unit,
             ...(currency ? { currency } : {}),
             ...(dateUnit ? { dateUnit } : {}),
+            ...(formula ? { calculated: true } : {}),
             ...(closed.has(name) ? { hidden: true } : {}),
           }),
         ),

@@ -22,6 +22,7 @@ import {
   errorKey,
   type ReadConfirmationAsk,
 } from "@/lib/dataset-client";
+import { datetimesSeen } from "@/lib/dataset-table/looking";
 import { shownColumns } from "@/lib/dataset-table/table-data";
 import { exampleOf } from "@/lib/dataset-table/write-value";
 import { workspaceHref } from "@/lib/nav";
@@ -146,6 +147,7 @@ export function DatasetView({
               source: "published",
               params: read.params,
               looks,
+              datetimes: answer === null ? {} : datetimesSeen(answer),
               skipDateReview: true,
               ...(confirmRead === undefined ? {} : { confirmRead }),
             },
@@ -380,10 +382,9 @@ export function DatasetView({
           {answer !== null && looks.base !== null ? (
             <div className={`h-full ${reading || looks.seeking ? "opacity-50" : ""}`}>
               <ResultsGrid
-                columns={looks.base.columns}
+                table={looks.base}
                 shown={shown}
-                rows={looks.base.rows}
-                sample={answer.rows}
+                sample={answer}
                 looks={looks}
                 environment={environment}
                 selected={selected}
@@ -413,7 +414,11 @@ function SeenColumn({ column, example }: { column: DatasetColumn; example: strin
   return (
     <StripLine>
       <div className="flex shrink-0 items-center gap-2">
-        <DataGlyph type={column.type} className="size-4 text-primary" />
+        <DataGlyph
+          type={column.type}
+          calculated={column.formula !== undefined}
+          className="size-4 text-primary"
+        />
         <span className="max-w-60 truncate font-strong">{column.label ?? column.name}</span>
         {column.label === null || column.label === column.name ? null : (
           <span className="max-w-40 truncate font-mono text-caption text-muted-foreground">

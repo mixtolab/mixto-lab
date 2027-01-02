@@ -309,4 +309,30 @@ describe("pantalla de las clases de columna", () => {
     expect(html).not.toContain("Resumen de ventas");
     expect(html).not.toContain("tiene datos protegidos");
   });
+
+  it("una calculada no queda más abierta que las que usa, y dice por cuál", () => {
+    const formula = {
+      kind: "call" as const,
+      fn: "multiply" as const,
+      args: [
+        { kind: "column" as const, name: "monto" },
+        { kind: "value" as const, type: "integer" as const, value: "2" },
+      ],
+    };
+    const draft = [
+      col("id"),
+      { name: "monto", type: "decimal" as const, label: "Monto vendido" },
+      { name: "doble", type: "decimal" as const, label: "El doble", formula },
+    ];
+    const open = render(form(sheetOf(), draft));
+    expect(open).not.toContain("con la que se calcula");
+    const closed = render(
+      form(sheetOf(), draft, { choices: new Map([["monto", "sensitive" as const]]) }),
+    );
+    expect(closed).toContain("como Monto vendido, con la que se calcula");
+    const select = closed.slice(closed.indexOf('aria-label="Quién ve doble"'));
+    expect(select.slice(0, select.indexOf("</select>"))).toMatch(
+      /<option value="normal" disabled="">Todos<\/option><option value="sensitive" selected="">/,
+    );
+  });
 });

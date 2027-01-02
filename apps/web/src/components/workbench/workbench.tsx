@@ -125,7 +125,7 @@ export function WorkbenchBar({
 }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:h-11 lg:flex-nowrap lg:py-0">
-      <div className="flex min-w-0 grow basis-full items-center gap-1 lg:basis-0">
+      <div className="@container/bar flex min-w-0 grow basis-full items-center gap-1 lg:basis-0">
         {typeof back === "string" ? (
           <Link
             href={back}
@@ -147,13 +147,14 @@ export function WorkbenchBar({
           </button>
         )}
         {title}
-        <p className="ml-1.5 flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
+        {/* What it is called goes first: when they do not fit, this is what gives way. */}
+        <p className="ml-1.5 flex min-w-0 shrink-[99] items-center gap-1.5 overflow-hidden whitespace-nowrap text-caption text-muted-foreground">
           {state}
         </p>
         <p role="status" className="sr-only">
           {said}
         </p>
-        <span className="ml-auto lg:hidden">{tools}</span>
+        <span className="ml-auto shrink-0 lg:hidden">{tools}</span>
       </div>
       {views}
       <div className="flex flex-1 items-center justify-end gap-1.5 lg:basis-0">
