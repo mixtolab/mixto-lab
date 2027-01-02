@@ -35,6 +35,8 @@ export interface Sayer {
   readonly shared: SharedTranslate;
   /** How some rows are called: their dates, the name of one or how many they are. */
   readonly when: (range: ColumnGroup | null) => string;
+  /** What those rows are compared with: some of them, not with all of the other period. */
+  readonly against: (contrast: BarContrast, range: ColumnGroup | null) => BarContrast;
   /** Whether what goes along the axis is time: only then the last one is the one of now. */
   readonly dated: boolean;
 }
@@ -67,13 +69,14 @@ export function sayRows(
 ): SaidSummary | null {
   const summary = sumUp(own, contrast, range, sayer);
   if (!summary) return null;
-  const { chosen, goodWhen, write, shared, when } = sayer;
+  const { chosen, goodWhen, write, shared, when, against } = sayer;
   const at = summary.row === null ? null : summary.row + (range?.from ?? 0);
+  const about = at === null ? range : { from: at, to: at };
   return saySummary({
     name,
-    when: when(at === null ? range : { from: at, to: at }),
+    when: when(about),
     own,
-    contrast,
+    contrast: contrast && against(contrast, about),
     summary,
     // What a bar goes against is a level: it is drawn as a line.
     swatch: lineSample({ inColumns: true, color: contrast?.color }),

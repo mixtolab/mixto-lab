@@ -32,11 +32,25 @@ export interface SaidSummary {
     readonly name: string;
     readonly swatch: string;
     readonly whole?: boolean | undefined;
+    readonly dated?: boolean | undefined;
   } | null;
   readonly amount: string | null;
   readonly change: string | null;
   readonly tone: FigureTone;
-  readonly partial: boolean;
+  /** With rows that have nothing to be compared with, what the change is between. */
+  readonly partial: { readonly value: string; readonly base: string } | null;
+}
+
+/**
+ * Why the change is not the figure less the other one: it is only of the rows that have both, and it
+ * says which two it comes out of. The first one it happens to says it for all.
+ */
+export function partialText(
+  summaries: readonly (SaidSummary | null | undefined)[],
+  t: (key: "partial", values: { value: string; base: string }) => string,
+): string | null {
+  const found = summaries.find((one) => one?.partial)?.partial;
+  return found ? t("partial", found) : null;
 }
 
 /** Writes what sums up a measure: its figure, what it is compared with and the change. */
@@ -90,7 +104,13 @@ export function saySummary({
     text,
     base:
       pair && contrast
-        ? { text: text(pair.base), name: contrast.name, swatch, whole: contrast.whole }
+        ? {
+            text: text(pair.base),
+            name: contrast.name,
+            swatch,
+            whole: contrast.whole,
+            dated: contrast.dated,
+          }
         : null,
     // Between two percentages the difference already is in points.
     amount: amount === null || change?.points ? null : write.value(own.column, one, true)(amount),
@@ -101,7 +121,7 @@ export function saySummary({
           ? shared("points", { value: change.text })
           : change.text,
     tone: toneOf(change?.change ?? null, goodWhen),
-    partial: summary.partial,
+    partial: summary.partial && pair ? { value: text(pair.value), base: text(pair.base) } : null,
   };
 }
 
@@ -144,7 +164,10 @@ function Against({
           <span className="min-w-0">
             {base.whole
               ? t("inPeriod", { value: base.text, name: base.name })
-              : `${base.text} ${base.name}`}
+              : // A day right after a figure would read as one more of it.
+                base.dated
+                ? `${base.text} (${base.name})`
+                : `${base.text} ${base.name}`}
           </span>
         </>
       ) : null}

@@ -102,8 +102,14 @@ function headsIn(
   widthOf: PlotRoom["widthOf"],
 ): { heads: readonly PlotHead[]; breaks: boolean; size: keyof typeof HEADS } {
   const widest = Math.max(0, ...heads.map(({ text }) => widthOf(text)));
-  const only = (head: PlotHead) => ({ text: head.text, under: head.under, full: head.full });
+  const only = (head: PlotHead) => ({
+    text: head.text,
+    year: head.year,
+    under: head.under,
+    full: head.full,
+  });
   const unders = heads.some(({ under }) => under !== undefined);
+  const years = heads.some(({ year }) => year !== undefined);
   if (widest + HEAD_AIR / 2 <= each) {
     const overs = heads.map(({ over }) => over ?? "");
     const over =
@@ -111,7 +117,7 @@ function headsIn(
     return {
       heads: over ? heads : heads.map(only),
       breaks: false,
-      size: over || unders ? "two" : "one",
+      size: over || unders || years ? "two" : "one",
     };
   }
   if (isText) {
@@ -129,7 +135,7 @@ function headsIn(
         : { text: "", full: head.full, ...(unders ? { under: "" } : {}) },
     ),
     breaks: false,
-    size: unders ? "two" : "one",
+    size: unders || years ? "two" : "one",
   };
 }
 

@@ -5,9 +5,11 @@
  */
 import { calendarWriter } from "@mixto/core/calendar";
 import type { WrittenIn } from "@mixto/core/format";
+import { addMonths } from "@mixto/ui";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { type ColumnGroup, canGather, dayByDay } from "./columns";
-import { type ColumnsTried, headsOf, type Measure, saidOnce } from "./figures";
+import { periodName, type WriteAgainst } from "./compared-name";
+import { type ColumnsTried, type Contrast, headsOf, type Measure } from "./figures";
 import { type ColumnLevel, gatherBase, gatherRows, levelsOf, startsOf } from "./gathered";
 import { toNumber, type Writers } from "./numbers";
 import { monthsText, periodText } from "./period";
@@ -81,24 +83,84 @@ export const namesIn = (
   });
 };
 
-/** From when to when some rows of dates go; `null` if they are not dates. */
-export function spanIn(
+/** The first and the last day of some rows of dates; `null` if they are not dates. */
+function stretchIn(
   axis: Measure,
   { from, to }: ColumnGroup,
-  write: Writers,
-  writtenIn: Environment,
-): string | null {
+  /** How much before each of them it is. */
+  back: (day: string) => string = (day) => day,
+): { readonly from: string; readonly to: string; readonly daily: boolean } | null {
   const [first, last] = [axis.values[from], axis.values[to]];
   if (axis.column?.type !== "date" || typeof first !== "string" || typeof last !== "string") {
     return null;
   }
   const starts = startsOf(axis.values);
-  if (starts === null) return write.range(first, last);
-  const end = new Date(`${last}T00:00:00Z`);
+  if (starts === null) return { from: back(first), to: back(last), daily: true };
+  const end = new Date(`${back(last)}T00:00:00Z`);
   // The last day of the last one: a date that starts a month is all of it.
   if (starts === "year") end.setUTCFullYear(end.getUTCFullYear() + 1, 0, 0);
   else end.setUTCMonth(end.getUTCMonth() + 1, 0);
-  return periodText({ from: first, to: end.toISOString().slice(0, 10) }, writtenIn).text;
+  return { from: back(first), to: end.toISOString().slice(0, 10), daily: false };
+}
+
+/** From when to when some rows of dates go; `null` if they are not dates. */
+export function spanIn(
+  axis: Measure,
+  group: ColumnGroup,
+  write: Writers,
+  writtenIn: Environment,
+): string | null {
+  const found = stretchIn(axis, group);
+  if (found === null) return null;
+  return found.daily ? write.range(found.from, found.to) : periodText(found, writtenIn).text;
+}
+
+/** How many months go between two days that are the same day of theirs; `null` if they are not. */
+function monthsBetween(from: string, to: string): number | null {
+  if (from.slice(8) !== to.slice(8)) return null;
+  const months = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
+  return months(to) - months(from);
+}
+
+/**
+ * What some of the rows are compared with. The name of the whole period is not theirs: what goes
+ * beside «December 2026» is «December 2025», and not «2025», which is the twelve of them. Without a
+ * way to know which day goes with each one, it is called without its dates.
+ */
+export function contrastIn<C extends Contrast>(
+  contrast: C,
+  group: ColumnGroup | null,
+  {
+    main,
+    axis,
+    write,
+    writtenIn,
+    t,
+  }: {
+    readonly main: WidgetResult;
+    readonly axis: Measure;
+    readonly write: Writers;
+    readonly writtenIn: Environment;
+    readonly t: WriteAgainst;
+  },
+): C {
+  const { comparison } = main;
+  if (group === null || !contrast.dated) return contrast;
+  if (group.from === 0 && group.to === axis.values.length - 1) return contrast;
+  if (comparison === undefined || "failed" in comparison) return contrast;
+  const now = comparison.periods?.current.from;
+  const before = comparison.periods?.comparison?.from;
+  // The days of an own calendar are not all as far from theirs.
+  const fixed = comparison.against.kind !== "calendar";
+  const months = now && before && fixed ? monthsBetween(before, now) : null;
+  const then = months === null ? null : stretchIn(axis, group, (day) => addMonths(day, -months));
+  if (then) {
+    // With its year: beside the figure of now, the same day of two years would read the same.
+    const { text, whole } = periodText(then, writtenIn);
+    return { ...contrast, name: text, whole };
+  }
+  const plain = periodName(main, false, write, t)?.name ?? contrast.name;
+  return { ...contrast, name: plain, whole: false, dated: false };
 }
 
 const WEEK_DAYS = 7;
@@ -152,12 +214,7 @@ export function columnsIn(
       const needs = heads.map(({ text }) => nameNeeds(text, each, room.widthOf));
       return { level, groups, corner: null, heads, needs };
     }
-    const years = saidOnce(
-      groups.map(({ from, to }) =>
-        oneYear || !wholeMonth(day(from), day(to)) ? undefined : calendar.year(day(from)),
-      ),
-    );
-    const heads = groups.map(({ from, to }, at): PlotHead => {
+    const heads = groups.map(({ from, to }): PlotHead => {
       const [start, end] = [day(from), day(to)];
       const full = calendar.range(start, end, true);
       const months = monthsText(calendar, start, end);
@@ -168,7 +225,8 @@ export function columnsIn(
       if (level === "week") return { text: numbers, under: months, full };
       // A month that is not whole says up to where it goes.
       if (!wholeMonth(start, end)) return { text: months, under: numbers, full };
-      return { text: months, under: years[at], full: calendar.month(start) };
+      const year = oneYear ? undefined : calendar.year(start);
+      return { text: months, year, full: calendar.month(start) };
     });
     return { level, groups, heads, corner: oneYear ? calendar.year(day(0)) : null, byRows };
   });

@@ -24,8 +24,6 @@ its name over it and each switch measured 40 by 24.
 - **A figure of a list takes one line**: its name and, at the end, what it is.
 - **With a finger nothing shrinks.** All of this is from 768 px on; under it, what is touched measures
   what it did.
-- **The years under the months go once**, where each one starts. Repeated under each month they were
-  read as one more row of figures.
 
 At 1440×900 the first widget starts 96 px down and the page has 1,108 px of width.
 

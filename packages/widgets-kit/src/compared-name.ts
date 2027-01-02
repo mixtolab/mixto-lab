@@ -41,6 +41,8 @@ export interface PeriodName {
   readonly lead: string;
   /** Its name is that of some whole months or years: a figure is «in» them. */
   readonly whole?: boolean | undefined;
+  /** It is called by its dates: those of all the rows, and not of some of them (`contrastIn`). */
+  readonly dated?: boolean | undefined;
 }
 
 /** Writes what the query compares with (`widgets.figures.against`). */
@@ -72,7 +74,7 @@ export function periodName(
   }
   const dates = showPeriods ? comparison.periods?.comparison : null;
   const named = dates ? write.period(dates.from, dates.to) : null;
-  if (named?.whole) return { name: named.text, lead: named.text, whole: true };
+  if (named?.whole) return { name: named.text, lead: named.text, whole: true, dated: true };
   // Of another year it says which: the same days of two years would read the same.
   const now = comparison.periods?.current.from.slice(0, 4);
   const range = dates
@@ -86,7 +88,7 @@ export function periodName(
     kind === "previous_period" || kind === "previous_year"
       ? t(`against.${kind}`)
       : (range ?? t("against.other"));
-  return { name: short, lead: range ?? short };
+  return { name: short, lead: range ?? short, ...(short === range ? { dated: true } : {}) };
 }
 
 /** Writes the name of a series with what it is compared with (`widgets.shared.comparedName`). */

@@ -70,6 +70,8 @@ export interface Contrast extends Measure {
   readonly lead: string;
   /** Its name is that of some whole months or years: a figure is «in» them. */
   readonly whole?: boolean | undefined;
+  /** Its name is that of its dates, all of them. */
+  readonly dated?: boolean | undefined;
   /** The place of its measure in `values`; `null`, the comparison of the query. */
   readonly position: number | null;
 }
@@ -392,16 +394,6 @@ export interface HeadsHow {
   readonly piled?: boolean | undefined;
 }
 
-/** The years under the months, each one where it starts: repeated, they are read as figures. */
-export const saidOnce = (years: readonly (string | undefined)[]): (string | undefined)[] => {
-  let last: string | undefined;
-  return years.map((year) => {
-    if (year === undefined || year === last) return undefined;
-    last = year;
-    return year;
-  });
-};
-
 /**
  * The heads of the columns: a day by its number, a date that starts a month or a year as that month
  * or that year, and the rest as it is written on an axis.
@@ -448,11 +440,10 @@ export function headsOf(
       return { heads, corner: null };
     }
     const oneYear = calendar.year(first) === calendar.year(last);
-    const unders = saidOnce(groups.map(({ from, to }) => (oneYear ? undefined : years(from, to))));
     return {
-      heads: groups.map(({ from, to }, at) => ({
+      heads: groups.map(({ from, to }) => ({
         text: monthsText(calendar, day(from), day(to)),
-        ...(unders[at] === undefined ? {} : { under: unders[at] }),
+        ...(oneYear ? {} : { year: years(from, to) }),
         full:
           from === to
             ? calendar.month(day(from))
@@ -677,6 +668,7 @@ export function stripsView(
             room.widthOf(heads[at]?.text ?? ""),
             room.widthOf(heads[at]?.over ?? ""),
             room.widthOf(heads[at]?.under ?? ""),
+            room.widthOf(heads[at]?.year ?? ""),
             ...written.map((row) => room.widthOf(row.figures[at]?.text ?? "")),
           ),
         );
@@ -759,7 +751,7 @@ function triedView(
         // A name that breaks in lines already counts the padding of its head.
         const named =
           needs?.[at] ??
-          Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? "")) +
+          Math.max(...[head?.text, head?.under, head?.year].map((one) => room.widthOf(one ?? ""))) +
             HEAD_AIR[fit] * 2;
         const figures = rowsIn(strips).map((row) => row.figures[at]?.text ?? "");
         const figure = Math.max(0, ...figures.map(room.widthOf));

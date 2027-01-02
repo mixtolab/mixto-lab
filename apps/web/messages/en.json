@@ -3435,7 +3435,7 @@
       "inPoints": "{name} (pp)",
       "figures": "Figures of {series}",
       "open": "Period still in progress: some data is missing.",
-      "partial": "Compared only where both have data.",
+      "partial": "Compared only where both have data: {value} against {base}.",
       "rank": "{kind, select, highest {Highest of {count}} lowest {Lowest of {count}} other {{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} highest of {count}}}",
       "sum": "Total",
       "share": "Of the total",

@@ -3435,7 +3435,7 @@
       "inPoints": "{name} (pp)",
       "figures": "Cifras de {series}",
       "open": "Período en curso: aún faltan datos.",
-      "partial": "Se compara solo donde hay ambos datos.",
+      "partial": "Se compara solo donde hay ambos datos: {value} contra {base}.",
       "rank": "{kind, select, highest {El más alto de {count}} lowest {El más bajo de {count}} other {{place}.º más alto de {count}}}",
       "sum": "Total",
       "share": "Del total",

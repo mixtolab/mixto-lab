@@ -4,7 +4,7 @@
  */
 import { type ChartTheme, mixThemeColors } from "@mixto/core";
 import { EntranceContext } from "@mixto/widgets-kit/entrance";
-import type { PlotHead } from "@mixto/widgets-kit/plot-columns";
+import { type PlotHead, saidOnce } from "@mixto/widgets-kit/plot-columns";
 import {
   type MouseEvent,
   memo,
@@ -291,11 +291,21 @@ function BarLabel({
   );
 }
 
-function Head({ head, breaks }: { head: PlotHead; breaks: boolean }) {
+function Head({
+  head,
+  year,
+  breaks,
+}: {
+  head: PlotHead;
+  /** Its year, if this is the one that says it. */
+  year: string | undefined;
+  breaks: boolean;
+}) {
   const { text, over, under, full } = head;
   return (
     <>
       <span aria-hidden="true" className={head.loose ? "flex flex-col items-center" : "block"}>
+        {year === undefined ? null : <span className="block">{year}</span>}
         {over === undefined ? null : <span className="block">{over}</span>}
         <span className={breaks ? "block" : "block truncate"}>{text}</span>
         {under === undefined ? null : <span className="block">{under}</span>}
@@ -358,6 +368,7 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
       </td>
     );
   };
+  const years = saidOnce(layout.heads.map(({ text, year }) => (text === "" ? undefined : year)));
   return (
     <table aria-label={label} className={TABLE}>
       <Widths layout={layout} count={columns.length} />
@@ -389,7 +400,7 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
               className={`numeric p-0 pb-1 text-center align-bottom text-caption font-regular text-muted-foreground ${layout.breaks ? "break-words hyphens-auto px-1 [hyphenate-limit-chars:10_4_4]" : "whitespace-nowrap"} ${head.loose ? "" : "max-w-0"}`}
             >
               {layout.columnNames ? (
-                <Head head={head} breaks={layout.breaks} />
+                <Head head={head} year={years[x]} breaks={layout.breaks} />
               ) : (
                 <span className="sr-only">{head.full}</span>
               )}

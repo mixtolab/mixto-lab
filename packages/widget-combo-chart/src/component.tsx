@@ -15,7 +15,7 @@ import {
   type StripAsked,
   stripsView,
 } from "@mixto/widgets-kit/figures";
-import { Headline } from "@mixto/widgets-kit/headline";
+import { Headline, partialText } from "@mixto/widgets-kit/headline";
 import { ChartLegend, lineSample } from "@mixto/widgets-kit/legend";
 import { PART_NAME } from "@mixto/widgets-kit/name";
 import { columnsIn, namesIn, spanIn } from "@mixto/widgets-kit/named-columns";
@@ -381,7 +381,7 @@ export default function ComboChart({
     .map(({ projected }) => projected?.findIndex((value) => toNumber(value) !== null) ?? -1)
     .filter((row) => row >= 0);
   const projects = parts.lines.some((part) => part.projection !== null);
-  const partial = said.bars?.partial || said.lines?.partial;
+  const partial = partialText([said.bars, said.lines], f);
   // Without its row, what it is compared with is said here.
   const saysPeriod = comparisonFailed(main) || (period !== null && !figures);
 
@@ -441,7 +441,7 @@ export default function ComboChart({
             : t("projected")}
         </p>
       ) : null}
-      {partial ? <p className={NOTE}>{f("partial")}</p> : null}
+      {partial === null ? null : <p className={NOTE}>{partial}</p>}
       {saysPeriod ? (
         <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
       ) : open ? (

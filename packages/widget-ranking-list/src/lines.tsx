@@ -373,8 +373,10 @@ export function Lines({
       ) : pending ? (
         <p className={`${PLOT_NOTE} px-card pb-2`}>{f("open")}</p>
       ) : null}
-      {(chosen.showSummary || closes) && every?.partial ? (
-        <p className={`${PLOT_NOTE} px-card pb-2`}>{f("partial")}</p>
+      {(chosen.showSummary || closes) && every?.partial && every.pair ? (
+        <p className={`${PLOT_NOTE} px-card pb-2`}>
+          {f("partial", { value: say.value(every.pair.value), base: say.value(every.pair.base) })}
+        </p>
       ) : null}
       <div className="@container min-w-0 pb-1.5">
         <table aria-label={t("label")} className={GRID} onPointerLeave={() => setPointed(null)}>

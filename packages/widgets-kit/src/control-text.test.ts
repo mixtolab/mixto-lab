@@ -57,6 +57,14 @@ describe("el nombre de un período en la ficha", () => {
     expect(of("2026-01-01", "2026-12-31")).toEqual({ title: "2026", detail: null });
   });
 
+  it("varios meses o años enteros, también: día por día ocupan media línea", () => {
+    expect(of("2025-01-01", "2026-12-31")).toEqual({ title: "2025–2026", detail: null });
+    expect(of("2026-01-01", "2026-06-30").title).toMatch(/^Jan\W+Jun 2026$/);
+    expect(of("2025-11-01", "2026-02-28").title).toBe("Nov 2025 – Feb 2026");
+    // One day short of whole, it is said by its dates.
+    expect(of("2026-01-01", "2026-06-29").title).toContain("29");
+  });
+
   it("lo demás va con sus fechas, y con el año si no es el de hoy", () => {
     const short = of("2026-12-03", "2026-12-09");
     expect(short.title).toContain("Dec");

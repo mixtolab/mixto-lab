@@ -19,9 +19,15 @@ import {
   summaryOf,
 } from "@mixto/widgets-kit/figures";
 import { startsOf } from "@mixto/widgets-kit/gathered";
-import { Headline, MeasurePicker, type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
+import {
+  Headline,
+  MeasurePicker,
+  partialText,
+  type SaidSummary,
+  saySummary,
+} from "@mixto/widgets-kit/headline";
 import { ChartLegend, lineSample } from "@mixto/widgets-kit/legend";
-import { spanIn } from "@mixto/widgets-kit/named-columns";
+import { contrastIn, spanIn } from "@mixto/widgets-kit/named-columns";
 import {
   comparisonFailed,
   comparisonPending,
@@ -379,7 +385,15 @@ export default function LineChart({
       name: part.name,
       when: whenOf(summary.row),
       own,
-      contrast,
+      contrast:
+        contrast &&
+        contrastIn(contrast, summary.row === null ? null : { from: summary.row, to: summary.row }, {
+          main,
+          axis: keys,
+          write,
+          writtenIn: environment,
+          t: f,
+        }),
       summary,
       swatch: swatchOf(contrast),
       form: chosen.form,
@@ -411,6 +425,7 @@ export default function LineChart({
     ? (seen.contrasts.length > 0 ? seen.contrasts : [null]).flatMap((one) => say(summed, one) ?? [])
     : [];
   /** Each stroke goes with its name beside the figure: a legend would say them again. */
+  const partial = partialText([headline, ...also], f);
   const allSaid = headline !== null && seen.apart.length === 0;
   const chart = (parts?: PlotChart) =>
     option ? (
@@ -429,7 +444,7 @@ export default function LineChart({
   const notes = (
     <>
       {projects ? <p className={NOTE}>{t("projected")}</p> : null}
-      {headline?.partial ? <p className={NOTE}>{f("partial")}</p> : null}
+      {partial === null ? null : <p className={NOTE}>{partial}</p>}
     </>
   );
   return (
@@ -455,7 +470,7 @@ export default function LineChart({
         {notes}
         {/* The dates it compares with are said by its line; without it, or without figures, here. */}
         {comparisonFailed(main) ||
-        (!(figures && named) && chosen.showCompared && !headline?.base?.whole) ? (
+        (!(figures && named) && chosen.showCompared && !headline?.base?.dated) ? (
           <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
         ) : figures && open ? (
           <p className={NOTE}>{f("open")}</p>
