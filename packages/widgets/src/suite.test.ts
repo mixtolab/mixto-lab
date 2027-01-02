@@ -1605,6 +1605,15 @@ describe("suite de contrato de widget", () => {
     });
   });
 
+  it("admits a type that looks before the period chosen, by one period at least (ADR 0457)", () => {
+    const data = kpiCard.versions[1]?.data;
+    if (!data) throw new Error("kpi-card has data");
+    const looking = (before: number) =>
+      checkWidgetDefinition(patchVersion(kpiCard, 1, { data: { ...data, before } }));
+    expect(looking(24)).toEqual([]);
+    expect(looking(0).map(({ path }) => path)).toEqual(["/versions/1/data/before"]);
+  });
+
   it("la copia congelada que falta viene en el problema, lista para escribir", async () => {
     const [found] = await checkWidgetContract(kpiCard, harnessFor(kpiCard, { frozen: {} }));
     expect(JSON.parse(String(found?.params.expected))).toEqual(mockHarness(kpiCard).frozen[1]);

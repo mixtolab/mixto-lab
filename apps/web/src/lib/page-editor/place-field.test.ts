@@ -10,7 +10,7 @@ import { buildWidgetRegistry } from "@/server/widgets";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import { emptyPageDocument } from "./document";
 import { fieldsOf, removeField, widgetIn } from "./edit-widget";
-import { pendingParameters } from "./insert-widget";
+import { initialPicks, pendingParameters } from "./insert-widget";
 import type {
   DocumentObject,
   EditorDataset,
@@ -241,9 +241,45 @@ describe("where a piece of data goes", () => {
   });
 
   it("a type that cannot be without a goal is not offered: nobody guesses which figure it is", () => {
-    const names = typesFor(TYPES, datum(READINGS, "temperature")).map((one) => one.type);
-    expect(names).not.toContain("findings");
-    expect(names).toEqual(expect.arrayContaining(["line-chart", "bar-chart", "kpi-card", "table"]));
+    const offered = (types: readonly EditorWidgetType[]) =>
+      typesFor(types, datum(READINGS, "temperature")).map((one) => one.type);
+    expect(offered(TYPES)).toEqual(
+      expect.arrayContaining(["line-chart", "bar-chart", "kpi-card", "table", "findings"]),
+    );
+    const { data, ...findings } = typeOf("findings");
+    if (data === null) throw new Error("It has data");
+    const slots = data.slots.map((one) => (one.goalOf ? { ...one, min: 1 } : one));
+    expect(offered([{ ...findings, data: { ...data, slots } }])).toEqual([]);
+  });
+
+  it("one that may go without its dates starts with them, and without any it still starts", () => {
+    const findings = typeOf("findings");
+    const { document, id } = start(findings, datum(READINGS, "temperature"));
+    expect(namesIn(document, id, "member")).toEqual(["station"]);
+    expect(namesIn(document, id, "axis")).toEqual(["taken_on"]);
+    expect(namesIn(document, id, "goal")).toEqual([]);
+    expect(initialPicks(findings, READINGS).axis).toEqual([{ column: "taken_on", agg: null }]);
+    const undated: EditorDataset = {
+      ...READINGS,
+      columns: READINGS.columns.filter(({ name }) => name !== "taken_on"),
+    };
+    const other = start(findings, datum(undated, "temperature"));
+    expect(namesIn(other.document, other.id, "axis")).toEqual([]);
+    expect(initialPicks(findings, undated)).not.toHaveProperty("axis");
+  });
+
+  it("one that becomes another brings the dates it starts with", () => {
+    const from = typeOf("ranking-list");
+    const { document, id } = start(from, datum(READINGS, "temperature"));
+    const next = changeType(
+      document,
+      id,
+      from,
+      typeOf("findings"),
+      { kind: "dataset", dataset: READINGS },
+      "What happened",
+    );
+    expect(next && namesIn(next, id, "axis")).toEqual(["taken_on"]);
   });
 
   it("starts what is told apart by its name with a name, and only without any with a date", () => {

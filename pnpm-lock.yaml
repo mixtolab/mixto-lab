@@ -1053,6 +1053,9 @@ importers:
       '@mixto/core':
         specifier: workspace:*
         version: link:../core
+      '@mixto/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@mixto/widgets':
         specifier: workspace:*
         version: link:../widgets

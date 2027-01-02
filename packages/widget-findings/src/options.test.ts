@@ -1,35 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
-import { DEFAULT_OPTIONS, MAX_LIMIT, readOptions } from "./options";
+import { DEFAULT_OPTIONS, NEWS, readOptions, told } from "./options";
 
-const schema = widget.versions[widget.manifest.version]?.options;
+const schema = widget.versions[2]?.options;
 
-describe("the options of the findings", () => {
-  it("the browser reads the same as the schema, with the factory values", () => {
-    expect(schema).toBeDefined();
-    for (const given of [
-      {},
-      { look: "sentence", abbreviate: "auto" },
-      { limit: 1 },
-      { limit: MAX_LIMIT, names: [{ value: "Coast", icon: "waves", accent: "chart2" }] },
-    ]) {
-      expect(readOptions(given)).toEqual(schema?.parse(given));
-    }
-    expect(readOptions({})).toEqual(DEFAULT_OPTIONS);
+describe("the options of what happened", () => {
+  it("are the same ones for the schema and for whoever draws it", () => {
+    expect(schema?.parse({})).toEqual(DEFAULT_OPTIONS);
+    expect(readOptions(undefined)).toEqual(DEFAULT_OPTIONS);
+    const given = {
+      look: "list",
+      about: "goal",
+      every: "week",
+      against: "year",
+      running: "in",
+      goalIs: "stay",
+      goodWhen: "down",
+      often: "more",
+      news: [{ says: "fall", name: "The drops" }, told("highest")],
+      order: "listed",
+      maxGroups: 3,
+      each: 2,
+      limit: 40,
+      names: [{ value: "Coast", icon: "waves", accent: "chart2" }],
+      color: "low",
+      change: "both",
+      changeDecimals: 0,
+      totalName: "The country",
+      decimals: 2,
+      abbreviate: "auto",
+    };
+    expect(readOptions(given)).toEqual(readOptions(schema?.parse(given)));
+    expect(readOptions(given)).toMatchObject(given);
   });
 
-  it("what is not on the list falls to the factory value, and the schema rejects it", () => {
-    expect(readOptions({ look: "poem", limit: 2.5, names: "a", abbreviate: 1 })).toEqual(
-      DEFAULT_OPTIONS,
-    );
-    expect(readOptions(null)).toEqual(DEFAULT_OPTIONS);
-    for (const bad of [
-      { look: "poem" },
-      { limit: 0 },
-      { limit: MAX_LIMIT + 1 },
-      { color: "red" },
-    ]) {
-      expect(schema?.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-    }
+  it("keep what is known of what came wrong", () => {
+    expect(
+      readOptions({ look: "pie", each: 0, limit: 4.5, showQuiet: "yes", news: "all" }),
+    ).toEqual(DEFAULT_OPTIONS);
+    expect(readOptions({ news: [{ says: "weather", name: "" }, { says: "up" }] }).news).toEqual([
+      told("up"),
+    ]);
+  });
+
+  it("offer everything that can be told, each once", () => {
+    expect(new Set(NEWS).size).toBe(NEWS.length);
+    expect(DEFAULT_OPTIONS.news.map(({ says }) => says)).toEqual(NEWS);
   });
 });

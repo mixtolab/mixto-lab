@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "What is worth saying of several things with a goal, in words (ADR 0311)",
+  "description": "What happened the last time that does not always happen, with its proof (ADR 0311 and 0411)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@mixto/core": "workspace:*",
+    "@mixto/ui": "workspace:*",
     "@mixto/widgets": "workspace:*",
     "@mixto/widgets-kit": "workspace:*",
     "next-intl": "4.15.1",

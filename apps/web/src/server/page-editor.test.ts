@@ -385,12 +385,10 @@ describe("la galería", () => {
     }
   });
 
-  // It goes over every control of four widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
-  it("publishes whatever each control of the donut, the heatmap, the treemap and the scatter writes", {
-    timeout: 30_000,
-  }, async () => {
+  /** Every control of some widgets that leave nothing to be written in the code. */
+  const publishesEach = async (names: readonly string[]) => {
     const { types, dataset } = await editorContext();
-    for (const name of ["donut", "heatmap", "treemap", "scatter"]) {
+    for (const name of names) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
       const options = [
@@ -441,6 +439,18 @@ describe("la galería", () => {
         }
       }
     }
+  };
+
+  // It goes over every control of four widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever each control of the donut, the heatmap, the treemap and the scatter writes", {
+    timeout: 30_000,
+  }, async () => {
+    await publishesEach(["donut", "heatmap", "treemap", "scatter"]);
+  });
+
+  // It goes over every control of what happened: its own deadline too (ADR 0411).
+  it("publishes whatever each control of the findings writes", { timeout: 30_000 }, async () => {
+    await publishesEach(["findings"]);
   });
 
   it("publishes whatever the panels of the highlighted number and the findings write", async () => {

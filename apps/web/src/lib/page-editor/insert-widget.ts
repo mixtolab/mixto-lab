@@ -27,6 +27,7 @@ import type {
   EditorSlot,
   EditorWidgetType,
 } from "./model";
+import { startsWith } from "./model-slots";
 import { type ModelChoice, modelDataFor, startingLookBack } from "./model-widget";
 import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
@@ -173,8 +174,9 @@ export function pickOf(slot: EditorSlot, column: EditorColumn): FieldPick {
 
 /**
  * What is proposed on choosing a dataset. A table starts showing the rows as they are, with all the
- * columns that fit in it; the rest, with one field in each required slot. The options of a control start with
- * what is not a date: a date is chosen with a period, and one picked from a list cuts the period compared.
+ * columns that fit in it; the rest, with one field in each slot it cannot be without or asks to start with. The options of a
+ * control start with what is not a date: a date is chosen with a period, and one picked from a list
+ * cuts the period compared.
  */
 export function initialPicks(
   type: EditorWidgetType,
@@ -187,7 +189,7 @@ export function initialPicks(
       ? { ...dataset, columns: [...columns.filter((c) => !isDate(c)), ...columns.filter(isDate)] }
       : dataset;
   for (const slot of type.data?.slots ?? []) {
-    if (slot.min === 0) continue;
+    if (startsWith(slot) === 0) continue;
     if (type.category === "tables" && slot.roles.includes("dimension") && slot.max > 1) {
       const rows = columnsFor(slot, dataset)
         .filter((c) => aggregationsFor(slot, c.type).includes(null))
