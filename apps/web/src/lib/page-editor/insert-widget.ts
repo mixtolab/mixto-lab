@@ -145,13 +145,16 @@ function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorCo
 
 /**
  * The field proposed for a slot: the first column that can be proposed and is not there yet. `null`
- * when the dataset does not say which one serves: then the person is asked.
+ * when the dataset does not say which one serves: then the person is asked. Always, in a slot that
+ * says what another is looked at against: which figure is the goal of another is not to be guessed,
+ * and with a single one it would be that same one.
  */
 export function nextPick(
   slot: EditorSlot,
   dataset: EditorDataset,
   picks: readonly FieldPick[],
 ): FieldPick | null {
+  if (slot.goalOf !== undefined) return null;
   const columns = proposable(slot, dataset);
   const column = columns.find((c) => !picks.some((p) => p.column === c.name)) ?? columns[0];
   return column ? pickOf(slot, column) : null;
