@@ -119,7 +119,7 @@ async function armar(page: Page): Promise<string> {
 }
 
 /** Seven filters in one bar: more than fit in a line, also on a computer. */
-async function armarBarra(page: Page, dataset: string): Promise<void> {
+async function armarBarra(page: Page, dataset: string, pestanas: boolean): Promise<void> {
   const nombres = ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete"];
   await crearPagina(
     page,
@@ -152,6 +152,19 @@ async function armarBarra(page: Page, dataset: string): Promise<void> {
           slots: { value: ["tienda"] },
         },
       })),
+      // Right under the bar, the tabs take it to their own line (ADR 0421).
+      ...(pestanas
+        ? [
+            {
+              id: "pestanas",
+              type: "tabs",
+              typeVersion: 1,
+              title: "Pestañas",
+              layout: lugar(caja(0, 1, 12, 4), 1, 4),
+              options: { tabs: [{ id: "una", label: "Una" }] },
+            },
+          ]
+        : []),
     ],
     true,
     Object.fromEntries(
@@ -175,31 +188,36 @@ test.beforeEach(async ({ page }) => {
   dataset = await armar(page);
 });
 
-test("los filtros que no caben pasan a otra línea; en un teléfono la fila se desliza", async ({
-  page,
-}) => {
-  await armarBarra(page, dataset);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(rutaDe("barra"));
-  const fichas = page.getByRole("button", { name: /^Agrupación / });
-  await expect(fichas).toHaveCount(7);
-  const cajas = async () =>
-    Promise.all((await fichas.all()).map(async (ficha) => (await ficha.boundingBox()) ?? null));
-  // All of them are in sight with nothing slid: a mouse has no way to slide a line (ADR 0468).
-  for (const caja of await cajas()) {
-    expect(caja?.x).toBeGreaterThanOrEqual(0);
-    expect((caja?.x ?? 0) + (caja?.width ?? 0)).toBeLessThanOrEqual(1440);
-  }
-  expect(new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size).toBe(2);
-  await sinDesbordeHorizontal(page, "siete filtros en un computador");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect
-    .poll(async () => new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size)
-    .toBe(1);
-  await sinDesbordeHorizontal(page, "siete filtros en un teléfono");
-  await fichas.last().click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-});
+for (const [donde, pestanas] of [
+  ["en su propia línea", false],
+  ["sobre unas pestañas", true],
+] as const) {
+  test(`los filtros que no caben pasan a otra línea, y en un teléfono se deslizan: ${donde}`, async ({
+    page,
+  }) => {
+    await armarBarra(page, dataset, pestanas);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(rutaDe("barra"));
+    const fichas = page.getByRole("button", { name: /^Agrupación / });
+    await expect(fichas).toHaveCount(7);
+    const cajas = async () =>
+      Promise.all((await fichas.all()).map(async (ficha) => (await ficha.boundingBox()) ?? null));
+    // All of them are in sight with nothing slid: a mouse has no way to slide a line (ADR 0468).
+    for (const caja of await cajas()) {
+      expect(caja?.x).toBeGreaterThanOrEqual(0);
+      expect((caja?.x ?? 0) + (caja?.width ?? 0)).toBeLessThanOrEqual(1440);
+    }
+    expect(new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size).toBe(2);
+    await sinDesbordeHorizontal(page, "siete filtros en un computador");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(async () => new Set((await cajas()).map((caja) => Math.round(caja?.y ?? 0))).size)
+      .toBe(1);
+    await sinDesbordeHorizontal(page, "siete filtros en un teléfono");
+    await fichas.last().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+}
 
 test("con teclado, las flechas recorren la lista de una tienda sin elegir; Enter elige y cierra", async ({
   page,

@@ -231,17 +231,16 @@ function calendarFits(model: DataModel, grain: string, column: string): boolean 
 
 /**
  * How a fact table reaches each cut and filter of the question. `kept`: only those cuts, by their
- * position (those a `TOTAL` keeps). `moved`: in the period the question is compared with. `sets`: only the
- * rows of those.
+ * position (those a `TOTAL` keeps). `compared`: in that period, the one the question is compared with.
+ * `sets`: only the rows of those.
  */
 export function planFact(
   engine: Engine,
   fact: string,
   kept: readonly number[],
-  moved: boolean,
+  compared: ComparedPeriod | null,
   sets: readonly string[] = [],
 ): FactPlan {
-  const compared = moved ? engine.period : null;
   const { prepared } = engine;
   const { model, question } = prepared;
   const table = engine.table(fact);

@@ -302,6 +302,19 @@ test("on opening, each piece arrives once and nothing is left behind", async ({ 
   expect(await noted(page)).toEqual({ moves: [], said: [] });
 });
 
+test("a piece whose top is all that is seen arrives too, if nobody goes on", async ({ page }) => {
+  await publish(page);
+  await page.goto(rutaDe(SLUG));
+  const best = celda(page, "By region");
+  await expect(best.getByRole("listitem")).toHaveCount(3);
+  const top = await best.evaluate((one) => one.getBoundingClientRect().top);
+  await page.setViewportSize({ width: 1280, height: Math.ceil(top) + 40 });
+  await note(page);
+  await page.reload();
+  await expect(best.getByRole("listitem")).toHaveCount(3);
+  await arrived(page, "best");
+});
+
 for (const [widgets, titles] of [
   [WIDGETS, ["By day"]],
   [OPENING, ["Columns", "Map"]],

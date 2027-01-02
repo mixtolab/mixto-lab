@@ -55,7 +55,8 @@ export function Tabs({
       <div
         className={cn(
           // The second line goes over the first: what filters the tabs is read before them.
-          "flex flex-wrap-reverse items-center gap-x-4 gap-y-1 border-b",
+          // What goes beside them looks at the width of this line.
+          "@container flex flex-wrap-reverse items-center gap-x-4 gap-y-1 border-b",
           // Below the fixed header of the app, if there is one (`--mx-sticky-top`).
           sticky && "sticky top-[var(--mx-sticky-top,0px)] layer-sticky bg-background",
         )}

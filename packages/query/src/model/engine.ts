@@ -25,7 +25,7 @@ import { compareValues } from "../compare-variation";
 import { hasTooManyValues } from "../compile";
 import { orderingOf, valueKey } from "../shape-values";
 import { atOnce } from "./at-once";
-import { comparedLabels } from "./compared";
+import { type ComparedPeriod, comparedLabels, comparedPeriod } from "./compared";
 import { type CutOrder, cutOrders } from "./cut-order";
 import { Engine, OtherPlace, StaleRange } from "./engine-context";
 import { modelError, questionError } from "./errors";
@@ -145,8 +145,18 @@ interface Planned {
   readonly restricted: ReadonlySet<string>;
 }
 
-/** `late`: the tables that are not compared, because they have rows of days that have not arrived. */
-function plan(engine: Engine, late: ReadonlySet<string> = new Set()): Planned {
+/** Up to where each table is compared, when it is not where the question says (ADR 0470). */
+interface Reach {
+  /** Those that are not, because they have rows of days that have not arrived. */
+  readonly late: ReadonlySet<string>;
+  /** Those whose data have not arrived up to today: the other period stops where they do. */
+  readonly short: ReadonlyMap<string, ComparedPeriod>;
+}
+
+function plan(
+  engine: Engine,
+  { late, short }: Reach = { late: new Set(), short: new Map() },
+): Planned {
   const { prepared } = engine;
   const { model, question } = prepared;
   const all = question.by.map((_, at) => at);
@@ -155,7 +165,9 @@ function plan(engine: Engine, late: ReadonlySet<string> = new Set()): Planned {
   const factOf = (table: string, { cuts, compared }: NeededTotal, own: readonly string[]) => {
     const sets = joinSets(question.sets, own);
     const key = JSON.stringify([table, cuts, compared, sets]);
-    const fact = facts.get(key) ?? planFact(engine, table, cuts, compared, sets);
+    const fact =
+      facts.get(key) ??
+      planFact(engine, table, cuts, compared ? (short.get(table) ?? engine.period) : null, sets);
     facts.set(key, fact);
     return fact;
   };
@@ -897,6 +909,45 @@ async function answer(input: ModelEngineInput, moments: ReadonlySet<string>): Pr
   }
 }
 
+/**
+ * Up to which day each table can be compared in a period in progress. Two days of this month with a
+ * single one loaded, against two of the month before, would be a fall that nobody had: what arrives at night
+ * is always one day short. A table with nothing in the period has no such day, and is left as it is.
+ */
+async function reachOf(
+  engine: Engine,
+  { until, current }: ComparedPeriod,
+  groups: readonly Group[],
+): Promise<Reach> {
+  const late = new Set<string>();
+  const short = new Map<string, ComparedPeriod>();
+  await atOnce(
+    groups.map(({ fact: { table, date, compared } }) => async () => {
+      if (compared === null || date === null) return;
+      const range = await engine.dateRange(table.name, date.column, date.kind);
+      if (range === null) return;
+      const [, last] = range;
+      if (last > until && until < current.to) late.add(table.name);
+      // The date of a week or of a month is its first day: it does not say up to which one it goes.
+      const daily = date.grain === "day" || date.grain === "hour";
+      if (!daily || last >= until || last < current.from || short.has(table.name)) return;
+      const stopped = await engine.once(`stops:${last}`, () =>
+        comparedPeriod(engine.prepared, last),
+      );
+      if (stopped !== null) short.set(table.name, stopped);
+    }),
+  );
+  return { late, short };
+}
+
+/** Of the periods those tables are compared with, the one that goes the furthest. */
+const furthest = (facts: readonly FactPlan[]): ComparedPeriod | null =>
+  facts.reduce<ComparedPeriod | null>(
+    (most, { compared }) =>
+      compared !== null && (most === null || compared.until > most.until) ? compared : most,
+    null,
+  );
+
 /** Answers in a single place: the first its tables prefer, of those that have them all. */
 async function answerIn(engine: Engine): Promise<SetAnswer> {
   const { prepared } = engine;
@@ -905,19 +956,12 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
   const expect = () => {
     for (const group of planned.groups) engine.expect(tablesOf(prepared, group));
   };
-  const late = new Set<string>();
-  const { period } = engine;
-  if (period !== null && period.until < period.current.to) {
+  let { period } = engine;
+  if (period?.samePoint) {
     expect();
-    await atOnce(
-      planned.groups.map(({ fact }) => async () => {
-        if (fact.compared === null || fact.date === null) return;
-        const { column, kind } = fact.date;
-        const range = await engine.dateRange(fact.table.name, column, kind);
-        if (range !== null && range[1] > period.until) late.add(fact.table.name);
-      }),
-    );
-    if (late.size > 0) planned = plan(engine, late);
+    const reach = await reachOf(engine, period, planned.groups);
+    if (reach.late.size + reach.short.size > 0) planned = plan(engine, reach);
+    period = furthest(planned.facts.filter(({ table }) => !reach.late.has(table.name))) ?? period;
   }
   const { wants, groups, asked, facts, restricted } = planned;
 

@@ -28,6 +28,8 @@ describe("the filter bar", () => {
     for (const rule of ["flex-wrap", "overflow-x-visible"]) {
       expect(html).toContain(`@cell-xl:[&amp;&gt;[data-mx-grid]]:${rule}`);
     }
+    // Without a width to look at, those rules never come in.
+    expect(html).toContain("[[data-mx-grid]&gt;[data-mx-cell]&gt;&amp;]:@container");
   });
 
   it("keeps what a filter lays over itself inside the line, so the page never widens", () => {
