@@ -7,7 +7,7 @@
  */
 import { deltaDirection, deltaTone, Glyph } from "@mixto/ui";
 import type { WidgetData, WidgetFormatEnvironment, WidgetResult } from "@mixto/widgets";
-import { useTitled } from "@mixto/widgets-kit/cell-head";
+import { CellBeside, useTitled } from "@mixto/widgets-kit/cell-head";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { periodName } from "@mixto/widgets-kit/compared-name";
 import { notCompared } from "@mixto/widgets-kit/comparison-note";
@@ -116,25 +116,38 @@ export function Strip({
   const main = given.main;
   const whole = write.of({ name: "", type: "integer", role: null });
 
-  /** What the other period was worth and which one it is: «29,593 in 2025». */
-  const against = (base: string): string => {
+  /** What the other period was worth and which one it is: «29,593 in 2025», or only which one. */
+  const against = (value: string | null): string => {
     const { comparison } = main;
     const periods = comparison && !("failed" in comparison) ? comparison.periods : null;
     const other = periods?.comparison;
-    const value = chosen.showComparedValue ? base : null;
     if (!other || !chosen.showPeriods) {
       const name = periodName(main, false, write, figures)?.name ?? figures("against.other");
       return value === null ? s("periodIn", { period: name }) : s("baseNamed", { value, name });
     }
     const { text: period, whole } = periodText(other, writtenIn);
-    if (value === null) return s("periodIn", { period });
-    const said = s(whole ? "baseIn" : "baseOn", { value, period });
+    const said =
+      value === null
+        ? s("periodIn", { period })
+        : s(whole ? "baseIn" : "baseOn", { value, period });
     // While days are missing, one that is whole is not the same stretch: the line says so.
     return periods.inProgress && periods.samePoint !== true ? s("baseWhole", { base: said }) : said;
   };
 
+  /**
+   * Several figures compared with one period: it is said once, beside the title, and each cell is a
+   * line shorter. One with a measure of its own to be compared with leaves each saying its own.
+   */
+  const names = main.slots.values ?? [];
+  const together =
+    titled &&
+    chosen.showChange &&
+    names.length > 1 &&
+    names.every((_, position) => slotIndex(main, "against", position) < 0) &&
+    names.some((name) => comparedValue(main, 0, name) !== undefined);
+
   const seen = new Map<string, number>();
-  const cells: Cell[] = (main.slots.values ?? []).map((name, position) => {
+  const cells: Cell[] = names.map((name, position) => {
     const times = (seen.get(name) ?? 0) + 1;
     seen.set(name, times);
     const own = chosen.indicators[position] ?? DEFAULT_INDICATOR;
@@ -183,8 +196,9 @@ export function Strip({
         pending ? "neither" : own.goodWhen,
       );
       const base = write.value(baseColumn, form)(previous);
-      const versus = chosen.showComparedValue ? shared("versus", { value: base }) : null;
-      const text = measureAt < 0 ? against(base) : versus;
+      const before = chosen.showComparedValue ? base : null;
+      const versus = before === null ? null : shared("versus", { value: before });
+      const text = measureAt >= 0 ? versus : together ? before : against(before);
       return {
         beside: {
           text: delta.points ? shared("points", { value: delta.text }) : delta.text,
@@ -339,6 +353,11 @@ export function Strip({
     <div
       className={`@container flex min-w-0 flex-1 flex-col ${titled ? EDGE_TO_EDGE : "in-data-mx-cell:-m-card"}`}
     >
+      {together ? (
+        <CellBeside>
+          <p className="numeric m-0 text-support text-muted-foreground">{against(null)}</p>
+        </CellBeside>
+      ) : null}
       {/* Each cell brings the line after it and the one under it, and the box cuts those of its edges:
           they hold however the cells break, and a last line that is not full ends where its cells do. */}
       <div
