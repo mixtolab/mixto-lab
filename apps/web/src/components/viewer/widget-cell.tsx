@@ -7,6 +7,7 @@
  */
 import type { ChartSurface } from "@mixto/core";
 import type { DataModelErrorCode, DataModelNoticeCode } from "@mixto/core/data-model";
+import { tolerantFormatter } from "@mixto/core/format";
 import { Skeleton } from "@mixto/ui";
 import type {
   WidgetEventDetail,
@@ -60,6 +61,17 @@ const DATA_NOTICES = [
   // Why a measure goes empty, when there is something to say of it (ADR 0430).
   ...SET_NOTICES,
 ] as const satisfies readonly (DataModelNoticeCode | DataModelErrorCode)[];
+
+/** The days of some photos, as the workspace writes its dates. */
+function writtenDates(dates: readonly string[], format: WidgetFormat): string {
+  const write = tolerantFormatter(format.environment).of({ kind: "date", dateStyle: "medium" });
+  return dates
+    .map((date) => {
+      const written = write(date);
+      return written.ok ? written.text : date;
+    })
+    .join(", ");
+}
 
 export type ViewComponent = ComponentType<WidgetViewProps<ReactNode>>;
 
@@ -362,25 +374,37 @@ function WidgetBody({
   );
 
   // What a figure has in particular (ADR 0246 and 0274) is said next to it.
-  const notices = DATA_NOTICES.filter((code) => view?.notices?.includes(code));
+  const said = DATA_NOTICES.filter((code) => view?.notices?.includes(code)).map(
+    (code): [string, string] => [
+      code,
+      code === "photo_date" && view?.photos?.length
+        ? t("photoOf", { dates: writtenDates(view.photos, format) })
+        : t(`notices.${code}`),
+    ],
+  );
+  if (view?.emptyVariables?.length) {
+    const names = view.emptyVariables
+      .map((name) => variables.find((one) => one.name === name)?.label ?? name)
+      .join(", ");
+    said.push(["empty_variable", t("emptyVariables", { names })]);
+  }
   const beside = [
     ...(view?.beside.map((kind) => <AppDataState key={kind} kind={kind} />) ?? []),
-    ...notices.map((code) => (
-      <p key={code} role="note" className="text-caption text-muted-foreground">
-        {t(`notices.${code}`)}
-      </p>
-    )),
-    ...(view?.emptyVariables?.length
-      ? [
-          <p key="empty_variable" role="note" className="text-caption text-muted-foreground">
-            {t("emptyVariables", {
-              names: view.emptyVariables
-                .map((name) => variables.find((one) => one.name === name)?.label ?? name)
-                .join(", "),
-            })}
-          </p>,
-        ]
-      : []),
+    // One after the other: a line for each would take the room of what it speaks of.
+    ...(said.length === 0
+      ? []
+      : [
+          <div
+            key="said"
+            className="flex flex-wrap gap-x-4 gap-y-0.5 text-caption text-muted-foreground"
+          >
+            {said.map(([code, text]) => (
+              <p key={code} role="note" className="m-0">
+                {text}
+              </p>
+            ))}
+          </div>,
+        ]),
   ];
 
   // A container that cannot be drawn does not take its children with it.

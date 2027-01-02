@@ -13,13 +13,16 @@ import type {
 interface DataRemarks {
   /** The notices of the figures, by their code. */
   readonly notices?: readonly string[] | undefined;
+  /** The days of the photos they were read from (ADR 0464). */
+  readonly photos?: readonly string[] | undefined;
   readonly formulas?: readonly WidgetFormula[] | undefined;
   readonly emptyVariables?: readonly string[] | undefined;
 }
 
 /** Only those that come. */
-const remarksOf = ({ notices, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
+const remarksOf = ({ notices, photos, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
   ...(notices === undefined ? {} : { notices }),
+  ...(photos === undefined ? {} : { photos }),
   ...(formulas === undefined ? {} : { formulas }),
   ...(emptyVariables === undefined ? {} : { emptyVariables }),
 });

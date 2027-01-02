@@ -2741,7 +2741,7 @@
       "rate_missing": "Faltan tasas de cambio: esas filas quedaron fuera del total.",
       "rate_fallback": "Algunas filas se convirtieron con la tasa de un día anterior.",
       "unmatched_rows": "Una parte queda sin dato en este corte.",
-      "photo_date": "Las cifras de existencias son de la última foto disponible.",
+      "photo_date": "Cada fecha muestra su última foto.",
       "photo_missing": "Faltan datos en la foto de ese día.",
       "source_freshness": "Los datos pueden no estar al día.",
       "empty_operands": "Algunas cuentas quedaron vacías porque les faltaba un dato.",
@@ -2749,6 +2749,7 @@
       "set_not_available": "No se pudo saber quiénes están en el conjunto que usa esta cifra: va vacía.",
       "set_too_large": "El conjunto que usa esta cifra reúne a demasiados: va vacía."
     },
+    "photoOf": "Foto del {dates}",
     "emptyVariables": "Falta elegir: {names}. Las cuentas que lo usan van vacías.",
     "formulas": "Cómo se calcula",
     "brokenTitle": "No se pudo mostrar este widget",

@@ -352,6 +352,47 @@ describe("lo que se dice de las fórmulas de un widget", () => {
   });
 });
 
+describe("what is said of the figures of a widget", () => {
+  const withNotices = (said: { notices: readonly string[]; photos?: readonly string[] }) => {
+    const empty = { columns: [], rows: [], slots: {}, restRow: null, rowsBeforeLimit: 0 };
+    return renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <WidgetCell
+          widget={{ ...widget, hasData: true, status: "ready" }}
+          data={{
+            kind: "ready",
+            data: { main: { ...empty, truncated: false }, extra: {} },
+            stale: false,
+            ...said,
+          }}
+          loader={loader}
+          format={{
+            environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+            reasonText: (text) => text,
+          }}
+          onRetryData={() => undefined}
+          variables={[]}
+          onEmit={() => undefined}
+          areas={{}}
+          orphans={null}
+        />
+      </NextIntlClientProvider>,
+    );
+  };
+
+  it("says of which day the photo is, as the workspace writes it (ADR 0464)", () => {
+    expect(withNotices({ notices: ["photo_date"], photos: ["2026-12-25"] })).toContain(
+      "Foto del 25 dic 2026",
+    );
+    expect(withNotices({ notices: ["photo_date"] })).toContain("Cada fecha muestra su última foto");
+  });
+
+  it("goes together, and not in a line for each one", () => {
+    const html = withNotices({ notices: ["photo_date", "empty_operands"], photos: ["2026-12-25"] });
+    expect(html).toMatch(/<div[^>]*flex-wrap[^>]*><p[^>]*>Foto[^<]*<\/p><p[^>]*>Algunas/);
+  });
+});
+
 describe("the cell of a container", () => {
   const cell = (frame: ViewWidget["frame"]) =>
     renderToStaticMarkup(

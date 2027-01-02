@@ -93,8 +93,10 @@ type Beginning =
   | {
       readonly zero: false;
       readonly text: string;
-      /** The same with the value in a line of its own, for when one is not enough. */
-      readonly apart: string;
+      /** What is said before and after the value, for when one line is not enough. */
+      readonly around: readonly string[];
+      /** The value, which always goes whole. */
+      readonly value: string;
     };
 
 /** What has to be said of where the values begin; at zero, nothing. */
@@ -110,8 +112,23 @@ function beginningOf(axis: ValueAxis | undefined, begins: string): Beginning | n
     : {
         zero,
         text: begins.replace("{value}", () => text),
-        apart: begins.replace(/\s*\{value\}\s*/, () => `\n${text}\n`).trim(),
+        around: begins.split("{value}").map((words) => words.trim()),
+        value: text,
       };
+}
+
+/** Those words in as many lines as they need to fit in that width. */
+function inLines(words: string, width: number, widthOf: (text: string) => number): string[] {
+  const lines: string[] = [];
+  for (const word of words.split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && widthOf(`${last} ${word}`) <= width) {
+      lines[lines.length - 1] = `${last} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  return lines;
 }
 
 const finite = (value: number | undefined): value is number =>
@@ -267,8 +284,15 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
     // At the very bottom goes where the values begin, if it is not zero.
     let taken = 0;
     if (said && !said.zero) {
-      const text = look.widthOf(said.text) > written.width ? said.apart : said.text;
-      const lines = text.split("\n").length;
+      const [first = [], ...after] = said.around.map((words) =>
+        words === "" ? [] : inLines(words, written.width, look.widthOf),
+      );
+      const all =
+        look.widthOf(said.text) > written.width
+          ? [...first, said.value, ...after.flat()]
+          : [said.text];
+      const text = all.join("\n");
+      const lines = all.length;
       const lineHeight = look.font.size * LEADING;
       taken = lines * lineHeight + NAME_GAP;
       const y = height - lines * lineHeight;

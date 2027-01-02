@@ -102,6 +102,11 @@ export type WidgetDataPart =
       readonly asOf?: string | undefined;
       /** What a model's figure has that is particular (ADR 0246): only the codes. */
       readonly notices?: readonly string[] | undefined;
+      /**
+       * The day of each photo its figures were read from, if they are of one day and not of each date
+       * it is cut by (ADR 0464).
+       */
+      readonly photos?: readonly string[] | undefined;
       /** The formulas it uses, if whoever built the page lets them be seen. */
       readonly formulas?: readonly WidgetFormula[] | undefined;
       /** The variables with nothing chosen that leave a formula empty, by their name. */
@@ -203,7 +208,7 @@ export function parsePart(line: string): WidgetDataPart | null {
     };
   }
   if (value.status === "ok" && isData(value.data)) {
-    const { notices, formulas, emptyVariables, asOf } = value;
+    const { notices, photos, formulas, emptyVariables, asOf } = value;
     return {
       widget,
       status: "ok",
@@ -211,6 +216,7 @@ export function parsePart(line: string): WidgetDataPart | null {
       stale: value.stale === true,
       ...(typeof asOf === "string" && !Number.isNaN(Date.parse(asOf)) ? { asOf } : {}),
       ...(isTextList(notices) ? { notices } : {}),
+      ...(isTextList(photos) ? { photos } : {}),
       ...(isFormulaList(formulas) ? { formulas } : {}),
       ...(isTextList(emptyVariables) ? { emptyVariables } : {}),
     };
