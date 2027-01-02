@@ -18,6 +18,8 @@ import type { DatasetColumn, DatasetColumnType } from "./datasets";
 
 /** The cap on a column's decimals: the dataset schema and the format use it. */
 export const DATASET_COLUMN_MAX_DECIMALS = 10;
+/** The cap on what is written beside its figures: the same two use it. */
+export const DATASET_COLUMN_UNIT_MAX_LENGTH = 16;
 
 // ── The environment ────────────────────────────────────────────────────────────────────
 
