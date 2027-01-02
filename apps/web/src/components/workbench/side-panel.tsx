@@ -9,6 +9,7 @@ import { iconButtonClass } from "@mixto/ui";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef } from "react";
+import { takeFocus } from "@/lib/take-focus";
 
 export function SidePanel({
   label,
@@ -35,7 +36,7 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another title is another panel
   useEffect(() => {
-    if (!hidden) heading.current?.focus({ preventScroll: true });
+    if (!hidden) takeFocus(heading.current);
   }, [title, hidden]);
   return (
     <section

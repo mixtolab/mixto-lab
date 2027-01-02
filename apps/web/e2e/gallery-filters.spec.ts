@@ -9,7 +9,7 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
-import { openTool } from "./page-editor";
+import { chartStrip, openTool } from "./page-editor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -259,6 +259,21 @@ test("two selects and a date range filter together, like the source", async ({ p
     const filters = await filtersOf(page, name, name !== "Tienda");
     await expect(filters.getByText("Filtra 2 de 3 piezas")).toBeVisible();
   }
+  // On a slow computer too, the box of a filter stays open when its settings arrive after it.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  const turns = [
+    ["Zona", "Selector"],
+    ["Fechas", "Rango de fechas"],
+  ] as const;
+  for (const [name, kind] of [...turns, ...turns]) {
+    await cell(page, name).locator("button[aria-haspopup]").click();
+    await expect(chartStrip(page, name)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: kind, exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 
   await publishAndOpen(page);
   await shows(

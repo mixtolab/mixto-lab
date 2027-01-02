@@ -44,6 +44,7 @@ import {
   typesFor,
   usesIn,
 } from "@/lib/page-editor/place-field";
+import { takeFocus } from "@/lib/take-focus";
 import { type DataDesk, type DeskChart, nameOfDatum } from "./data-desk";
 import { DatumOrigin } from "./datum-card";
 import { sourcesIn, useFieldDetail, useFieldNames } from "./field-names";
@@ -92,7 +93,7 @@ export function ChartStrip({
   // Whoever chooses a chart with the keyboard goes on from here.
   const id = chart?.id ?? null;
   useEffect(() => {
-    if (id !== null) bar.current?.focus({ preventScroll: true });
+    if (id !== null) takeFocus(bar.current);
   }, [id]);
   const ICONS: Readonly<Record<string, LucideIcon>> = { formulas: Calculator, versions: History };
   return (
