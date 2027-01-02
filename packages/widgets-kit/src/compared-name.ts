@@ -43,6 +43,8 @@ export interface PeriodName {
   readonly whole?: boolean | undefined;
   /** It is called by its dates: those of all the rows, and not of some of them (`contrastIn`). */
   readonly dated?: boolean | undefined;
+  /** How it is called where its dates do not fit: how long before it is. */
+  readonly brief?: string | undefined;
 }
 
 /** Writes what the query compares with (`widgets.figures.against`). */
@@ -88,7 +90,14 @@ export function periodName(
     kind === "previous_period" || kind === "previous_year"
       ? t(`against.${kind}`)
       : (range ?? t("against.other"));
-  return { name: short, lead: range ?? short, ...(short === range ? { dated: true } : {}) };
+  if (short !== range) return { name: short, lead: range ?? short };
+  const before = comparison.against.shift;
+  return {
+    name: short,
+    lead: short,
+    dated: true,
+    ...(before === undefined ? {} : { brief: t("against.before", before) }),
+  };
 }
 
 /** Writes the name of a series with what it is compared with (`widgets.shared.comparedName`). */

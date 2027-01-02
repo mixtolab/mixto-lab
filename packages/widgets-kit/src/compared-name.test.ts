@@ -88,6 +88,17 @@ describe("what it is compared with", () => {
     expect(periodName(weeks, false, write, told)?.name).toBe("before  52 week");
     expect(comparedNames(weeks, false, write, told)?.("Trips")).toBe("before Trips 52 week");
     expect(periodName(weeks, true, write, told)?.name).toContain("2030");
+    // Dates that are not those of whole months are long: where they do not fit, it says how long before.
+    if (weeks.comparison === undefined || "failed" in weeks.comparison) throw new Error("no");
+    const days = {
+      current: { from: "2031-03-03", to: "2031-03-30" },
+      comparison: { from: "2030-03-04", to: "2030-03-31" },
+    };
+    const loose = { ...weeks, comparison: { ...weeks.comparison, periods: days } } as WidgetResult;
+    expect(periodName(loose, true, write, told)).toMatchObject({
+      name: expect.stringContaining("2030"),
+      brief: "before  52 week",
+    });
     // Without knowing how long, it is not said wrong.
     expect(periodName(before(), false, write, told)?.name).toContain("other");
   });

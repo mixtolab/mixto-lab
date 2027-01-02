@@ -353,8 +353,16 @@ describe("lo que se dice de las fórmulas de un widget", () => {
 });
 
 describe("what is said of the figures of a widget", () => {
-  const withNotices = (said: { notices: readonly string[]; photos?: readonly string[] }) => {
-    const empty = { columns: [], rows: [], slots: {}, restRow: null, rowsBeforeLimit: 0 };
+  const withNotices = (said: {
+    notices: readonly string[];
+    photos?: readonly string[];
+    emptyFigures?: readonly string[];
+  }) => {
+    const columns = [
+      { name: "rate", type: "decimal", role: "measure", label: "Conversión" },
+      { name: "goal", type: "decimal", role: "measure", label: "Contra la meta" },
+    ] as const;
+    const empty = { columns, rows: [], slots: {}, restRow: null, rowsBeforeLimit: 0 };
     return renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <WidgetCell
@@ -385,6 +393,18 @@ describe("what is said of the figures of a widget", () => {
       "Foto del 25 dic 2026",
     );
     expect(withNotices({ notices: ["photo_date"] })).toContain("Cada fecha muestra su última foto");
+  });
+
+  it("says which figures were left empty, as the widget calls them", () => {
+    const empty = (emptyFigures?: string[]) =>
+      withNotices({ notices: ["empty_operands"], ...(emptyFigures ? { emptyFigures } : {}) });
+    expect(empty(["rate", "goal"])).toContain(
+      "Va vacío donde faltaba un dato: Conversión, Contra la meta.",
+    );
+    // One it does not draw has no name to say.
+    expect(empty(["rate", "own_7"])).toContain("dato: Conversión.");
+    expect(empty(["own_7"])).toContain("Algunas cuentas quedaron vacías");
+    expect(empty()).toContain("Algunas cuentas quedaron vacías");
   });
 
   it("goes together, and not in a line for each one", () => {

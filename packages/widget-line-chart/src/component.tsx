@@ -326,7 +326,9 @@ export default function LineChart({
         compared: period ? part.compared : undefined,
         comparedQuiet: period,
         comparedLead:
-          period && named ? (fits(contrast.lead) ? contrast.lead : contrast.name) : undefined,
+          period && named
+            ? ([contrast.lead, contrast.name].find(fits) ?? contrast.brief ?? contrast.name)
+            : undefined,
       };
     });
     const others = [...beside, ...seen.apart].map((part) => ({

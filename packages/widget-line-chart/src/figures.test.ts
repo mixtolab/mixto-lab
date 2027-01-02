@@ -489,6 +489,21 @@ describe("the figures in the columns that fit", () => {
     expect(start(["$1,250,000"])).toBe(112);
   });
 
+  it("dates that do not fit are not cut: it is called by how long before it is", () => {
+    const dated = {
+      ...contrast("comparison", "2 de dic de 2030 al 1 de ene de 2031", [100, 100]),
+      dated: true,
+      brief: "52 weeks before",
+    };
+    const below = (width: number, one: typeof dated | Omit<typeof dated, "brief">) =>
+      viewOf(askedOf(few, { contrasts: [one], chosen: one }), width)?.below.map(({ name }) => name);
+    expect(below(900, dated)).toContain("vs 52 weeks before");
+    // What has no other way of being called keeps its name, and what fits is said whole.
+    const { brief: _brief, ...only } = dated;
+    expect(below(900, only)).toContain("vs 2 de dic de 2030 al 1 de ene de 2031");
+    expect(below(900, { ...dated, name: "1–3 dic" })).toContain("vs 1–3 dic");
+  });
+
   it("leaves room for each word that says where the values begin: none of them is cut", () => {
     const room = roomOf(900);
     for (const words of [wordsOf("Empieza en "), wordsOf("Starts at "), wordsOf("Anfangswert")]) {

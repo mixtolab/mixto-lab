@@ -107,6 +107,8 @@ export type WidgetDataPart =
        * it is cut by (ADR 0464).
        */
       readonly photos?: readonly string[] | undefined;
+      /** The figures with a place left empty because a value was missing, by the name of their column. */
+      readonly emptyFigures?: readonly string[] | undefined;
       /** The formulas it uses, if whoever built the page lets them be seen. */
       readonly formulas?: readonly WidgetFormula[] | undefined;
       /** The variables with nothing chosen that leave a formula empty, by their name. */
@@ -208,7 +210,7 @@ export function parsePart(line: string): WidgetDataPart | null {
     };
   }
   if (value.status === "ok" && isData(value.data)) {
-    const { notices, photos, formulas, emptyVariables, asOf } = value;
+    const { notices, photos, emptyFigures, formulas, emptyVariables, asOf } = value;
     return {
       widget,
       status: "ok",
@@ -217,6 +219,7 @@ export function parsePart(line: string): WidgetDataPart | null {
       ...(typeof asOf === "string" && !Number.isNaN(Date.parse(asOf)) ? { asOf } : {}),
       ...(isTextList(notices) ? { notices } : {}),
       ...(isTextList(photos) ? { photos } : {}),
+      ...(isTextList(emptyFigures) ? { emptyFigures } : {}),
       ...(isFormulaList(formulas) ? { formulas } : {}),
       ...(isTextList(emptyVariables) ? { emptyVariables } : {}),
     };
