@@ -222,9 +222,10 @@ async function ask(question: Record<string, unknown>, options: Ask = {}): Promis
     comparisonRule: options.rule ?? (async () => null),
     run: async (statement) => {
       statements.push(statement);
-      await options.before?.(statement);
-      const result = await inSession(() =>
-        executeQuery({
+      const result = await inSession(async () => {
+        // In its turn: what changes halfway is there for every statement that comes after.
+        await options.before?.(statement);
+        return executeQuery({
           session,
           capabilities: POSTGRES_MANIFEST.capabilities,
           query: statement.query,
@@ -236,8 +237,8 @@ async function ask(question: Record<string, unknown>, options: Ask = {}): Promis
           },
           access: null,
           appliedAccess: statement.access,
-        }),
-      );
+        });
+      });
       return { rows: result.rows, truncated: result.truncated };
     },
   });
