@@ -207,12 +207,41 @@ describe("the first measures", () => {
     const offered = offers(one.model, mapOf(one.model), labelOf);
     expect(offered.offers.map((offer) => offer.label)).toEqual([
       "count_rows Readings",
-      "sum station",
-      "avg station",
       "sum Rain",
       "avg Rain",
+      "sum station",
+      "avg station",
     ]);
     expect(Object.keys(offered.model.measures)).toEqual(offered.offers.map((offer) => offer.name));
+  });
+
+  it("leave for the end what is a code, and give a turn to each table", () => {
+    const code = { type: "integer" } as const;
+    const amount = { type: "decimal" } as const;
+    const many = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [name, amount]));
+    const wards = dataset(3, "Wards", { day: { type: "date" }, item: code, beds: code, ...many });
+    const stock = dataset(4, "Stock", { day: { type: "date" }, item: code, left: code });
+    const both = withTable(
+      withTable(emptyDataModel(), wards, new Set(), START).model,
+      stock,
+      new Set(),
+      START,
+    ).model;
+    const datasets = new Map([wards, stock].map((each) => [each.id, each]));
+    const labels = offers(both, modelMap(both, datasets, [], ORDER), labelOf).offers.map(
+      (offer) => offer.label,
+    );
+    // The one with a single amount has its place, and the code of the item comes after it.
+    expect(labels.slice(0, 6)).toEqual([
+      "count_rows Stock",
+      "count_rows Wards",
+      "sum left",
+      "avg left",
+      "sum a",
+      "avg a",
+    ]);
+    expect(labels.indexOf("sum item")).toBeGreaterThan(labels.indexOf("sum left"));
+    expect(labels).toHaveLength(12);
   });
 
   it("do not add up what joins two tables", () => {

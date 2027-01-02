@@ -80,7 +80,10 @@ export interface JoinQuestion {
 const PAIRS_COUNTED = 6;
 /** How many different values of a column are looked for in the other table, the most repeated first. */
 const VALUES_LOOKED = 1000;
-/** How long each reading has: it is a suggestion, and nobody waits a minute for one. */
+/**
+ * How long each reading has when nobody asked for it: it is a suggestion, and nobody waits a minute for
+ * one. What is asked for has the time of any other query.
+ */
 const READING_MS = 15_000;
 /** Of each source, a few at a time: the charts of the page are also asking. */
 const AT_ONCE = 3;
@@ -139,10 +142,12 @@ class Readings {
   ) {}
 
   private get reading() {
-    const { signal } = this.question;
+    const { signal, asked } = this.question;
     const { timeoutMs } = this.deps.runs.limits;
     return {
-      limits: { timeoutMs: Math.min(timeoutMs, READING_MS) } satisfies QueryRunRequest["limits"],
+      limits: {
+        timeoutMs: asked ? timeoutMs : Math.min(timeoutMs, READING_MS),
+      } satisfies QueryRunRequest["limits"],
       ...(signal === undefined ? {} : { signal }),
       ...(this.deps.runner === undefined ? {} : { runner: this.deps.runner }),
     };
@@ -155,8 +160,11 @@ class Readings {
     } catch (error) {
       if (reasonOf(error) === "nothing_kept") this.costs = true;
       else if (reasonOf(error) === "cancelled" || !isOfOneReading(error)) throw error;
-      // The person is not told of one that could not be counted: here is where it is known.
-      else this.deps.runs.logger.warn("joins.not_counted", { error });
+      else {
+        // What was not counted is not the same as what is not found: whoever looks is offered to ask for it.
+        if (!this.question.asked) this.large = true;
+        this.deps.runs.logger.warn("joins.not_counted", { error });
+      }
       return null;
     }
   }
