@@ -33,9 +33,9 @@ function rateOf(from: string, to: string): number {
   }
   return (sales / visits) * 100;
 }
-/** As the app writes it in Spanish, with the decimals it chooses. */
+/** As the app writes it in Spanish, with the decimals it chooses. Read whole, it comes after a word. */
 const said = (value: number) =>
-  new RegExp(`(?<![\\d,.])${value.toFixed(2).replace(".", ",").replace(/,?0+$/, "")}\\d*\\s?%`);
+  new RegExp(`(?<![\\d,])${value.toFixed(2).replace(".", ",").replace(/,?0+$/, "")}\\d*\\s?%`);
 
 test.beforeEach(async () => {
   await resetInstallation();
