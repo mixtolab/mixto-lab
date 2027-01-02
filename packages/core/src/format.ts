@@ -421,13 +421,60 @@ function numberFormatter(
     return found;
   };
 
+  const inMillions = compact && fixed !== null ? millionsWriter(fixed, decimals) : null;
+
   return (value) => {
     const input = readNumber(value);
     if (typeof input === "string") return no(input);
     const short = twoDecimals && threeDigits && (under(input) ? threeDigits : twoDecimals);
-    const text = (fixed ?? short ?? asItComes(input)).format(input.value);
+    const text =
+      inMillions?.(input.value) ?? (fixed ?? short ?? asItComes(input)).format(input.value);
     // Non-breaking space: the unit is not left alone on another line.
     return done(unit === undefined ? text : `${text}\u00a0${unit}`);
+  };
+}
+
+const MILLION = 1e6;
+const THOUSAND_MILLION = 1e9;
+
+/**
+ * Some languages have no word of their own for a thousand million: they count it in millions, and from ten
+ * thousand on the short form puts two words together and keeps two digits («11 mil M» for 10 982 million).
+ * There the millions go on, with their thousands, which is how such a figure is read: «10.982 M». It is
+ * asked of the language, not of a list. `null`: the language has the word, or this value is not one of those.
+ */
+function millionsWriter(
+  formatter: Intl.NumberFormat,
+  decimals: number | null,
+): ((value: number | bigint | `${number}`) => string | null) | null {
+  const wordOf = (value: number) =>
+    formatter.formatToParts(value).find(({ type }) => type === "compact")?.value;
+  const word = wordOf(MILLION);
+  if (word === undefined || wordOf(THOUSAND_MILLION) !== word) return null;
+  const { locale, numberingSystem } = formatter.resolvedOptions();
+  const digits = decimals ?? 0;
+  const count = new Intl.NumberFormat(locale, {
+    numberingSystem,
+    useGrouping: "always",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  const step = 10 ** (decimals ?? 1);
+  return (value) => {
+    const number = Number(value);
+    const millions = Math.abs(number) / MILLION;
+    // What is rounded up to a thousand is one of them, and what is rounded up to a million has its own word.
+    if (Math.round(millions * step) / step < 1000 || Math.round(millions) >= MILLION) return null;
+    let written = false;
+    return formatter
+      .formatToParts(Math.sign(number) * THOUSAND_MILLION)
+      .flatMap(({ type, value: text }) => {
+        if (!["integer", "group", "decimal", "fraction"].includes(type)) return [text];
+        if (written) return [];
+        written = true;
+        return [count.format(millions)];
+      })
+      .join("");
   };
 }
 

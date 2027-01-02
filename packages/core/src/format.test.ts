@@ -1023,3 +1023,44 @@ it("the sign of a currency is said on its own as its language writes it", () => 
   // What is not a currency, or not a language, is still said.
   expect([currencySign("no", "en"), currencySign("EUR", "no es un idioma")]).toEqual(["no", "EUR"]);
 });
+
+describe("the short form of thousands of millions", () => {
+  const short = (locale: string, value: unknown, more: Partial<ValueFormat> = {}) =>
+    say(
+      createFormatter({ locale, timeZone: "UTC", currency: "CLP" }).of({
+        ...COMPACT,
+        ...more,
+      } as ValueFormat)(value),
+    );
+
+  it("goes on in millions where the language counts them that way, and keeps its figures", () => {
+    const money = { kind: "currency" } as const;
+    expect(short("es-CL", "10982239099", money)).toBe("$10.982\u00a0M");
+    expect(short("es-CL", -10_982_239_099, money)).toBe("-$10.982\u00a0M");
+    expect(short("es-CL", 1_657_100_000)).toBe("1.657\u00a0M");
+    expect(short("es", 151_268_178_564)).toBe("151.268\u00a0M");
+    expect(short("ca", 10_982_239_099)).toBe("10.982\u00a0M");
+    // With the decimals someone chose.
+    expect(short("es", 10_982_239_099, { decimals: 2 })).toBe("10.982,24\u00a0M");
+  });
+
+  it("leaves as they were the smaller ones, the larger ones, and the languages with a word for it", () => {
+    expect(short("es", 936_700_000)).toBe("936,7\u00a0M");
+    expect(short("es", 1_200_000_000_000)).toBe("1,2\u00a0B");
+    for (const [locale, text] of [
+      ["en-US", "11B"],
+      ["pt-BR", "11\u00a0bi"],
+      ["fr", "11\u00a0Md"],
+      ["ja", "109.8億"],
+    ] as const) {
+      expect(short(locale, 10_982_239_099), locale).toBe(text);
+    }
+  });
+
+  it("does not jump on rounding at either end", () => {
+    expect(short("es", 999_940_000)).toBe("999,9\u00a0M");
+    expect(short("es", 999_960_000)).toBe("1.000\u00a0M");
+    expect(short("es", 999_999_400_000)).toBe("999.999\u00a0M");
+    expect(short("es", 999_999_600_000)).toBe("1\u00a0B");
+  });
+});
