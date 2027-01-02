@@ -27,7 +27,8 @@ const SELECTABLE_CLASS =
 /**
  * What does something of its own on being clicked: there the click does not choose the widget. What
  * chooses a part of it (a figure, a row) does both: it may take the whole widget, and then there
- * would be nowhere else to click it (ADR 0423).
+ * would be nowhere else to click it (ADR 0423). The same goes for a widget without a frame, like a
+ * filter: its button is all there is of it, and with the mouse its settings could not be opened.
  */
 const ACTS =
   "a,button:not([aria-pressed]),[data-mx-select],input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
@@ -43,7 +44,9 @@ export function useCellChoice(
       if (event.defaultPrevented || !(event.target instanceof Element)) return;
       const cell = event.target.closest<HTMLElement>("[data-mx-cell]");
       const acts = event.target.closest(ACTS);
-      if (!cell || (acts && cell.contains(acts))) return;
+      if (!cell) return;
+      const whole = cell.dataset.mxFrame === "bare" && !acts?.matches("[data-mx-select]");
+      if (acts && cell.contains(acts) && !whole) return;
       onChoose(cell.dataset.mxCell ?? "");
     };
     element?.addEventListener("click", choose);

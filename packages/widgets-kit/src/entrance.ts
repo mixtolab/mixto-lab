@@ -55,6 +55,12 @@ const IN_VIEW = 0.15;
 /** The bottom of the screen does not count: on a phone the menu covers it. */
 const EDGE = 0.1;
 
+/**
+ * What a cell waits when less than that is in view and nobody goes on scrolling: its rows would be
+ * left unpainted under a title that is already read.
+ */
+const LINGER_MS = 500;
+
 /** Whether enough of a box is seen. `whole`: all of it is on screen, even if only at the edge. */
 export function inView(
   box: { readonly top: number; readonly bottom: number },
@@ -188,9 +194,11 @@ export function createEntrance(): EntranceControl {
       figures = [...first.figures];
       prepareLate = still ? null : (part) => prepare(part, kind, base, new Map());
       let settle: () => void = () => undefined;
+      let lingering: ReturnType<typeof setTimeout> | undefined;
       const start = () => {
         if (seen) return;
         seen = true;
+        clearTimeout(lingering);
         observer?.disconnect();
         for (const one of animations) one.play();
         settle = play(figures);
@@ -215,7 +223,10 @@ export function createEntrance(): EntranceControl {
                     isIntersecting &&
                     inView(boundingClientRect, window.innerHeight, intersectionRatio >= 0.99),
                 );
-                if (seenNow) start();
+                if (seenNow) return start();
+                clearTimeout(lingering);
+                const some = entries.at(-1)?.isIntersecting === true;
+                lingering = some ? setTimeout(start, LINGER_MS) : undefined;
               },
               { threshold: STEPS },
             );
@@ -223,6 +234,7 @@ export function createEntrance(): EntranceControl {
       else start();
       window.addEventListener("beforeprint", print);
       return () => {
+        clearTimeout(lingering);
         observer?.disconnect();
         window.removeEventListener("beforeprint", print);
         settle();

@@ -185,11 +185,20 @@ async function pick(page: Page, title: string, option: string) {
     .click();
 }
 
-/** What a control filters: in its panel. */
-async function filtersOf(page: Page, title: string) {
-  await page
-    .getByRole("button", { name: es.viewer.configure.replace("{name}", title), exact: true })
-    .press("Enter");
+/**
+ * What a control filters: in its panel. With the pointer, clicking it does both: it opens, and its
+ * settings are at hand. Its button takes the whole widget, so there is nowhere else to click.
+ */
+async function filtersOf(page: Page, title: string, pointer = true) {
+  if (pointer) {
+    await cell(page, title).locator("button[aria-haspopup]").click();
+    await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await page
+      .getByRole("button", { name: es.viewer.configure.replace("{name}", title), exact: true })
+      .press("Enter");
+  }
   await openTool(page, es.pages.strip.look);
   return page.getByRole("region", { name: es.pages.filters.title });
 }
@@ -247,7 +256,7 @@ test("two selects and a date range filter together, like the source", async ({ p
   });
   // Whoever builds sees what each one filters: of the three widgets, those of its data.
   for (const name of ["Zona", "Tienda", "Fechas"]) {
-    const filters = await filtersOf(page, name);
+    const filters = await filtersOf(page, name, name !== "Tienda");
     await expect(filters.getByText("Filtra 2 de 3 piezas")).toBeVisible();
   }
 
