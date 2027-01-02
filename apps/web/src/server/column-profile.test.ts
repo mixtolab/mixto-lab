@@ -42,6 +42,7 @@ import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import { LIVE_ANSWER_MS } from "./kept-answers";
 import { modelFigures } from "./model-figures";
 import { fingerprintKey, type QueryRunDeps } from "./query-run";
+import { acquireSlot } from "./query-slots";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
@@ -75,11 +76,16 @@ let dario: Actor;
 
 interface Changes {
   readonly maxRows?: number;
+  readonly maxWaitMs?: number;
   /** The source charges for each reading. */
   readonly billed?: boolean;
 }
 
-function makeDeps({ maxRows = 1000, billed = false }: Changes = {}): QueryRunDeps {
+function makeDeps({
+  maxRows = 1000,
+  maxWaitMs = 5000,
+  billed = false,
+}: Changes = {}): QueryRunDeps {
   const postgres = createPostgresConnector();
   const registry = createConnectorRegistry();
   registry.register(
@@ -101,7 +107,7 @@ function makeDeps({ maxRows = 1000, billed = false }: Changes = {}): QueryRunDep
     network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
     logger: createLogger({ level: "error", sink: () => undefined }),
     limits: { maxRows, timeoutMs: 30_000, maxResultBytes: 1024 ** 2, maxBytesRead: 10 ** 9 },
-    concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 5000 },
+    concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs },
     fingerprintKey: fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456"),
     queryCache: {
       results: createResultCache({
@@ -459,6 +465,27 @@ describe("the figures of what is published of a model", () => {
     clock.advance(LIVE_ANSWER_MS + 1000);
     await figures(beto, id);
     expect(await readings()).toBeGreaterThan(once);
+  });
+
+  it("give way to what the person is doing (ADR 0458)", async () => {
+    const id = await model();
+    const { concurrency } = makeDeps();
+    const hold = () =>
+      acquireSlot(db, connectionId, concurrency, {
+        userId: beto.userId,
+        holdMs: 60_000,
+        wait: false,
+        background: true,
+      });
+    // The half of the background is taken: what nobody waits for waits, and what is asked for does not.
+    const held = [await hold(), await hold()];
+    expect(held).not.toContain(null);
+    const soon = { maxWaitMs: 50 };
+    expect(await reasonOf(figures(ana, id, soon))).toBe("connection_busy");
+    expect(await reasonOf(profile(ana, soon))).toBe("connection_busy");
+    expect((await figures(ana, id, { ...soon, unasked: false })).rows).toEqual([[5, "13.75"]]);
+    for (const slot of held) await slot?.release();
+    expect((await figures(ana, id, soon)).rows).toEqual([[5, "13.75"]]);
   });
 
   it("do not go on their own to a source that bills", async () => {

@@ -193,6 +193,7 @@ export async function tableProfile(
     },
     variables: {},
     unasked: !asked,
+    beside: !asked,
     ...(confirmRead === undefined ? {} : { confirmRead }),
     // Which names repeat the most is another query for each column: of a table that does not fit,
     // only what a single one can say.
