@@ -42,6 +42,8 @@ export type ComparisonProblemReason =
   | "range_param_unknown"
   /** The range was left unchosen: there is nothing to shift against. */
   | "range_not_chosen"
+  /** The period chosen is of another date of the model, and the common date is the one shifted. */
+  | "range_of_another_date"
   /**
    * The dataset query does not apply the range parameter (it does not name it, or it goes in a
    * block that was left out): the two queries would be the same and the variation, false.

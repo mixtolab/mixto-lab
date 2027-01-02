@@ -18,6 +18,7 @@ const OF_REASON: Readonly<Record<ComparisonProblemReason, ComparisonFailure>> = 
   range_param_unknown: "no_range",
   range_param_not_applied: "no_range",
   range_not_chosen: "range_not_chosen",
+  range_of_another_date: "another_date",
   comparison_range_rejected: "range_rejected",
   calendar_forbidden: "no_access",
   calendar_masked: "no_access",

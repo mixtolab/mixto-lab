@@ -116,6 +116,8 @@ export const COMPARISON_FAILURES = [
   /** The dataset cannot be asked for with other dates. */
   "no_range",
   "range_not_chosen",
+  /** The dates chosen on the page are not those the figures are followed by. */
+  "another_date",
   /** The dataset does not admit the dates of the other period. */
   "range_rejected",
   /** The comparison chosen no longer exists, or the page does not offer it. */

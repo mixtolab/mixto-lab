@@ -384,6 +384,8 @@ export interface EditorModelTable {
   readonly reaches?: readonly string[];
   /** Its date, the one the common date cuts by. */
   readonly date?: string | null;
+  /** What its date is joined to: the day of a calendar is the day of each of its rows. */
+  readonly sameDate?: readonly EditorModelColumn[];
   /** Each date has all its rows again: they are not added up over time. */
   readonly snapshot?: boolean;
   /** Those of its dataset; absent if the person does not see it. */
