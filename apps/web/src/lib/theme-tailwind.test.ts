@@ -137,6 +137,14 @@ describe("clases de Tailwind y variables del tema", () => {
     }
   });
 
+  // Without it, a text with no size of its own is drawn with that of the browser: 16 px.
+  it("the page says the size of a text that does not say its own", () => {
+    const rules = [...build([]).matchAll(/(?:^|[\s}])body\s*\{([^}]*)\}/g)].map((m) => m[1] ?? "");
+    const said = rules.join(";");
+    expect(said).toMatch(/font-size:\s*var\(--mx-text-body\)/);
+    expect(said).toMatch(/line-height:\s*var\(--mx-text-body-line\)/);
+  });
+
   it("el paso de texto con espaciado entre letras lo lleva en su clase", () => {
     const css = build(["text-display"]);
     expect(css).toContain("var(--mx-text-display-tracking");

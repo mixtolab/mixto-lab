@@ -114,6 +114,29 @@ export function recorridosDeComponentes(
     for (const campo of await campos.all()) await lupaDentroDelCampo(campo);
   });
 
+  // A picture is accepted with whatever it shows: where the icon ends up is measured.
+  test(`componentes${donde}: el ícono de un aviso queda a la altura de su título`, async ({
+    page,
+  }) => {
+    await completarPrimerArranque(page);
+    await abrirCatalogo(page);
+    const avisos = seccion(page, "notice").locator("[role='status'], [role='alert']");
+    await expect(avisos).toHaveCount(5);
+    // Both in the same instant: what is on its way to its place would be read twice along it.
+    const corridos = await avisos.evaluateAll((todos) =>
+      todos.map((aviso) => {
+        const [icono, titulo] = ["svg", "p"].map((parte) => {
+          const caja = aviso.querySelector(parte)?.getBoundingClientRect();
+          return caja ? caja.top + caja.height / 2 : Number.NaN;
+        });
+        return Math.abs((icono ?? Number.NaN) - (titulo ?? Number.NaN));
+      }),
+    );
+    for (const corrido of corridos) {
+      expect(corrido, "el ícono queda a media altura del título").toBeLessThanOrEqual(0.5);
+    }
+  });
+
   for (const modo of THEME_MODES) {
     test(`componentes${donde}, modo ${modo}: cada uno se ve como su captura de referencia`, async ({
       page,

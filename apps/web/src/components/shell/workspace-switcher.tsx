@@ -26,7 +26,7 @@ export function WorkspaceSwitcher({
   compact = false,
 }: WorkspaceMenuPanelProps & {
   labels: LabelMode;
-  /** In the sidebar it goes in a low row, with the small initial. */
+  /** In the sidebar it goes in a low row; on a phone, in one a finger reaches. */
   compact?: boolean;
 }) {
   const t = useTranslations("shell");
@@ -42,7 +42,7 @@ export function WorkspaceSwitcher({
         }`,
         children: (
           <>
-            <Initial text={current.name} small={compact} />
+            <Initial text={current.name} />
             <span className={labelClass(labels, "min-w-0 flex-1 truncate text-body font-strong")}>
               {current.name}
             </span>

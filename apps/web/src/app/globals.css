@@ -337,6 +337,9 @@
     background-color: var(--mx-background);
     color: var(--mx-foreground);
     font-family: var(--mx-font-sans);
+    /* What does not say its size is body text. Without this it takes that of the browser, 16 px. */
+    font-size: var(--mx-text-body);
+    line-height: var(--mx-text-body-line);
   }
 
   h1,

@@ -64,7 +64,7 @@ export function SettingsFrame({
                 id={`${id}-${group.id}`}
                 className="flex items-center gap-2 px-1 pb-2 text-body font-strong md:px-2 md:pb-1.5"
               >
-                <Initial text={group.name} small person={group.id === "person"} />
+                <Initial text={group.name} person={group.id === "person"} />
                 <span className="min-w-0 truncate">{group.name}</span>
               </p>
               <ul
