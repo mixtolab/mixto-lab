@@ -2867,6 +2867,7 @@
       "pickByPointer": "{chart}. Choose a point or a category with a click or a tap; not with the keyboard yet.",
       "others": "Other",
       "whole": "{kind, select, total {Total} average {Average} min {Lowest} max {Highest} other {Overall}}",
+      "partsBelow": "{count, plural, one {# part below zero is not drawn, but it takes {value} off the total.} other {# parts below zero are not drawn, but they take {value} off the total.}}",
       "partsOver": "{count, plural, one {# more is not drawn: this figure can’t be put together.} other {# more are not drawn: this figure can’t be put together.}}",
       "value": "Value",
       "seriesNumber": "Series {number}",

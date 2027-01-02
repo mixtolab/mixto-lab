@@ -41,7 +41,7 @@ describe("lo que dibuja la dona", () => {
     expect(model.valueColumn?.name).toBe("venta");
   });
 
-  it("lo que no es mayor que cero no se dibuja ni entra al total, y se cuenta", () => {
+  it("lo que no es mayor que cero no se dibuja, y lo negativo sí entra al total", () => {
     const model = readDonut(
       alone(
         result([
@@ -56,8 +56,33 @@ describe("lo que dibuja la dona", () => {
       8,
     );
     expect(model.slices.map((s) => s.name)).toEqual(["A", "E"]);
-    expect(model.whole).toBe(100);
-    expect(model.skipped).toBe(4);
+    expect(model.whole).toBe(50);
+    expect(model.below).toEqual({ count: 1, value: -50 });
+    expect(model.skipped).toBe(3);
+    // 80 of 50 is not a share of anything; how much of the ring each one takes is of what is drawn.
+    expect(model.slices.map((s) => [s.share, s.turn])).toEqual([
+      [null, 0.8],
+      [null, 0.2],
+    ]);
+  });
+
+  it("takes what is below zero off a single part, and off what goes past the cap", () => {
+    const single = readDonut(
+      alone(
+        result([
+          ["Sales", "9007199254740993"],
+          ["Returns", "-3"],
+        ]),
+      ),
+      8,
+    );
+    expect(single.whole).not.toBe("9007199254740993");
+    const rows = [...Array.from({ length: 6 }, (_, i) => [`Part ${i}`, 10]), ["Returns", -25]];
+    const capped = readDonut(alone(result(rows)), 3);
+    expect(capped.slices.map((s) => s.value)).toEqual([10, 10, 40]);
+    expect(capped.whole).toBe(35);
+    // The engine's «rest» may be the one below zero.
+    expect(readDonut(alone(result(rows, 6)), 8)).toMatchObject({ whole: 35, below: { count: 1 } });
   });
 
   it("lo que pasa del tope se junta en una sola parte, y nunca se dibujan más que el tope", () => {

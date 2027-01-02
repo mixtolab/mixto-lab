@@ -24,6 +24,9 @@ guess it either.
 - **What does not add up has no share.** The donut says the whole with its word («Average», «Highest», «Overall»), and each
   part says its figure. A rectangle says its name where it would say its share, and a group says its own figure. The
   100 % bars say that there is no 100 % and which chart serves.
+- **What is below zero is in the whole without being drawn.** A refund has no area, but the total is what is left after
+  it. The widget says how many there are and how much they take off, and then no part has a share: those drawn add up
+  to more than the whole. It changes ADR 0193, which left them out of both.
 - **What goes past the cap is counted, not put together**, because nobody knows its figure. The «Other» of the engine
   brings its own and is drawn.
 - **If the source could not say it, no figure goes in its place.** The rows are drawn all the same.
@@ -41,5 +44,8 @@ guess it either.
 
 - A page published before shows another figure in a donut of averages. What it showed was wrong, so its version does not
   keep it.
+- The same goes for a donut or a treemap of something with refunds: its total goes down to what the source says.
+- The 100 % bars still leave out what is below zero and say how many. They say no total, and each share is of what the
+  bar draws.
 - A treemap or a donut of a ratio over a model asks its source twice the first time.
 - Comparing how much each part is of a whole that is not a sum takes another chart, and these three say so.

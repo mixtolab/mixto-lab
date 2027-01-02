@@ -85,6 +85,14 @@ export default function Treemap({
           {shared("partsOver", { count: model.over })}
         </p>
       ) : null}
+      {model.below.count > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsBelow", {
+            count: model.below.count,
+            value: write.value(model.valueColumn, chosen)(-model.below.value),
+          })}
+        </p>
+      ) : null}
       {model.skipped > 0 ? (
         <p className="m-0 text-caption text-muted-foreground">
           {t("skipped", { count: model.skipped })}

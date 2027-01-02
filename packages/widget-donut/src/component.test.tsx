@@ -151,6 +151,32 @@ describe("la dona", () => {
     expect([...es.problems, ...en.problems]).toEqual([]);
   });
 
+  it("says the total with what is below zero in it, and how much it takes off", () => {
+    const back = result([...rows, ["Devoluciones", "-250"]]);
+    const es = render("es", back);
+    expect(es.text).toContain("750 € Total");
+    expect(es.text).toContain("1 parte bajo cero no se dibuja, pero resta 250 € al total.");
+    expect(es.text).toContain("Tienda 600 €");
+    expect(es.text).not.toContain("%");
+    const en = render("en", result([...rows, ["Returns", "-250"], ["Lost", "-50"]]));
+    expect(en.text).toContain("700 € Total");
+    expect(en.text).toContain(
+      "2 parts below zero are not drawn, but they take 300 € off the total.",
+    );
+    expect([...es.problems, ...en.problems]).toEqual([]);
+  });
+
+  it("does not take anything off an average, which nobody adds up", () => {
+    const main = result([...rows, ["Cámara fría", "-18"]]);
+    const columns = main.columns.map((column) =>
+      column.role === "measure" ? { ...column, agg: "avg" as const } : column,
+    );
+    const { text } = render("es", { ...main, columns });
+    // Nobody asked the source in this test: no figure goes in the hole, and none is called a total.
+    expect(text).not.toMatch(/total/i);
+    expect(text).toContain("1 fila sin un valor mayor que cero no se dibuja.");
+  });
+
   it("sin ninguna parte mayor que cero lo dice y no dibuja", () => {
     const { html, text } = render("es", result([["Tienda", "0"]]));
     expect(html).not.toContain("<figure");

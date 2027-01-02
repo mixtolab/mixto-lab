@@ -2867,6 +2867,7 @@
       "pickByPointer": "{chart}. Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no.",
       "others": "Otros",
       "whole": "{kind, select, total {Total} average {Promedio} min {Mínimo} max {Máximo} other {En conjunto}}",
+      "partsBelow": "{count, plural, one {# parte bajo cero no se dibuja, pero resta {value} al total.} other {# partes bajo cero no se dibujan, pero restan {value} al total.}}",
       "partsOver": "{count, plural, one {# más no se dibuja: esta cifra no se puede juntar.} other {# más no se dibujan: esta cifra no se puede juntar.}}",
       "value": "Valor",
       "seriesNumber": "Serie {number}",

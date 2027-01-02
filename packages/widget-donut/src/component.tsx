@@ -29,7 +29,7 @@ const totalSize = ({ length }: string): string => {
  * The donut (ADR 0193): the parts of a total, with the total in the hole and, beside it, the list
  * of parts with their value and their share of the total. What does not add up (an average, a ratio)
  * has in the hole what the source says of everything, and no shares (ADR 0403). What is not greater
- * than zero is not drawn and it is said. States are drawn by the viewer; every text comes from the language keys,
+ * than zero is not drawn and it is said; what is below zero is still in the total. States are drawn by the viewer; every text comes from the language keys,
  * every number from the format function and every color from the theme (ADR 0173 and 0194).
  */
 export default function Donut({
@@ -145,6 +145,14 @@ export default function Donut({
       {model.over > 0 ? (
         <p className="m-0 text-caption text-muted-foreground">
           {shared("partsOver", { count: model.over })}
+        </p>
+      ) : null}
+      {model.below.count > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsBelow", {
+            count: model.below.count,
+            value: writeTotal(-model.below.value),
+          })}
         </p>
       ) : null}
       {model.skipped > 0 ? (

@@ -78,7 +78,7 @@ describe("lo que dibuja el árbol de rectángulos", () => {
     ]);
   });
 
-  it("lo que no es mayor que cero no tiene área y se cuenta", () => {
+  it("lo que no es mayor que cero no tiene área, y lo negativo sí entra al total", () => {
     const model = readTreemap(
       alone(
         flat([
@@ -91,8 +91,28 @@ describe("lo que dibuja el árbol de rectángulos", () => {
       30,
     );
     expect(model.groups[0]?.leaves.map((l) => l.name)).toEqual(["A"]);
-    expect(model.skipped).toBe(3);
+    expect(model.skipped).toBe(2);
     expect(sumOf(model)).toBe(10);
+    expect(model).toMatchObject({ adds: false, whole: 7, below: { count: 1, value: -3 } });
+  });
+
+  it("takes what is below zero off its group and off the whole", () => {
+    const model = readTreemap(
+      alone(
+        nested([
+          ["Hogar", "Sillas", 50],
+          ["Hogar", "Devoluciones", -20],
+          ["Jardín", "Macetas", 30],
+          ["Bodega", "Ajustes", -5],
+        ]),
+      ),
+      30,
+    );
+    expect(model.groups.map((g) => [g.name, g.value, g.told])).toEqual([
+      ["Hogar", 50, 30],
+      ["Jardín", 30, 30],
+    ]);
+    expect(model).toMatchObject({ whole: 55, below: { count: 2, value: -25 }, skipped: 0 });
   });
 
   it("lo que pasa del tope se junta en un rectángulo, y nunca hay más que el tope", () => {

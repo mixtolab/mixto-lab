@@ -145,12 +145,28 @@ describe("el árbol de rectángulos", () => {
   it("lo que no es mayor que cero se dice, y sin ninguna parte no dibuja", () => {
     const es = render("es", one([...rows, ["Feria", "0"], ["Correo", null]]));
     expect(es.text).toContain("2 filas sin un valor mayor que cero no se dibujan.");
-    const en = render("en", one([...rows, ["Feria", "-4"]]));
+    const en = render("en", one([...rows, ["Feria", "-4"], ["Correo", "0"]]));
     expect(en.text).toContain("1 row without a value above zero is not drawn.");
+    expect(en.text).toContain("1 part below zero is not drawn, but it takes 4 € off the total.");
     const empty = render("es", one([["Tienda", "0"]]));
     expect(empty.html).not.toContain("<figure");
     expect(empty.text).toContain("No hay ninguna parte mayor que cero.");
     expect([...es.problems, ...en.problems, ...empty.problems]).toEqual([]);
+  });
+
+  it("says how much is taken off below zero, and no rectangle says a share", () => {
+    drawn.length = 0;
+    const back = one([...rows, ["Devoluciones", "-250"]]);
+    const { text, html, problems } = render("es", back, { labels: "share" });
+    expect(text).toContain("1 parte bajo cero no se dibuja, pero resta 250 € al total.");
+    expect(html).toContain('<figure aria-label="La cifra de cada parte, en rectángulos"');
+    expect(drawn.at(-1)).toMatchObject({
+      series: [{ labelShows: "name", wholeValue: 750, data: [{ value: [600, 600] }, {}, {}] }],
+    });
+    expect(() =>
+      checkChartOption(drawn.at(-1) as Parameters<typeof checkChartOption>[0]),
+    ).not.toThrow();
+    expect(problems).toEqual([]);
   });
 
   it("con un nivel, cada parte es un rectángulo y «Otros» junta lo que pasa del tope", () => {

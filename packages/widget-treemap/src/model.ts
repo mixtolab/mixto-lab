@@ -1,14 +1,16 @@
 /**
  * What the treemap draws, read from the result. With one field in the slot, each row is a
  * rectangle; with two, the first is the group and the second, the part inside it. Only what is
- * greater than zero has area: the rest is not drawn and is counted in `skipped`. What goes past the
- * cap of rectangles is gathered into one, «Otros», with the «rest» the shape engine already brings.
+ * greater than zero has area: a row without a value or at zero is not drawn and is counted in
+ * `skipped`. One below zero is not drawn either, but it is in the figure of its group and in that of
+ * the whole, and then no rectangle has a share. What goes past the cap of rectangles is gathered into one, «Otros», with the «rest» the shape engine already brings.
  *
  * When the rows do not add up to their whole (an average, a person counted twice), no rectangle has a
  * share, each group says the figure the source gave of it, and what goes past the cap is counted in
  * `over`: nobody knows its figure (ADR 0403).
  */
 import type { WidgetColumn, WidgetData } from "@mixto/widgets";
+import { toNumber } from "@mixto/widgets-kit/numbers";
 import {
   capParts,
   cell,
@@ -37,7 +39,7 @@ export interface Group {
   /** The area it takes: that of its parts. */
   readonly value: number;
   /**
-   * What the source says of the group, when its parts do not add up to it; `null` if it is not known.
+   * The figure of the group, when its drawn parts do not add up to it; `null` if it is not known.
    */
   readonly told?: unknown;
   readonly rest: boolean;
@@ -50,16 +52,18 @@ export interface TreemapModel {
   readonly groupColumn: WidgetColumn | undefined;
   readonly itemColumn: WidgetColumn | undefined;
   readonly valueColumn: WidgetColumn | undefined;
-  /** The parts add up to the whole: each one has a share of it. */
+  /** The drawn parts add up to the whole: each one has a share of it. */
   readonly adds: boolean;
-  /** What the source says of all of them, when they do not add up to it; `null` if it is not known. */
+  /** The figure of all of them, when those drawn do not add up to it; `null` if it is not known. */
   readonly whole: unknown;
   /** The parts past the cap that are not drawn, because nothing tells their figure together. */
   readonly over: number;
   /** In the order each group appears. With one level there is a single group, without name. */
   readonly groups: readonly Group[];
-  /** Rows that are not drawn: without a value, at zero or negative. */
+  /** Rows that are not drawn and change nothing: without a value or at zero. */
   readonly skipped: number;
+  /** What is below zero and is in the whole without being drawn: how many, and how much. */
+  readonly below: { readonly count: number; readonly value: number };
 }
 
 interface Part {
@@ -71,8 +75,8 @@ interface Part {
 
 export function readTreemap(data: WidgetData, maxItems: number): TreemapModel {
   const { main } = data;
-  const { adds, figure } = wholeOf(data, "whole", "value");
-  const told = adds ? null : wholesBy(data, "groups", "value", "category");
+  const source = wholeOf(data, "whole", "value");
+  const told = source.adds ? null : wholesBy(data, "groups", "value", "category");
   const levels = slotSize(main, "category") >= 2 ? 2 : 1;
   const group = levels === 2 ? slotColumn(main, "category", 0) : null;
   const item = slotColumn(main, "category", levels === 2 ? 1 : 0);
@@ -80,12 +84,22 @@ export function readTreemap(data: WidgetData, maxItems: number): TreemapModel {
   const own: Part[] = [];
   const rest: Part[] = [];
   let skipped = 0;
+  let drawn = 0;
+  /** What each group has below zero, of something that is added up. */
+  const below = new Map<string, number[]>();
   main.rows.forEach((row, index) => {
     const size = positive(cell(row, value));
     if (size === null) {
-      skipped += 1;
+      const number = toNumber(cell(row, value)) ?? 0;
+      if (number < 0 && source.adds) {
+        const key = partKey(group ? cell(row, group) : null);
+        below.set(key, [...(below.get(key) ?? []), number]);
+      } else {
+        skipped += 1;
+      }
       return;
     }
+    drawn += size;
     const part = {
       group: group ? cell(row, group) : null,
       name: cell(row, item),
@@ -94,10 +108,14 @@ export function readTreemap(data: WidgetData, maxItems: number): TreemapModel {
     };
     (index === main.restRow ? rest : own).push(part);
   });
+  const total = (values: readonly number[]) => values.reduce((sum, one) => sum + one, 0);
+  const taken = [...below.values()].flat();
+  /** What is drawn adds up to the whole only if nothing is taken off it. */
+  const adds = source.adds && taken.length === 0;
   const capped = capParts(own, maxItems, rest.length > 0);
   const merged = [...capped.over, ...rest];
   // The engine's «rest» alone brings its own figure; gathered here with others, nobody knows it.
-  const unknown = !adds && merged.length > 1;
+  const unknown = !source.adds && merged.length > 1;
   const leaf = (part: Part): Leaf => ({
     name: part.name,
     value: part.value,
@@ -113,8 +131,14 @@ export function readTreemap(data: WidgetData, maxItems: number): TreemapModel {
   }
   const groups: Group[] = [...byGroup.entries()].map(([key, { name, leaves }]) => {
     const sum = leaves.reduce((all, one) => all + one.value, 0);
-    const figure = told && levels === 2 ? { told: told.get(key) ?? null } : {};
-    return { name, value: sum, ...figure, rest: false, leaves };
+    const own = told ? (told.get(key) ?? null) : sum + total(below.get(key) ?? []);
+    return {
+      name,
+      value: sum,
+      ...(adds || levels === 1 ? {} : { told: own }),
+      rest: false,
+      leaves,
+    };
   });
   if (merged.length > 0 && !unknown) {
     const sum = merged.reduce((all, part) => all + part.value, 0);
@@ -142,9 +166,10 @@ export function readTreemap(data: WidgetData, maxItems: number): TreemapModel {
     itemColumn: item.column,
     valueColumn: value.column,
     adds,
-    whole: figure ?? null,
+    whole: adds ? null : source.adds ? drawn + total(taken) : (source.figure ?? null),
     over: unknown ? capped.over.length + (rest.length > 0 ? gatheredIn(main) : 0) : 0,
     groups,
     skipped,
+    below: { count: taken.length, value: total(taken) },
   };
 }
