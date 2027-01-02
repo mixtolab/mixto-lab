@@ -126,8 +126,8 @@ export interface ControlChoices {
 type WriteOf = (column: WidgetColumn | undefined) => (value: unknown) => string;
 
 /**
- * The options of a control. A field variable brings its own in the document; the others come from
- * the control's data: the value, from the `value` slot, and what is read, from the `label` slot if
+ * The options of a control. A field variable brings its own in the document, and a choice one may too; the
+ * others come from the control's data: the value, from the `value` slot, and what is read, from the `label` slot if
  * it has one (if not, the same value written with the format function). A repeated option is
  * offered once, and the «rest» row is not offered: it is not a value.
  */
@@ -136,7 +136,7 @@ export function controlChoices(
   result: WidgetResult | null | undefined,
   write: WriteOf,
 ): ControlChoices {
-  if (variable.type === "field") {
+  if (variable.type === "field" || (variable.type === "choice" && variable.choices.length > 0)) {
     return {
       options: variable.choices.map((c) => ({ value: c.field, label: c.label })),
       truncated: false,

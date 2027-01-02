@@ -361,6 +361,9 @@ function useChosen({
       : null;
   };
   switch (choice.kind) {
+    // A set is chosen on the map of its model, which says what it is.
+    case "set":
+      return null;
     case "measure": {
       const field = model?.fields.find(
         (one) => one.name === choice.name && one.role === "measure" && one.own === undefined,

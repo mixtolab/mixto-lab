@@ -212,7 +212,9 @@ export function viewVariables(
       choices:
         variable.type === "field"
           ? variable.choices.map((c) => ({ field: c.field, label: c.label ?? c.field }))
-          : [],
+          : variable.type === "choice"
+            ? (variable.choices ?? []).map((c) => ({ field: c.value, label: c.label ?? c.value }))
+            : [],
     }));
 }
 

@@ -21,7 +21,7 @@ import { UndoTools, useUndoKeys } from "@/components/workbench/undo-tools";
 import { UnsavedMark, Workbench, WorkbenchBar } from "@/components/workbench/workbench";
 import { createDatasetClient } from "@/lib/dataset-client";
 import { createModelClient } from "@/lib/model-client";
-import { removeMeasure, removeRelation } from "@/lib/model-editor/document";
+import { removeMeasure, removeRelation, removeSet, withSet } from "@/lib/model-editor/document";
 import { emptyMeasureForm, type MeasureForm, measureForm } from "@/lib/model-editor/measure-form";
 import type { ModelDataset } from "@/lib/model-editor/types";
 import type { ModelPlace } from "@/lib/model-map/address";
@@ -45,7 +45,7 @@ import type {
   EditorModelField,
   EditorModelTable,
 } from "@/lib/page-editor/model";
-import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
+import { modelFields, modelJoins, modelSets, modelTables } from "@/lib/page-editor/model-fields";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import { PublishImpactDialog } from "../publish-impact-dialog";
 import { BringPanel } from "./bring-panel";
@@ -62,11 +62,13 @@ import {
   ModelStrip,
   PageStrip,
   SeenColumnStrip,
+  SetStrip,
   TableStrip,
 } from "./model-strip";
 import { ColumnTest, JoinTest, MeasureTest, OfferTest, TableTest } from "./model-test";
 import { ModelVersions } from "./model-versions";
 import { ReadConfirm, useFailureText } from "./reading-state";
+import { cutsForSets, SetPanel } from "./set-panel";
 import { datasetOf, figureOr, titleOf } from "./shared";
 import { TablePanel } from "./table-panel";
 import { useCountedOffers } from "./use-counted-offers";
@@ -77,6 +79,7 @@ import { useVerification } from "./use-verification";
 /** What is open beside the map. */
 type Tool =
   | { readonly kind: "measure"; readonly name: string | null; readonly initial: MeasureForm }
+  | { readonly kind: "set"; readonly name: string | null }
   | { readonly kind: "table" | "join"; readonly name: string }
   | { readonly kind: "calendar" | "history" | "bring" };
 
@@ -124,6 +127,7 @@ export function ModelEditor({
 }) {
   const t = useTranslations("models.map");
   const words = useTranslations("models.editor");
+  const sets = useTranslations("models.sets");
   const asks = useTranslations("dataRequests");
   const calendar = useTranslations("models.calendar");
   const failureText = useFailureText();
@@ -158,11 +162,12 @@ export function ModelEditor({
     return {
       id: info.id,
       name: info.name,
-      fields: modelFields(seen, columns, order, { comparisons: true }),
+      fields: modelFields(seen, columns, order),
       currencies: [],
       // In the same order as on the map.
       tables: modelTables(seen).sort((a, b) => order.compare(titleIn(a), titleIn(b))),
       joins: modelJoins(seen),
+      sets: modelSets(seen),
     };
   }, [seen, byId, order, info.id, info.name]);
 
@@ -209,9 +214,17 @@ export function ModelEditor({
       initial: emptyMeasureForm(model, environment.currency),
     });
   };
+  const openSet = (name: string | null) => {
+    setListed(false);
+    setTool({ kind: "set", name });
+  };
   const choose = (next: MapChoice) => {
     setPicked(next);
     setNote(null);
+    if (tool?.kind === "set" && tool.name !== null) {
+      if (next.kind === "set") openSet(next.name);
+      else setTool(null);
+    }
     // What is open beside goes with what is chosen; what is being written stays.
     if (tool?.kind === "table")
       setTool(next.kind === "table" ? { ...tool, name: next.name } : null);
@@ -327,6 +340,21 @@ export function ModelEditor({
             }
           />
         );
+      case "set": {
+        const set = seen.sets?.[choice.name];
+        if (set === undefined) return null;
+        const editing = tool?.kind === "set" && tool.name === choice.name;
+        return (
+          <SetStrip
+            title={titleOf(choice.name, set)}
+            hint={sets("reads", {
+              dimension: titleOf(set.dimension, seen.dimensions[set.dimension]),
+              measure: measureTitle(set.has),
+            })}
+            onEdit={canEdit && !editing ? () => openSet(choice.name) : null}
+          />
+        );
+      }
       case "table": {
         const table = tableOf(choice.name);
         return table === undefined ? null : (
@@ -470,6 +498,11 @@ export function ModelEditor({
     switch (choice.kind) {
       case "measure":
         return measureTest(choice.name);
+      case "set": {
+        // Who is in it comes from this measure: it is what can be looked at without a period.
+        const has = seen.sets?.[choice.name]?.has;
+        return has === undefined || seen.measures[has] === undefined ? null : measureTest(has);
+      }
       case "table": {
         const dataset = datasetOf(modelDatasets, seen, choice.name);
         const title = tableOf(choice.name)?.title ?? choice.name;
@@ -552,6 +585,30 @@ export function ModelEditor({
             />
           </SidePanel>
         );
+      case "set":
+        return (
+          <SidePanel
+            title={tool.name === null ? t("newSet") : t("editSet")}
+            onClose={() => setTool(null)}
+          >
+            <SetPanel
+              key={tool.name ?? ""}
+              name={tool.name}
+              model={model}
+              datasets={modelDatasets}
+              onClose={() => setTool(null)}
+              onSave={(name, set) => {
+                edit(withSet(model, name, set));
+                setPicked({ kind: "set", name });
+                setTool(null);
+              }}
+              onRemove={(name) => {
+                edit(removeSet(model, name));
+                setTool(null);
+              }}
+            />
+          </SidePanel>
+        );
       case "table": {
         const table = model.tables[tool.name];
         return table === undefined ? null : (
@@ -629,6 +686,7 @@ export function ModelEditor({
   const about = (): string => {
     if (choice === null) return info.name;
     if (choice.kind === "measure") return measureTitle(choice.name);
+    if (choice.kind === "set") return titleOf(choice.name, seen.sets?.[choice.name]);
     if (choice.kind === "table") return tableOf(choice.name)?.title ?? choice.name;
     if (choice.kind === "column") {
       return columnOf(choice.table, choice.column)?.label ?? choice.column;
@@ -746,6 +804,11 @@ export function ModelEditor({
             choice={choice}
             onChoose={choose}
             onAddMeasure={canEdit ? addMeasure : null}
+            onAddSet={
+              canEdit && cutsForSets(model).length > 0 && Object.keys(model.measures).length > 0
+                ? () => openSet(null)
+                : null
+            }
             bring={
               canEdit ? (
                 <button

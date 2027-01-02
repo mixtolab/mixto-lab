@@ -55,6 +55,7 @@ export function titlesOf(
     }
     if (kind === "dimension") return titleOf(name, model.dimensions[name]);
     if (kind === "measure") return titleOf(name, model.measures[name]);
+    if (kind === "set") return titleOf(name, model.sets?.[name]);
     if (kind === "hierarchy") return titleOf(name, model.hierarchies[name]);
     return table(name);
   });

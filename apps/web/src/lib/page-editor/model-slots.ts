@@ -15,10 +15,11 @@ export const rawFits = (slot: Pick<EditorSlot, "types">, field: EditorModelField
 
 /** Whether a slot accepts a metric or a cutoff. */
 export const fitsModelSlot = (
-  slot: Pick<EditorSlot, "roles" | "types">,
+  slot: Pick<EditorSlot, "roles" | "types" | "compares">,
   field: EditorModelField,
 ): boolean =>
   field.hidden !== true &&
+  (field.compares !== true || slot.compares === true) &&
   slot.roles.includes(field.role) &&
   (rawFits(slot, field) || levelsFor(slot, field).length > 0);
 

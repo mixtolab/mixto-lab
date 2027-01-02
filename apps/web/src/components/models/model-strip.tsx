@@ -17,6 +17,7 @@ import {
   Pencil,
   Sigma,
   SquareArrowOutUpRight,
+  SquaresIntersect,
   Table2,
 } from "lucide-react";
 import Link from "next/link";
@@ -97,6 +98,30 @@ export function ModelStrip({ name, hint }: { name: string; hint: string | null }
     <StripLine>{chosen}</StripLine>
   ) : (
     <StripSaid of={chosen}>{hint}</StripSaid>
+  );
+}
+
+/** A set: who is in it. */
+export function SetStrip({
+  title,
+  hint,
+  onEdit,
+}: {
+  title: string;
+  hint: string;
+  onEdit: (() => void) | null;
+}) {
+  const t = useTranslations("models.map");
+  const chosen = <Chosen icon={SquaresIntersect} name={title} />;
+  return (
+    <>
+      <StripSaid of={chosen}>{hint}</StripSaid>
+      {onEdit === null ? null : (
+        <Action icon={Pencil} onClick={onEdit}>
+          {t("edit")}
+        </Action>
+      )}
+    </>
   );
 }
 

@@ -33,6 +33,8 @@ export interface EditorSlot {
   readonly max: number;
   readonly roles: readonly PageFieldRole[];
   readonly types: readonly DatasetColumnType[];
+  /** Its type draws what its figures are compared with. */
+  readonly compares?: true;
   /** Its fields are goals of those of another slot (ADR 0324). */
   readonly goalOf?: { readonly slot: string } | undefined;
   /** What goes by place with its fields (ADR 0388); absent, nothing does. */
@@ -358,6 +360,15 @@ export interface EditorModelField {
   readonly page?: true;
   /** One of its columns is kept from everyone: it is named, and nothing can be made with it. */
   readonly hidden?: boolean;
+  /** Of a metric: it looks at the other period, so it only says something in a chart that compares. */
+  readonly compares?: true;
+}
+
+/** A set of a model (ADR 0410): who is in the period and in the one it is compared with. */
+export interface EditorModelSet {
+  readonly name: string;
+  readonly label: string;
+  readonly description: string | null;
 }
 
 /** A table of a model: which dataset it is and what it is called there. */
@@ -387,6 +398,8 @@ export interface EditorModel {
   readonly tables?: readonly EditorModelTable[];
   /** The columns that only join one table with another. */
   readonly joins?: readonly EditorModelColumn[];
+  /** Its sets, in the order the model declares them. */
+  readonly sets?: readonly EditorModelSet[];
 }
 
 /** A page document as a plain object: it may not be valid yet. */

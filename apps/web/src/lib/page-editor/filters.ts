@@ -42,8 +42,11 @@ export interface FilterControl {
   readonly widgetType: string;
   readonly variable: string;
   readonly variableType: PageVariableType;
-  /** `column`: it filters a column; `comparison`: what widgets are compared with. */
-  readonly kind: "column" | "comparison" | "other";
+  /**
+   * `column`: it filters a column; `comparison`: what widgets are compared with; `set`: which set of a model
+   * they look at (ADR 0410).
+   */
+  readonly kind: "column" | "comparison" | "set" | "other";
   /** What is saved in the control or, if not, what its own options come from. */
   readonly binding: FilterBinding | null;
   /** The binding is saved: widgets added afterwards are connected. */
@@ -206,6 +209,7 @@ export function filterControls(document: DocumentObject): readonly FilterControl
     const own = list(record(data.slots).value)[0];
     const column = text(saved.column) ?? text(own);
     const dataset = text(saved.column) === null ? text(data.dataset) : text(saved.dataset);
+    const offers = list(record(record(document.variables)[variable]).choices).length > 0;
     const columnTypes: readonly string[] = [
       "text",
       "number",
@@ -225,9 +229,11 @@ export function filterControls(document: DocumentObject): readonly FilterControl
         kind:
           variableType === "comparison"
             ? "comparison"
-            : columnTypes.includes(variableType)
-              ? "column"
-              : "other",
+            : variableType === "choice" && offers
+              ? "set"
+              : columnTypes.includes(variableType)
+                ? "column"
+                : "other",
         binding: column !== null && dataset !== null ? { dataset, column } : null,
         declared: text(saved.column) !== null,
         ownDataset:
@@ -402,7 +408,11 @@ const askedModel = (
 /** The comparison a widget has against another period, or against the control's variable. */
 function compared(widget: Record<string, unknown>): Record<string, unknown> | null {
   const data = record(widget.data);
-  const results = [data, ...Object.values(record(data.extra)).map(record)];
+  const results = [
+    data,
+    ...Object.values(record(data.extra)).map(record),
+    record(widget.modelData),
+  ];
   for (const result of results) {
     const against = record(record(result.compare).against);
     if (against.kind === "variable" || PERIOD_KINDS.includes(String(against.kind))) return against;
@@ -416,6 +426,38 @@ const startingComparison = (document: DocumentObject, variable: string) =>
 
 const sameComparison = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   ["kind", "amount", "unit", "name"].every((key) => a[key] === b[key]);
+
+/** What a control offers, if the page says it: the names of some sets. */
+const offered = (document: DocumentObject, variable: string): readonly string[] =>
+  list(record(record(document.variables)[variable]).choices).map((one) =>
+    String(record(one).value),
+  );
+
+/** Whether that control can say which set a widget looks at: its model has all those it offers. */
+function offersSets(
+  document: DocumentObject,
+  widget: Record<string, unknown>,
+  variable: string,
+  catalog: FilterCatalog,
+): boolean {
+  if (!isRecord(widget.modelData)) return false;
+  const sets = new Set((askedModel(document, widget, catalog)?.sets ?? []).map((one) => one.name));
+  return offered(document, variable).every((name) => sets.has(name));
+}
+
+/** The sets a widget looks at with those of the control, or without them. */
+function withSets(
+  modelData: Record<string, unknown>,
+  variable: string,
+  names: readonly string[],
+  on: boolean,
+): Record<string, unknown> {
+  const kept = without(modelData.sets, variable);
+  // What it looked at by itself is now said by the control, which offers it.
+  const others = kept.filter((one) => !names.includes(String(record(one).value)));
+  const sets = on ? [...others, { kind: "variable", name: variable }] : kept;
+  return put(modelData, "sets", sets.length > 0 ? sets : undefined);
+}
 
 /** The widgets a control can filter, and which ones it filters. */
 export function filterTargets(
@@ -449,6 +491,10 @@ export function filterTargets(
       ];
     }
     const on = reads(widget.data, control.variable) || reads(widget.modelData, control.variable);
+    if (control.kind === "set") {
+      if (!offersSets(document, widget, control.variable, catalog)) return [];
+      return [{ ...base, on, locked: false, match: true, choices: [], column: null, param: null }];
+    }
     const own = isRecord(widget.data)
       ? datasetOf(document, widget.data.dataset, catalog)
       : undefined;
@@ -543,7 +589,26 @@ export function connectOperations(
   }
   if (on && control.kind === "column" && field === null) return [];
 
+  const fallback = startingComparison(document, variable);
+  /** What the result is compared with said by the control, or as the page starts. */
+  const following = (result: Record<string, unknown>): Record<string, unknown> => {
+    const against = record(record(result.compare).against);
+    const applies = on
+      ? against.kind === "variable" || PERIOD_KINDS.includes(String(against.kind))
+      : against.kind === "variable" && against.name === variable;
+    if (!applies) return result;
+    const value = on ? { kind: "variable", name: variable } : fallback;
+    return { ...result, compare: { ...record(result.compare), against: value } };
+  };
+
   if (isRecord(widget.modelData)) {
+    if (control.kind === "comparison" || control.kind === "set") {
+      const value =
+        control.kind === "comparison"
+          ? following(widget.modelData)
+          : withSets(widget.modelData, variable, offered(document, variable), on);
+      return [{ op: "widget.set", id: widgetId, path: "/modelData", value }];
+    }
     const kept = without(widget.modelData.filters, variable);
     const filters = on && field !== null ? [...kept, ruleFor(field, variable, type)] : kept;
     const next = put(widget.modelData, "filters", filters.length > 0 ? filters : undefined);
@@ -561,17 +626,8 @@ export function connectOperations(
     pruneColumns(next);
     return [{ op: "widget.set", id: widgetId, path: "/modelData", value: next }];
   }
-  const fallback = startingComparison(document, variable);
   const next = eachResult(record(widget.data), (result) => {
-    if (control.kind === "comparison") {
-      const against = record(record(result.compare).against);
-      const applies = on
-        ? against.kind === "variable" || PERIOD_KINDS.includes(String(against.kind))
-        : against.kind === "variable" && against.name === variable;
-      if (!applies) return result;
-      const value = on ? { kind: "variable", name: variable } : fallback;
-      return { ...result, compare: { ...record(result.compare), against: value } };
-    }
+    if (control.kind === "comparison") return following(result);
     const shape = record(result.shape);
     const kept = without(shape.filters, variable);
     const filters = on && field !== null ? [...kept, ruleFor(field, variable, type)] : kept;
@@ -730,7 +786,11 @@ export function connectAdded(
     for (const target of filterTargets(next, control, catalog)) {
       if (!isNewControl && target.id !== added) continue;
       // A column is only followed if the control says which; a parameter says it by itself.
-      const follows = control.declared || control.kind === "comparison" || target.param !== null;
+      const follows =
+        control.declared ||
+        control.kind === "comparison" ||
+        control.kind === "set" ||
+        target.param !== null;
       if (!isNewControl && !follows) continue;
       if (!target.match || target.on) continue;
       next = connect(next, control.id, target.id, true, catalog) ?? next;

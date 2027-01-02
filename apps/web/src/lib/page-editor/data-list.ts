@@ -38,9 +38,9 @@ export interface DataRow {
 
 export interface DataGroup {
   readonly key: string;
-  /** The measures of a model, or a table with its columns. */
-  readonly kind: "measures" | "table";
-  /** `null` in the measures: whoever draws it names them. */
+  /** The measures of a model, its sets, or a table with its columns. */
+  readonly kind: "measures" | "sets" | "table";
+  /** `null` in the measures and the sets: whoever draws it names them. */
   readonly label: string | null;
   readonly description: string | null;
   /** The dataset its rows are; `null` in the measures or if the person does not see it. */

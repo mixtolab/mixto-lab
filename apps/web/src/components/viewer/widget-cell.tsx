@@ -6,7 +6,7 @@
  * late) comes from the common catalog (D5). No type is named here.
  */
 import type { ChartSurface } from "@mixto/core";
-import type { DataModelNoticeCode } from "@mixto/core/data-model";
+import type { DataModelErrorCode, DataModelNoticeCode } from "@mixto/core/data-model";
 import { Skeleton } from "@mixto/ui";
 import type {
   WidgetEventDetail,
@@ -39,7 +39,7 @@ import type { ComponentLoader } from "@/lib/component-loader";
 import { dataView, type WidgetDataState } from "@/lib/viewer/data-state";
 import { widgetInteractionView } from "@/lib/viewer/interactions";
 import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
-import { DATA_SHAPE_CAUSES, type WidgetFormula } from "@/lib/viewer/protocol";
+import { DATA_SHAPE_CAUSES, SET_NOTICES, type WidgetFormula } from "@/lib/viewer/protocol";
 import { useNearViewport } from "./use-near-viewport";
 import { WidgetBoundary } from "./widget-boundary";
 
@@ -57,7 +57,9 @@ const DATA_NOTICES = [
   "empty_operands",
   // A formula with `COMPARED` or `CHANGE` in a widget that is compared with nothing (ADR 0283).
   "comparison_required",
-] as const satisfies readonly (DataModelNoticeCode | "comparison_required")[];
+  // Why a measure goes empty, when there is something to say of it (ADR 0410).
+  ...SET_NOTICES,
+] as const satisfies readonly (DataModelNoticeCode | DataModelErrorCode)[];
 
 export type ViewComponent = ComponentType<WidgetViewProps<ReactNode>>;
 

@@ -33,6 +33,7 @@ import {
   OVER_TIME,
   type OverTime,
   openedMeasureForm,
+  SEVERAL_SETS,
   withColumnMoney,
 } from "@/lib/model-editor/measure-form";
 import { columnName, datasetOf, type PartProps, tableTitle, titleOf, titlesOf } from "./shared";
@@ -78,6 +79,7 @@ export function MeasurePanel({
   };
 
   const tables = Object.entries(model.tables);
+  const sets = Object.entries(model.sets ?? {});
   const columns = datasetOf(datasets, model, form.table)?.columns ?? [];
   const usable =
     form.agg === "sum" || form.agg === "avg" ? columns.filter(isNumberColumn) : columns;
@@ -259,6 +261,27 @@ export function MeasurePanel({
             ))}
           </Select>
         ) : null}
+
+        {sets.length === 0 && form.within === "" ? null : (
+          <Select
+            label={t("within")}
+            hint={t("withinHint")}
+            value={form.within}
+            onChange={(e) => set({ within: e.target.value })}
+          >
+            <option value="">{t("withinAll")}</option>
+            {form.within === SEVERAL_SETS ? (
+              <option value={SEVERAL_SETS}>
+                {(before?.sets ?? []).map((one) => titleOf(one, model.sets?.[one])).join(", ")}
+              </option>
+            ) : null}
+            {sets.map(([one, declared]) => (
+              <option key={one} value={one}>
+                {titleOf(one, declared)}
+              </option>
+            ))}
+          </Select>
+        )}
 
         <Select
           label={t("format")}

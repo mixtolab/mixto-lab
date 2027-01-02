@@ -52,6 +52,7 @@ import {
 import {
   type DataModel,
   type DataModelAnswer,
+  type DataModelNotice,
   isOwnName,
   measureDivides,
   type OwnColumns,
@@ -79,6 +80,7 @@ import {
   DATA_PROTOCOL,
   DATA_SHAPE_CAUSES,
   DATA_SOURCE_CLASSES,
+  SET_NOTICES,
   type WidgetDataPart,
   type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
@@ -1298,6 +1300,12 @@ async function* serve(
     return found;
   };
 
+  /** What is said of a notice: that of a set says what happened, and not only that there is no figure. */
+  const saidAs = (notice: DataModelNotice): string =>
+    (notice.code === "measure_not_available" &&
+      SET_NOTICES.find((reason) => reason === notice.reason)) ||
+    notice.code;
+
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
       const { answer, model, saved, asOf, failure } = await askCompared(group);
@@ -1306,7 +1314,7 @@ async function* serve(
       const own = answer.notices.filter(
         (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),
       );
-      const notices = [...new Set(own.map((notice) => notice.code))];
+      const notices = [...new Set(own.map(saidAs))];
       return group.asks.map((ask) => {
         const own = found.get(ask);
         try {

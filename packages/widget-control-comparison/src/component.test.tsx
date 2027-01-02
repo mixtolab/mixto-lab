@@ -114,12 +114,27 @@ describe("el alternador de comparación", () => {
     const shift = variable({ value: { kind: "shift", amount: 2, unit: "week" } });
     for (const language of LANGUAGES) {
       const problems: string[] = [];
-      const html = render(language, bound(shift), { choices: ["none"] }, null, problems);
+      const only = { offerPreviousPeriod: false, offerPreviousYear: false };
+      const html = render(language, bound(shift), only, null, problems);
       const text = language === "es" ? "2 semanas antes" : "2 weeks before";
       expect(checked(html)).toEqual([text]);
       expect(html.match(/type="radio"/g)).toHaveLength(2);
       expect(problems).toEqual([]);
     }
+  });
+
+  it("offers the time before that whoever builds the page wrote, and chooses it (ADR 0413)", () => {
+    const back = { kind: "shift", amount: 52, unit: "week" };
+    const options = { offerShift: true, offerPreviousPeriod: false };
+    for (const language of LANGUAGES) {
+      const html = render(language, bound(variable({ value: back })), options);
+      const c = words(language).comparison;
+      const text = language === "es" ? "52 semanas antes" : "52 weeks before";
+      expect(plain(html)).toBe(`Comparar con ${c?.none} ${c?.previous_year} ${text}`);
+      expect(checked(html)).toEqual([text]);
+    }
+    const days = { ...options, shiftAmount: 1, shiftUnit: "day" };
+    expect(plain(render("es", bound(variable()), days))).toContain("1 día antes");
   });
 
   it("sin una variable de comparación lo dice en vez de dibujar opciones", () => {
@@ -184,6 +199,14 @@ describe("the switch", () => {
     const html = draw("es", { value: { kind: "previous_period" } }, year);
     expect(html).toContain('checked=""');
     expect(html).toContain(words("es").comparison?.previous_period ?? "");
+  });
+
+  it("can compare with some time before", () => {
+    const options = { look: "switch", switchTo: "shift" };
+    expect(draw("es", {}, year, options)).toContain("Comparar con 52 semanas antes");
+    const on = draw("en", { value: { kind: "shift", amount: 52, unit: "week" } }, year, options);
+    expect(on).toContain("Compare with 52 weeks before");
+    expect(on).toContain('checked=""');
   });
 
   it("can compare with the previous period instead", () => {

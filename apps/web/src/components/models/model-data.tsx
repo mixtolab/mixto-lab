@@ -15,6 +15,7 @@ import type { ModelFigures } from "./use-model-figures";
 
 const NONE = () => {};
 const measuresKey = "measures";
+const setsKey = "sets";
 const tableKey = (table: string): string => `t:${table}`;
 
 export function ModelData({
@@ -25,6 +26,7 @@ export function ModelData({
   choice,
   onChoose,
   onAddMeasure,
+  onAddSet,
   bring,
   onClose,
 }: {
@@ -36,6 +38,8 @@ export function ModelData({
   onChoose: (choice: MapChoice) => void;
   /** `null`: whoever looks does not change the model. */
   onAddMeasure: (() => void) | null;
+  /** `null`: it cannot have one, because whoever looks does not change it or it has nothing to make it of. */
+  onAddSet: (() => void) | null;
   /** How another table gets here, at the foot of the list. */
   bring: ReactNode;
   onClose: () => void;
@@ -45,11 +49,41 @@ export function ModelData({
   const [touched, setTouched] = useState<ReadonlyMap<string, boolean>>(new Map());
   const table = choice?.kind === "column" ? choice.table : null;
   const isOpen = (key: string) =>
-    (table !== null && key === tableKey(table)) || (touched.get(key) ?? key === measuresKey);
-  const groups = modelGroups(editorModel, datasets);
+    (table !== null && key === tableKey(table)) ||
+    (touched.get(key) ?? (key === measuresKey || key === setsKey));
+  const [measures, ...tables] = modelGroups(editorModel, datasets);
+  const sets = editorModel.sets ?? [];
+  const groups: readonly DataGroup[] = [
+    ...(measures === undefined ? [] : [measures]),
+    ...(sets.length === 0 && onAddSet === null
+      ? []
+      : [
+          {
+            key: setsKey,
+            kind: "sets" as const,
+            label: null,
+            description: null,
+            datasetId: null,
+            table: null,
+            source: null,
+            rows: sets.map(({ name, label }) => ({
+              key: `s:${name}`,
+              label,
+              column: null,
+              type: "text" as const,
+              role: "dimension" as const,
+              unit: null,
+              note: null,
+              datum: null,
+            })),
+          },
+        ]),
+    ...tables,
+  ];
   const space = { key: editorModel.id, name: editorModel.name, model: true };
   const chosen = (group: DataGroup, row: DataGroup["rows"][number]): boolean => {
     if (choice?.kind === "measure") return row.key === `m:${choice.name}`;
+    if (choice?.kind === "set") return row.key === `s:${choice.name}`;
     return (
       choice?.kind === "column" && group.table === choice.table && row.column === choice.column
     );
@@ -70,31 +104,35 @@ export function ModelData({
           onChoose({ kind: "table", name: group.table });
         }
       }}
-      groupLook={(group) =>
-        group.table === null
-          ? {
-              action:
-                onAddMeasure === null ? null : (
-                  <button
-                    type="button"
-                    aria-label={t("newMeasure")}
-                    title={t("newMeasure")}
-                    className={iconButtonClass("ghost", "small")}
-                    onClick={onAddMeasure}
-                  >
-                    <Plus aria-hidden className="size-4" />
-                  </button>
-                ),
-            }
-          : {
-              current: choice?.kind === "table" && choice.name === group.table,
-              note: figures.tables.get(group.table)?.text ?? undefined,
-            }
-      }
+      groupLook={(group) => {
+        if (group.table !== null) {
+          return {
+            current: choice?.kind === "table" && choice.name === group.table,
+            note: figures.tables.get(group.table)?.text ?? undefined,
+          };
+        }
+        const [label, add] =
+          group.kind === "sets" ? [t("newSet"), onAddSet] : [t("newMeasure"), onAddMeasure];
+        return {
+          action:
+            add === null ? null : (
+              <button
+                type="button"
+                aria-label={label}
+                title={label}
+                className={iconButtonClass("ghost", "small")}
+                onClick={add}
+              >
+                <Plus aria-hidden className="size-4" />
+              </button>
+            ),
+        };
+      }}
       row={(group, row) => {
         const { datum, column } = row;
         const name = datum?.kind === "model" ? datum.field.name : null;
-        const measure = group.table === null;
+        const measure = group.kind === "measures";
+        const set = group.kind === "sets" ? row.key.slice("s:".length) : null;
         return (
           <TreeRow
             key={row.key}
@@ -105,10 +143,12 @@ export function ModelData({
                 : row
             }
             measure={measure}
+            set={set !== null}
             pressed={chosen(group, row)}
             beside={measure && name !== null ? (figures.measures.get(name) ?? null) : null}
             onTouch={() => {
-              if (measure) {
+              if (set !== null) onChoose({ kind: "set", name: set });
+              else if (measure) {
                 if (name !== null) onChoose({ kind: "measure", name });
               } else if (group.table !== null && column !== null) {
                 onChoose({ kind: "column", table: group.table, column });

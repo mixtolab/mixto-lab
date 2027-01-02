@@ -67,6 +67,9 @@ export const DATA_SHAPE_CAUSES = [
 ] as const;
 export type DataShapeCause = (typeof DATA_SHAPE_CAUSES)[number];
 
+/** Why a figure that looks only at a set goes empty, said with its own text (ADR 0410). */
+export const SET_NOTICES = ["set_not_available", "set_too_large"] as const;
+
 /** A widget formula, written as in the editor (ADR 0274). */
 export interface WidgetFormula {
   readonly field: string;
