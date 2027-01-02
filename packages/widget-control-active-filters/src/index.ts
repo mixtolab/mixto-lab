@@ -50,6 +50,11 @@ export const widget: WidgetDefinition = {
         showEmpty: t("Decir que no hay filtros", "Say there are no filters"),
       },
       valueLabels: {},
+      panel: {
+        sections: [
+          { label: t("Qué muestra", "What it shows"), options: ["showReset", "showEmpty"] },
+        ],
+      },
     },
   },
   upgrades: {},

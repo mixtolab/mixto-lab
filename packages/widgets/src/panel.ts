@@ -60,6 +60,11 @@ export interface WidgetPanel {
   readonly gray?: Readonly<Record<string, PanelCondition | null>> | undefined;
   /** What a text left empty says it is worth, if it is not something the type decides: «No title». */
   readonly empty?: Readonly<Record<string, LocalizedText>> | undefined;
+  /**
+   * The lists that say which ones there are of a few values, whatever their order: one yes or no for
+   * each (ADR 0466). Any other list of loose values goes by place, beside the field each one is of.
+   */
+  readonly picks?: readonly string[] | undefined;
   /** The lists whose order is seen in the widget: each one can be moved up or down (ADR 0396). */
   readonly ordered?: readonly string[] | undefined;
   /** The texts that may have several lines: they are written in a box that keeps them (ADR 0380). */
@@ -204,8 +209,20 @@ export interface PanelItemsControl {
   readonly lists?: Readonly<Record<string, PanelItemsControl>> | undefined;
 }
 
+/** Which ones of some values there are, whatever their order: one yes or no for each (ADR 0466). */
+export interface PanelSetControl {
+  readonly kind: "set";
+  /** In the order they are shown and written. */
+  readonly values: readonly string[];
+  /** The fewest there can be: the last ones cannot be taken out. */
+  readonly minimum: number;
+  readonly maximum: number | null;
+  readonly fallback: readonly string[];
+}
+
 export type PanelControl =
   | PanelValueControl
+  | PanelSetControl
   /** A list of values, one per field of the slot. */
   | { readonly kind: "values"; readonly maximum: number | null; readonly item: PanelValueControl }
   | PanelItemsControl;
@@ -303,6 +320,30 @@ export function panelControl(root: unknown, option: string): PanelControl | null
   return each === null ? null : { kind: "values", maximum: limit(node.maxItems), item: each };
 }
 
+/** The control of an option where the panel puts it: a list may say which ones there are. */
+export function placedControl(
+  { picks }: WidgetPanel,
+  root: unknown,
+  option: string,
+): PanelControl | null {
+  const control = panelControl(root, option);
+  if (!picks?.includes(option)) return control;
+  if (control?.kind !== "values") return null;
+  const { item } = control;
+  if (item.kind !== "choice" || item.nullable) return null;
+  const follow = reader(root);
+  const top = follow(root);
+  const node = follow(isDict(top?.properties) ? top.properties[option] : undefined);
+  const given = Array.isArray(node?.default) ? node.default : [];
+  return {
+    kind: "set",
+    values: item.values,
+    minimum: limit(node?.minItems) ?? 0,
+    maximum: control.maximum,
+    fallback: item.values.filter((value) => given.includes(value)),
+  };
+}
+
 const isIdentifier = (node: Dict, item: Dict, key: string): boolean =>
   node.type === "string" &&
   node.pattern === PAGE_NAME_PATTERN.source &&
@@ -374,7 +415,7 @@ function controlAt(root: unknown, path: string): PanelControl | undefined {
 function valueControlAt(root: unknown, path: string): PanelValueControl | undefined {
   const control = controlAt(root, path);
   if (control?.kind === "values") return control.item;
-  return control?.kind === "items" ? undefined : control;
+  return control?.kind === "items" || control?.kind === "set" ? undefined : control;
 }
 
 /**
@@ -440,8 +481,8 @@ export function panelMisfits(
   });
   panel.sections.forEach((section, i) => {
     section.options.forEach((option, j) => {
-      const control = panelControl(version.options, option);
-      // A list of loose values only makes sense beside the field each one is of.
+      const control = placedControl(panel, version.options, option);
+      // A list by place only makes sense beside the field each one is of.
       const fits = control !== null && control.kind !== "values";
       place(option, fits, "sections", i, "options", j);
     });
@@ -490,6 +531,9 @@ export function panelMisfits(
     if (!version.paths.has(path) || panelControl(version.options, path)?.kind !== "text") {
       misfit("multiline", i);
     }
+  });
+  panel.picks?.forEach((option, i) => {
+    if (!panel.sections.some(({ options }) => options.includes(option))) misfit("picks", i);
   });
   panel.ordered?.forEach((option, i) => {
     if (controlAt(version.options, option)?.kind !== "items") misfit("ordered", i);

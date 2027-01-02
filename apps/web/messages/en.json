@@ -4042,6 +4042,7 @@
       "incomplete": "It is drawn once you fill in: {fields}.",
       "height": "Height",
       "rows": "{count, plural, one {# row} other {# rows}}",
+      "atLeast": "{count, plural, one {At least one has to stay.} other {At least # have to stay.}}",
       "codeOnly": "This widget is still configured in the code.",
       "restInCode": "This is still changed in the code: {options}.",
       "seeCode": "See its code",

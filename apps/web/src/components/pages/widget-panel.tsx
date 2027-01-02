@@ -100,6 +100,7 @@ import {
   isPalette,
   type Local,
   PanelNumber,
+  PanelPicks,
   PanelSelect,
   PanelSwitch,
   PanelText,
@@ -1147,6 +1148,29 @@ function OptionField({ editing, option }: { editing: Editing; option: EditorPane
   if (control.kind === "values") return null;
   if (control.kind === "items") return <ItemsField editing={editing} option={option} />;
   if (!isShown(editing, option)) return null;
+  if (control.kind === "set") {
+    const given = optionOf(widget, option.option);
+    return (
+      <PanelPicks
+        label={local(option.label)}
+        values={control.values}
+        chosen={
+          Array.isArray(given)
+            ? control.values.filter((value) => given.includes(value))
+            : control.fallback
+        }
+        minimum={control.minimum}
+        maximum={control.maximum}
+        names={(value) => {
+          const name = option.valueLabels[value];
+          return name ? local(name) : value;
+        }}
+        onChange={(chosen) =>
+          change(setOption(document, id, option.option, chosen, control.fallback))
+        }
+      />
+    );
+  }
   if (option.names) {
     return (
       <PlaceSelect

@@ -4042,6 +4042,7 @@
       "incomplete": "Se dibuja cuando completes: {fields}.",
       "height": "Alto",
       "rows": "{count, plural, one {# fila} other {# filas}}",
+      "atLeast": "{count, plural, one {Tiene que quedar al menos una.} other {Tienen que quedar al menos #.}}",
       "codeOnly": "Este widget todavía se configura en el código.",
       "restInCode": "Esto todavía se cambia en el código: {options}.",
       "seeCode": "Ver su código",

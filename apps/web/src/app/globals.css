@@ -345,6 +345,11 @@
     font-family: var(--mx-font-heading);
   }
 
+  /* What the browser draws by itself (a checkbox, a radio, a slider) takes the color of the theme. */
+  :root {
+    accent-color: var(--mx-primary);
+  }
+
   :focus-visible {
     outline: var(--mx-border-focus-width) solid var(--mx-ring);
     outline-offset: var(--mx-border-focus-offset);

@@ -9,6 +9,7 @@ import {
   type PanelSeries,
   panelControl,
   panelMisfits,
+  placedControl,
   seriesLists,
   type WidgetPanel,
 } from "./index";
@@ -194,6 +195,56 @@ describe("the control of an option", () => {
     expect(panelControl(options, "source")).toBeNull();
     expect(panelControl(options, "color")).toBeNull();
     expect(panelControl(null, "legend")).toBeNull();
+  });
+});
+
+describe("a list that says which ones there are (ADR 0466)", () => {
+  const offering = z.toJSONSchema(
+    z.strictObject({
+      offers: z
+        .array(z.enum(["day", "week", "month"]))
+        .min(1)
+        .max(3)
+        .default(["week", "day"]),
+      names: z.array(z.string()).default([]),
+      on: z.boolean().default(true),
+    }),
+    { io: "input", target: "draft-2020-12" },
+  );
+  const of = (options: readonly string[], picks: readonly string[]): WidgetPanel => ({
+    sections: [{ label, options }],
+    picks,
+  });
+  const wrong = (options: readonly string[], picks: readonly string[], elsewhere: string[]) =>
+    panelMisfits(of(options, picks), {
+      slots: {},
+      extra: {},
+      options: offering,
+      paths: new Set(optionPaths(offering)),
+      compares: false,
+      elsewhere,
+    }).map(({ path, kind }) => `${kind} ${path.join("/")}`);
+
+  it("is one yes or no for each, in the order of its values and with the fewest it admits", () => {
+    expect(placedControl(of(["offers"], ["offers"]), offering, "offers")).toEqual({
+      kind: "set",
+      values: ["day", "week", "month"],
+      minimum: 1,
+      maximum: 3,
+      fallback: ["day", "week"],
+    });
+    // Without saying it, it goes by place with the fields of a slot.
+    expect(placedControl(of([], []), offering, "offers")).toMatchObject({ kind: "values" });
+  });
+
+  it("goes in a section, and is a list of a few values", () => {
+    expect(wrong(["offers"], ["offers"], ["names", "on"])).toEqual([]);
+    expect(wrong(["offers"], [], ["names", "on"])).toEqual(["misfit sections/0/options/0"]);
+    expect(wrong(["names", "on"], ["names", "on"], ["offers"])).toEqual([
+      "misfit sections/0/options/0",
+      "misfit sections/0/options/1",
+    ]);
+    expect(wrong([], ["offers"], ["offers", "names", "on"])).toEqual(["misfit picks/0"]);
   });
 });
 

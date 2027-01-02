@@ -297,7 +297,7 @@ describe("la galería", () => {
     };
     for (const option of options) {
       const { control, names } = option;
-      if (control.kind === "values") throw new Error(option.option);
+      if (control.kind === "values" || control.kind === "set") throw new Error(option.option);
       const tried =
         control.kind === "items" ? itemsOf(option).map((item) => [item]) : worth(control, !!names);
       for (const value of tried) {
@@ -355,6 +355,36 @@ describe("la galería", () => {
     ]);
   });
 
+  it("has a panel for every installed widget, and a control of the page is set without the code", () => {
+    const types = editorWidgetTypes(registry);
+    // The text is still written in the code (issue 133), and a chart in Vega-Lite is code.
+    expect(types.filter(({ panel }) => panel === null).map(({ type }) => type)).toEqual([
+      "declarative-chart",
+      "text",
+    ]);
+    for (const type of types.filter(({ category }) => category === "controls")) {
+      const schema = registry.require(type.type).versions[type.version]?.options;
+      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      expect(type.panel?.code, type.type).toEqual([]);
+      for (const { option, control } of options) {
+        if (control.kind === "values" || control.kind === "items") throw new Error(option);
+        // Each one alone, and all of them: what the boxes can write.
+        const tried =
+          control.kind === "set"
+            ? [control.values, ...control.values.map((value) => [value])]
+            : control.kind === "boolean"
+              ? [true, false]
+              : control.kind === "choice"
+                ? control.values
+                : [control.fallback];
+        for (const value of tried) {
+          const read = schema?.safeParse({ [option]: value });
+          expect(read?.success, `${type.type} ${option} ${String(value)}`).toBe(true);
+        }
+      }
+    }
+  });
+
   // It goes over every control of four widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
   it("publishes whatever each control of the donut, the heatmap, the treemap and the scatter writes", {
     timeout: 30_000,
@@ -402,7 +432,7 @@ describe("la galería", () => {
       const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
       const [widget] = added.widgets as { id: string }[];
       for (const { option, control } of options) {
-        if (control.kind === "values") throw new Error(option);
+        if (control.kind === "values" || control.kind === "set") throw new Error(option);
         const tried = control.kind !== "items" ? worth(control) : triedItems(control, option);
         for (const value of tried) {
           const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
