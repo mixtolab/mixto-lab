@@ -1,7 +1,7 @@
 /** The colors of what adds and of what takes, all of them from the theme. */
-import { type ChartTheme, contrastRatio, mixThemeColors } from "@mixto/core";
+import { type ChartTheme, mixThemeColors } from "@mixto/core";
 import { ACCENTS, type GoodWhen } from "@mixto/widgets-kit/choices";
-import { inkOver } from "@mixto/widgets-kit/parts/paint";
+import { inkOver, isDark } from "@mixto/widgets-kit/parts/paint";
 import type { BridgeOptions, SeriesColor } from "./options";
 
 export interface Side {
@@ -31,8 +31,7 @@ export function paintsOf(
   isOpen: boolean,
 ): Paints {
   const { background, text, trend, categorical } = theme;
-  const from = (color: string) => contrastRatio(color, "#000000") ?? 1;
-  const soft = from(text) > from(background) ? SOFT.dark : SOFT.light;
+  const soft = isDark(theme) ? SOFT.dark : SOFT.light;
   const judged: GoodWhen = isOpen ? "neither" : goodWhen;
   const own: Readonly<Record<GoodWhen, readonly [string, string]>> = {
     up: [trend.up, trend.down],
