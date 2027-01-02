@@ -673,7 +673,7 @@ function askingModel(
   let chosen: ModelChoice = { ...choice, picks };
   for (const slot of slotsOf(type)) {
     while ((chosen.picks[slot.name]?.length ?? 0) < slot.min) {
-      const next = slot.goalOf === undefined ? withNext(slot, chosen) : null;
+      const next = withNext(slot, chosen);
       if (next === null) return null;
       chosen = next;
     }
@@ -736,7 +736,7 @@ function askingDataset(
           field.kind === "column" ? [{ column: field.column, agg: field.agg }] : [],
         ),
       );
-      const pick = slot.goalOf === undefined ? nextPick(slot, dataset, used) : null;
+      const pick = nextPick(slot, dataset, used);
       if (pick === null) return null;
       next = setField(next, id, type, slot.name, fields.length, pick);
     }

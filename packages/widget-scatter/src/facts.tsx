@@ -2,6 +2,7 @@
  * What is known before looking at each one (ADR 0413): what goes out, the one that does it the most
  * and whether the two measures go together. The first one rules; the others say what goes with it.
  */
+import { FIGURE_OF_PIECE } from "@mixto/widgets-kit/figure";
 import type { Finding } from "@mixto/widgets-kit/told";
 import { stepsOf } from "./frame";
 import type { FactKey, ScatterOptions } from "./options";
@@ -193,7 +194,7 @@ export function factsOfOne(
 }
 
 /** The figure that rules: there is only one in the piece. */
-const LEAD = "numeric min-w-0 truncate text-title font-figure text-foreground";
+const LEAD = `numeric min-w-0 truncate ${FIGURE_OF_PIECE} font-figure text-foreground`;
 /** One that goes with it may be a name, which is read whole. */
 const BESIDE =
   "numeric line-clamp-2 min-w-0 break-words text-body-large font-figure text-foreground";

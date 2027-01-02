@@ -1821,7 +1821,7 @@ describe("un widget de una página que pregunta al modelo", () => {
         folder: null,
         document: {
           ...documentOf([table("w1", 0, modelData)], model),
-          schemaVersion: 8,
+          schemaVersion: 9,
           measures: {},
         },
       });
@@ -1864,6 +1864,38 @@ describe("un widget de una página que pregunta al modelo", () => {
       const added = data.main.rows.reduce((sum, [, value]) => sum + Number(value), 0);
       expect(added).toBeGreaterThan(Number(all?.rows[0]?.[0]) * 1.5);
       expect(data.wholes).not.toHaveProperty("each");
+    });
+
+    it("the whole is compared like its parts, with what it was for all of them (ADR 0463)", async () => {
+      const between = (from: string, to: string) => ({
+        filters: [{ field: "fecha", op: "between", value: { kind: "value", value: [from, to] } }],
+      });
+      const compare = { against: { kind: "shift", amount: 1, unit: "month" } };
+      const asked = { ...own("avg"), ...slots("_figure"), ...between("2026-09-01", "2026-09-30") };
+      const of = (from: string, to: string) =>
+        oneOf("avg(l.importe_neto)", `l.fecha_negocio between '${from}' and '${to}'`);
+
+      const model = (await publishedDataModel(db, { workspaceId, modelId }))?.model;
+      const { lineas, ...tables } = model?.tables ?? {};
+      const dated = await publishedModelOf("Parts by day", {
+        ...serializeDataModel(model ?? emptyDataModel()),
+        tables: {
+          ...tables,
+          lineas: { ...lineas, date: { column: "fecha_negocio", kind: "local", grain: "day" } },
+        },
+        time: { dimension: "fecha", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+      });
+
+      const all = (await read({ ...asked, compare }, ana, dated)).wholes?.all;
+      expect(Number(all?.rows[0]?.[0])).toBeCloseTo(await of("2026-09-01", "2026-09-30"), 6);
+      const { comparison } = all ?? {};
+      if (comparison === undefined || "failed" in comparison) throw new Error("Not compared");
+      expect(comparison.measures).toEqual(["_figure"]);
+      expect(Number(comparison.values[0]?.[0])).toBeCloseTo(
+        await of("2026-08-01", "2026-08-31"),
+        6,
+      );
+      expect((await read(asked, ana, dated)).wholes?.all).not.toHaveProperty("comparison");
     });
 
     it("each person is given the whole of the rows they see", async () => {

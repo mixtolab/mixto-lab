@@ -10,7 +10,7 @@ import { fieldsOf, removeField, widgetIn } from "./edit-widget";
 import { connect, filterControls, filterTargets } from "./filters";
 import { addWidget } from "./insert-widget";
 import type { DocumentObject } from "./model";
-import { initialModelChoice } from "./model-widget";
+import { initialModelChoice, nextModelField } from "./model-widget";
 import {
   changeType,
   type Datum,
@@ -133,6 +133,19 @@ describe("any column of a model, with any type of chart", () => {
       for (const slot of type.data?.slots ?? []) {
         if (slot.min === 0 || slot.goalOf !== undefined) continue;
         expect(picks[slot.name]?.length ?? 0, `${type.type} ${slot.name}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it.each(SUBJECTS)("%s: nothing is taken on its own for what another is set against", (_, given) => {
+    for (const type of TYPES.filter((one) => one.data?.model)) {
+      const choice = initialModelChoice(type, given.seen);
+      for (const slot of type.data?.slots ?? []) {
+        if (slot.goalOf === undefined) continue;
+        for (const min of [slot.min, 0, 1]) {
+          expect(choice.picks[slot.name] ?? [], `${type.type} ${slot.name}`).toEqual([]);
+          expect(nextModelField({ ...slot, min }, choice), `${type.type} ${slot.name}`).toBeNull();
+        }
       }
     }
   });

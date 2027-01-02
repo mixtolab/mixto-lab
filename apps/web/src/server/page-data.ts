@@ -500,9 +500,13 @@ export function groupWidgets(
     for (const [name, result] of Object.entries(data.extra ?? {})) {
       extra.set(name, add(shapeRequest(result, []), result.compare, `${at}/extra/${name}/compare`));
     }
+    // One the page already asks for, with that name, is not asked for twice.
+    const own = Object.entries(needed.wholes?.get(widget.id) ?? {}).filter(
+      ([name]) => !Object.hasOwn(data.extra ?? {}, name),
+    );
     const asked = shapeWholes(
       request,
-      needed.wholes?.get(widget.id) ?? {},
+      Object.fromEntries(own),
       columnAggregations(request, []),
       needed.fields,
       data.compare !== undefined,
@@ -927,8 +931,13 @@ export function modelResult(
  * A whole, with how each measure puts its rows together: also one the model declares, which in the
  * rows is only known by its name. With it a widget says «Average» or «Highest» and not «Total».
  */
-function modelWhole(model: DataModel, answer: DataModelAnswer, slots: Slots): WidgetResult {
-  const result = modelResult(model, answer, slots);
+function modelWhole(
+  model: DataModel,
+  answer: DataModelAnswer,
+  slots: Slots,
+  apart?: ComparedApart,
+): WidgetResult {
+  const result = modelResult(model, answer, slots, apart);
   return {
     ...result,
     columns: result.columns.map((column) => {
@@ -1361,8 +1370,7 @@ async function* serve(
    * without it: the current figures arrive all the same, and only the comparison is left failed, as in a
    * dataset. What fails because of something else fails the same again, and that is what is told.
    */
-  const askCompared = async (group: ModelGroup) => {
-    const { modelId, question } = group;
+  const askCompared = async (modelId: string, question: ModelWidgetQuestion) => {
     try {
       return { ...(await askModel(modelId, question)), failure: undefined };
     } catch (error) {
@@ -1373,20 +1381,25 @@ async function* serve(
   };
 
   /** The wholes of the widgets of a group, one question after the other: each one takes a turn. */
-  const wholesOf = async (group: ModelGroup, model: DataModel) => {
-    const answers = new Map<string, Awaited<ReturnType<typeof askModel>> | null>();
+  const wholesOf = async (group: ModelGroup, model: DataModel, comparable: boolean) => {
+    const answers = new Map<string, Awaited<ReturnType<typeof askCompared>> | null>();
     const found = new Map<ModelAsk, Record<string, WidgetResult | null>>();
     for (const ask of group.asks) {
-      // A whole says how much all the parts are: only the parts are compared, as in a dataset.
-      const whole = { ...group.question, compare: null, until: null };
+      // It is compared like its parts, as in a dataset (ADR 0404): with what could not be, neither is it.
+      const whole = comparable ? group.question : { ...group.question, compare: null, until: null };
       const wanted = modelWholes(model, whole, ask.slots, ask.wholes ?? {});
       const own: Record<string, WidgetResult | null> = {};
       for (const { name, question, slots } of wanted) {
         const key = canonical(question);
         try {
-          if (!answers.has(key)) answers.set(key, await askModel(group.modelId, question));
+          if (!answers.has(key)) answers.set(key, await askCompared(group.modelId, question));
           const got = answers.get(key);
-          own[name] = got ? withNames(modelWhole(got.model, got.answer, slots), ask.chosen) : null;
+          own[name] = got
+            ? withNames(
+                modelWhole(got.model, got.answer, slots, ask.apart ?? got.failure),
+                ask.chosen,
+              )
+            : null;
         } catch (error) {
           // What nobody asked for and is not kept is calculated when the person asks for it.
           if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
@@ -1408,8 +1421,11 @@ async function* serve(
 
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model, saved, asOf, failure } = await askCompared(group);
-      const found = await wholesOf(group, model);
+      const { answer, model, saved, asOf, failure } = await askCompared(
+        group.modelId,
+        group.question,
+      );
+      const found = await wholesOf(group, model, failure === undefined);
       // A figure without the one it is compared with is there: each chart says that of its own.
       const own = answer.notices.filter(
         (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),

@@ -37,6 +37,7 @@ import {
   WIDGET_PAGE_PROBLEM_REASONS,
   type WidgetPageProblemReason,
 } from "./page";
+import { conditionHolds, conditionsOf } from "./panel";
 import type { WidgetRegistry } from "./registry";
 
 // ── What the component receives ──────────────────────────────────────────────────────
@@ -497,11 +498,41 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       areas: areasOf(version, options),
       category: definition.manifest.category,
       ...(goesPlain(version, options) ? { plain: true } : {}),
-      ...(version.data?.wholes ? { wholes: version.data.wholes } : {}),
+      ...wholesOf(version, widget, options),
       ...(version.controlsBeside ? { controlsBeside: true } : {}),
     };
   });
   return { ok: true, page, widgets: prepared, errors };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** What an option is worth, by its path; with a `*`, what each one of a list is worth. */
+function worthIn(options: unknown, path: string): unknown {
+  const [name = "", each, key = ""] = path.split(".");
+  const worth = isRecord(options) ? options[name] : undefined;
+  if (each === undefined) return worth;
+  return (Array.isArray(worth) ? worth : []).map((one) => (isRecord(one) ? one[key] : undefined));
+}
+
+/**
+ * The wholes a widget may need. One called like a shape its panel asks for is that same figure: it is
+ * needed while the same holds, and a total that is not shown is not asked for (ADR 0463).
+ */
+function wholesOf(
+  { data, panel }: WidgetVersion,
+  widget: PageWidget,
+  options: unknown,
+): { wholes?: WholesDeclaration } {
+  const { compare } = widget.modelData ?? widget.data ?? {};
+  const needed = Object.entries(data?.wholes ?? {}).filter(([name]) => {
+    const asks = panel?.asks ?? {};
+    return conditionsOf(Object.hasOwn(asks, name) ? asks[name]?.when : undefined).every((one) =>
+      conditionHolds(one, (path) => worthIn(options, path), { compared: compare !== undefined }),
+    );
+  });
+  return needed.length === 0 ? {} : { wholes: Object.fromEntries(needed) };
 }
 
 /** Whether what was chosen in its options asks for a cell without a card (ADR 0311). */

@@ -56,9 +56,10 @@ export function modelFieldsFor(slot: EditorSlot, model: EditorModel): readonly E
  * What completes a slot of the question: the first of the model that serves, is not there yet and goes
  * together with what is already asked. If the model declares none, one of its columns, or how many rows
  * a table has (ADR 0368). A cutoff is not repeated in the whole question (it is a single column); a
- * metric, not in the same slot.
+ * metric, not in the same slot. Nothing is proposed for what says what another is looked at against.
  */
 export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought | null {
+  if (slot.goalOf !== undefined) return null;
   const { model } = choice;
   const own = choice.picks[slot.name] ?? [];
   const names = askedNames(choice);

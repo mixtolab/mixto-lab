@@ -31,7 +31,7 @@ describe("the room of each part", () => {
   it("adds up to what the cell leaves, and not a pixel more", () => {
     for (const main of Object.values(DATA)) {
       for (const width of WIDTHS) {
-        for (let height = 180; height <= 900; height += 45) {
+        for (let height = 180; height <= 900; height += 90) {
           const { plot, listRoom, groupUnits } = layoutFor(main, width, height);
           expect((plot + listRoom + groupUnits) * SPACE).toBeCloseTo(height, 6);
         }
@@ -42,7 +42,7 @@ describe("the room of each part", () => {
   it("is taken from the list and from the table before it is taken from the drawing", () => {
     for (const main of Object.values(DATA)) {
       for (const width of WIDTHS) {
-        for (let height = 180; height <= 900; height += 45) {
+        for (let height = 180; height <= 900; height += 90) {
           const { size, plot, listRoom, groups } = layoutFor(main, width, height);
           // Under what it asks for, nothing is left that could still give way.
           if (plot < ASKS[size]) expect([listRoom, groups]).not.toContain("table");

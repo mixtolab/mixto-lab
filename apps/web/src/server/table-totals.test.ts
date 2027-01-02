@@ -1,6 +1,6 @@
 /**
- * The total of a table over a model (ADR 0403): what its rows do not add up to is asked of the source,
- * whatever version the table was saved with. It was declared by nobody, so the row of totals was left
+ * The total of a table over a model (ADR 0403): what its rows do not add up to is asked of the source.
+ * It was declared by nobody, so the row of totals was left
  * empty under a snapshot, a ratio and a distinct count that the source knew.
  */
 import { pageDocument } from "@mixto/core";
@@ -24,7 +24,7 @@ const model = buildModel(
 );
 
 /** The wholes a table saved with that version may need, as the viewer prepares it. */
-function wholesOf(version: number, measures: readonly string[]) {
+function wholesOf(version: number, measures: readonly string[], options: object) {
   const box = { x: 0, y: 0, w: 12, h: 6 };
   const page = preparePageWidgets(
     {
@@ -41,7 +41,7 @@ function wholesOf(version: number, measures: readonly string[]) {
           typeVersion: version,
           title: "Brands",
           layout: { phone: box, tablet: box, desktop: box },
-          options: {},
+          options,
           modelData: {
             model: "shop",
             measures,
@@ -58,12 +58,12 @@ function wholesOf(version: number, measures: readonly string[]) {
   if (table?.status !== "ready") throw new Error(JSON.stringify(table));
   return table.wholes ?? {};
 }
-const asked = (version: number, measures: readonly string[]) =>
+const asked = (version: number, measures: readonly string[], options: object = {}) =>
   modelWholes(
     model,
     { measures, by: [{ dimension: "marca" }], limit: null, sort: [{ field: "marca" }] },
     { columns: ["marca", ...measures] },
-    wholesOf(version, measures),
+    wholesOf(version, measures, options),
   );
 
 describe("the total of a table over a model", () => {
@@ -86,9 +86,16 @@ describe("the total of a table over a model", () => {
     expect(asked(current, ["unidades", "venta"])).toEqual([]);
   });
 
-  it("is asked for the same in a table saved with any version", () => {
-    for (let version = 4; version <= current; version += 1) {
+  it("is asked for the same in a table saved with a version that already showed it", () => {
+    for (let version = 8; version <= current; version += 1) {
       expect(asked(version, ["existencias"]).map(({ name }) => name)).toEqual(["totals"]);
     }
+  });
+
+  it("is not asked for in one that does not show it, as those saved before (ADR 0463)", () => {
+    for (let version = 4; version < 8; version += 1) {
+      expect(asked(version, ["existencias"])).toEqual([]);
+    }
+    expect(asked(current, ["existencias"], { showTotals: false })).toEqual([]);
   });
 });
