@@ -36,6 +36,7 @@ import {
   modelNameSchema,
   nameSchema,
   questionColumnsSchema,
+  type SHIFT_UNITS,
 } from "./page-document";
 
 export const DATA_MODEL_QUESTION_MAX_MEASURES = 50;
@@ -475,6 +476,8 @@ interface DateRange {
 export interface DataModelAnswerComparison {
   /** What it turned out to be: a saved rule is a shift or a calendar. */
   readonly against: "previous_period" | "previous_year" | "shift" | "calendar";
+  /** With `shift`, how long before: what names it. */
+  readonly shift?: { readonly amount: number; readonly unit: (typeof SHIFT_UNITS)[number] };
   readonly current: DateRange;
   /** `null`: no date has anything to compare with. */
   readonly compared: DateRange | null;

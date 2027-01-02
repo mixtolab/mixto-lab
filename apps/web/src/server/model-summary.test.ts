@@ -39,6 +39,7 @@ import {
   type Source,
   uuidOf,
 } from "./testing/model-fixture";
+import { turnsOf } from "./turns";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
 /** Where the copies are: the detail and its summaries, together. */
@@ -49,6 +50,7 @@ let session: ConnectorSession;
 let reader: ReaderAccount;
 let data: Run;
 let statements: ModelStatement[] = [];
+const inSession = turnsOf(1);
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -293,19 +295,22 @@ async function ask(question: Record<string, unknown>, options: Ask): Promise<Dat
     comparisonRule: async () => null,
     run: async (statement) => {
       statements.push(statement);
-      const result = await executeQuery({
-        session,
-        capabilities: POSTGRES_MANIFEST.capabilities,
-        query: statement.query,
-        limits: {
-          maxRows: 50_000,
-          timeoutMs: 60_000,
-          maxResultBytes: 64 * 1024 * 1024,
-          maxBytesRead: 10 ** 12,
-        },
-        access: null,
-        appliedAccess: statement.access,
-      });
+      // One session, which takes one statement at a time.
+      const result = await inSession(() =>
+        executeQuery({
+          session,
+          capabilities: POSTGRES_MANIFEST.capabilities,
+          query: statement.query,
+          limits: {
+            maxRows: 50_000,
+            timeoutMs: 60_000,
+            maxResultBytes: 64 * 1024 * 1024,
+            maxBytesRead: 10 ** 12,
+          },
+          access: null,
+          appliedAccess: statement.access,
+        }),
+      );
       return { rows: result.rows, truncated: result.truncated };
     },
   });
@@ -492,11 +497,12 @@ describe("cuál responde", () => {
     const same = await both(together, { model, summaries: [BY_DAY] });
     expect(same.summed).toEqual(same.plain);
     expect(same.used).toEqual([]);
-    // An amount goes in its own statement: it does come from the summary.
-    const apart = { measures: ["venta", "boletas"], by: [{ dimension: "marca" }] };
-    const split = await both(apart, { model, summaries: [BY_DAY] });
-    expect(split.summed).toEqual(split.plain);
-    expect(split.used).toEqual([BY_DAY.id]);
+    // An amount goes along too (ADR 0437): the detail is read all the same, and once is enough.
+    const amount = { measures: ["venta", "boletas"], by: [{ dimension: "marca" }] };
+    const whole = await both(amount, { model, summaries: [BY_DAY] });
+    expect(whole.summed).toEqual(whole.plain);
+    expect(whole.used).toEqual([]);
+    expect(statements).toHaveLength(1);
   });
 
   it("uno que no está donde se lee el detalle no se usa", async () => {

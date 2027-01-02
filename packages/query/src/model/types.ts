@@ -131,5 +131,9 @@ export interface ModelEngineInput {
    * there is none with that name. The caller reads the own calendar with the permissions of whoever asks.
    */
   readonly comparisonRule: (name: string, range: DateRange) => Promise<ModelComparisonRule | null>;
+  /**
+   * Runs a statement. What does not depend on each other is asked at once (ADR 0437): whoever gives it
+   * decides how many run at a time.
+   */
   readonly run: (statement: ModelStatement) => Promise<ModelStatementResult>;
 }
