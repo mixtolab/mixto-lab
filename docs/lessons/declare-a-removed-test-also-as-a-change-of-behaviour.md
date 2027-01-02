@@ -55,3 +55,10 @@ changes what its tests use, against the new code, with the rules of the gate (`s
 the gate uses too). On the commit of the last time it names the four tests of the table, and none on the next one. It still
 does not see the tests that disappear, such as that of a recipe that changes, nor the others of the gate: it says so at the
 end of each run.
+
+**And once no walk of `main` could even be listed.** The light of the arches moved from the app to a package of its own, and
+the walk that looks at it changed only the two lines that import it. The walk of `main` still looked for it in its old place,
+so with the new code Playwright listed none, of any file. The command had said that nothing was left: it does not look at the
+walks. When what moves is imported by a file of `apps/web/e2e`, the whole folder is declared
+(`cambia-conducta-archivo: apps/web/e2e`). That hides no removed walk: the gate counts them apart, on `main` and in the branch.
+To see it before, the walk of `main` is put in the branch and listed: `playwright test --list <file>`. Nothing asks for that yet.
