@@ -308,6 +308,18 @@ describe("what goes together", () => {
       // With nothing that describes them, their own name is better than their date.
       expect(cutBy(alone, type), type).toContain("record");
     }
+    // The same with everything declared, which a model keeps in alphabetical order.
+    const declared = subject("Hospital", [visits, wards], {
+      ...tables(true),
+      dimensions: {
+        day: { label: "Day", table: "visits", column: "day" },
+        record: { label: "A record", table: "visits", column: "record" },
+        floor: { label: "Floor", table: "wards", column: "floor" },
+      },
+    });
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(declared, type), type).toContain("floor");
+    }
     // What goes over time still starts with the date of what is measured.
     expect(cutBy(described, "line-chart")).toContain("day");
   });
