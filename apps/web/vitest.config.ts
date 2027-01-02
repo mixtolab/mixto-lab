@@ -45,6 +45,7 @@ export default defineConfig({
     // and even if it fails, the test gate has already released its reservation. The watch fails the
     // file that transforms with the app cost without being on its list (ADR 0207).
     setupFiles: ["./src/server/auth/testing/real-cost-watch.ts", ...gate.setupFiles],
+    globalSetup: ["./src/server/testing/installed-parts.ts"],
     // The e2e/ walkthroughs are run by Playwright, not by Vitest.
     exclude: ["e2e/**", "node_modules/**"],
     // The connections of the whole run are bounded by the test gate (above, ADR 0086), not this.

@@ -5,7 +5,16 @@
  * A sentence names the columns by their internal name. What people read of it belongs to the screen.
  */
 import type { DatasetColumnFormat, DatasetColumnType } from "@mixto/core";
-import type { FormulaNode } from "@mixto/core/formula";
+import {
+  add,
+  decimalValue,
+  type Exact,
+  exactOf,
+  exactOfFloat,
+  type FormulaNode,
+  negate,
+  round,
+} from "@mixto/core/formula";
 
 export const RECIPE_KINDS = ["math", "bands", "texts", "date", "fill", "formula"] as const;
 export type RecipeKind = (typeof RECIPE_KINDS)[number];
@@ -350,31 +359,30 @@ export function proposedLimits(values: readonly number[]): string[] {
   if (low === undefined || high === undefined || low === high) return [];
   const at = (share: number) => sorted[Math.floor(share * sorted.length)] ?? high;
   const limits = [at(1 / 3), at(2 / 3)]
-    .map((limit) => Number(limit.toPrecision(LIMIT_DIGITS)))
+    .map(easyToSay)
     // Under a limit that is the lowest, or over one that is past the highest, there would be nobody.
-    .filter((limit) => limit > low && limit <= high);
-  const own = limits.length > 0 ? limits : [Number(((low + high) / 2).toPrecision(LIMIT_DIGITS))];
-  return [...new Set(own)].map(plainNumber);
+    .filter((limit) => Number(limit) > low && Number(limit) <= high);
+  return [...new Set(limits.length > 0 ? limits : [easyToSay((low + high) / 2)])];
+}
+
+/** A number with only its first digits. */
+function easyToSay(value: number): string {
+  const whole = value === 0 ? 0 : Math.floor(Math.log10(Math.abs(value)));
+  return plain(round(exactOfFloat(value), LIMIT_DIGITS - 1 - whole));
 }
 
 /** One more limit, over the last one by as much as that one is over the one before. */
 export function anotherLimit(limits: readonly Band[]): string | null {
   const [last, before] = [...limits].reverse().flatMap((one) => (one.under === null ? [] : [one]));
-  if (last === undefined) return null;
-  const top = Number(last.under);
-  const step = before === undefined ? Math.abs(top) || 1 : top - Number(before.under);
-  return plainNumber(top + (step > 0 ? step : 1));
+  const [top, under] = [exactOf(last?.under), exactOf(before?.under)];
+  if (top === null) return null;
+  const step = under === null ? (top.n < 0n ? negate(top) : top) : add(top, negate(under));
+  return plain(add(top, step.n > 0n ? step : ONE));
 }
 
-/** A number as a formula writes it: without an exponent and without the noise of adding in a computer. */
-function plainNumber(value: number): string {
-  const written = Number(value.toPrecision(12));
-  const plain = String(written);
-  if (!plain.includes("e")) return plain;
-  // One this large is whole, and one this small has all its digits behind the point.
-  if (Math.abs(written) >= 1) return String(BigInt(written));
-  return written.toFixed(20).replace(/\.?0+$/, "") || "0";
-}
+const ONE: Exact = { n: 1n, d: 1n, scale: 0 };
+/** As a formula writes it: without an exponent, and without zeros that say nothing. */
+const plain = (value: Exact) => decimalValue(value).replace(/(?:\.0*|(\.\d*?)0+)$/, "$1");
 
 /** What a column made this way would be called; the words are of the screen. */
 export type ProposedName =

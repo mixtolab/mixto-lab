@@ -208,6 +208,11 @@ test("what cannot be read never comes out green", () => {
     review(["a/"], { "a.spec.ts": computed })[0],
     /a\.spec\.ts:1: the window's width is not a written number/,
   );
+  // Nor one that is handed over whole: it says where it is, and goes on with the others.
+  const whole = `test("b", async ({ page }) => { for (const size of SIZES) { await page.setViewportSize(size); } });\n${ok}`;
+  assert.deepEqual(review(["a/"], { "a.spec.ts": whole, "b.spec.ts": ok }), [
+    "apps/web/e2e/a.spec.ts:1: the window's width is not a written number",
+  ]);
   const device = `test.use({ ...devices["Uno"] });\n${ok}`;
   assert.match(
     review(["a/"], { "a.spec.ts": device, "b.spec.ts": ok })[0],

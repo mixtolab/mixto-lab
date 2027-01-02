@@ -376,7 +376,7 @@ export function LyingView({
                     aria-expanded={row.kind === "step" && row.open}
                     aria-label={say.of.t("inside", { name })}
                     onClick={() => step && onOpen(step)}
-                    className="relative z-1 -ml-1 flex size-5 -outline-offset-2 cursor-pointer items-center justify-center rounded-theme-small border-0 bg-transparent p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="relative z-1 -ml-1 flex size-5 focus-visible:-outline-offset-(--mx-border-focus-width) cursor-pointer items-center justify-center rounded-theme-small border-0 bg-transparent p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <Arrow open={row.kind === "step" && row.open} />
                   </button>

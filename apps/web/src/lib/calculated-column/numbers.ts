@@ -1,22 +1,5 @@
 /** A number as people write it where they live, and as a formula keeps it: `-1234.5`. */
-
-interface Writing {
-  readonly group: string;
-  readonly decimal: string;
-  /** Its digits, from 0 to 9. */
-  readonly digits: readonly string[];
-}
-
-function writingOf(locale: string): Writing {
-  const format = new Intl.NumberFormat(locale, { useGrouping: true, minimumFractionDigits: 1 });
-  const parts = format.formatToParts(1234567.8);
-  const plain = new Intl.NumberFormat(locale, { useGrouping: false });
-  return {
-    group: parts.find(({ type }) => type === "group")?.value ?? "",
-    decimal: parts.find(({ type }) => type === "decimal")?.value ?? ".",
-    digits: Array.from({ length: 10 }, (_, digit) => plain.format(digit)),
-  };
-}
+import { writtenNumbers } from "@mixto/core";
 
 const MINUS = /^[-\u2212\u2013]/;
 const SPACES = /[\s\u00a0\u202f'\u2019]/g;
@@ -26,7 +9,7 @@ const SPACES = /[\s\u00a0\u202f'\u2019]/g;
  * group them: «1.500» is fifteen hundred in Chile, and «1.5» is one and a half in both.
  */
 export function readNumber(text: string, locale: string): string | null {
-  const { group, decimal, digits } = writingOf(locale);
+  const { group, decimal, digits } = writtenNumbers(locale);
   const written = text.trim();
   const negative = MINUS.test(written);
   let rest = written.replace(MINUS, "").replace(SPACES, "");
@@ -53,7 +36,7 @@ export function readNumber(text: string, locale: string): string | null {
 
 /** That number as it is written there, without grouping it: it is going to be changed. */
 export function writeNumber(number: string, locale: string): string {
-  const { decimal, digits } = writingOf(locale);
+  const { decimal, digits } = writtenNumbers(locale);
   return number.replace(/[.\d]/g, (sign) =>
     sign === "." ? decimal : (digits[Number(sign)] ?? sign),
   );

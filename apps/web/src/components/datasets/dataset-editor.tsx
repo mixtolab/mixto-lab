@@ -1772,7 +1772,7 @@ export function DatasetEditor({
               </button>
             </form>
           ) : null}
-          <div className="relative min-h-0 flex-1 max-lg:min-h-[70dvh]">
+          <div className="relative min-h-0 flex-1 max-lg:min-h-60">
             {last !== null && looks.base !== null ? (
               <div className={`absolute inset-0 ${running || looks.seeking ? "opacity-50" : ""}`}>
                 <ResultsGrid
