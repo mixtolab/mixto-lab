@@ -1273,9 +1273,6 @@ importers:
 
   packages/widget-percent-bars:
     dependencies:
-      '@mixto/charts':
-        specifier: workspace:*
-        version: link:../charts
       '@mixto/core':
         specifier: workspace:*
         version: link:../core
@@ -1493,9 +1490,6 @@ importers:
 
   packages/widget-treemap:
     dependencies:
-      '@mixto/charts':
-        specifier: workspace:*
-        version: link:../charts
       '@mixto/core':
         specifier: workspace:*
         version: link:../core

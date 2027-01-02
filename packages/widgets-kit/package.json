@@ -50,6 +50,8 @@
     "./parts/columns": "./src/parts/columns.ts",
     "./parts/fact-line": "./src/parts/fact-line.tsx",
     "./parts/facts": "./src/parts/facts.ts",
+    "./parts/ink": "./src/parts/ink.tsx",
+    "./parts/lines": "./src/parts/lines.ts",
     "./parts/options": "./src/parts/options.ts",
     "./parts/paint": "./src/parts/paint.ts",
     "./parts/reading": "./src/parts/reading.ts",

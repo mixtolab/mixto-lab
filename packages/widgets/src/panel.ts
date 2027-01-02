@@ -51,6 +51,11 @@ export interface WidgetPanel {
   readonly labels?: Readonly<Record<string, LocalizedText>> | undefined;
   /** What the button that adds one to a list says. */
   readonly add?: Readonly<Record<string, LocalizedText>> | undefined;
+  /**
+   * An option that only does something with the slots filled in a way, by its path: what compares
+   * several bars is not offered while there is a single one (ADR 0441).
+   */
+  readonly filled?: Readonly<Record<string, PanelFilled>> | undefined;
   /** An option that only does something while another one, beside it, has a value; or several do. */
   readonly when?: Readonly<Record<string, PanelCondition | readonly PanelCondition[]>> | undefined;
   /**
@@ -110,6 +115,24 @@ const isOne = (series: PanelSeries | readonly PanelSeries[]): series is PanelSer
 export const seriesLists = ({ series }: WidgetPanel): readonly PanelSeries[] =>
   series === undefined ? [] : isOne(series) ? [series] : series;
 
+/** How many fields a slot has: at least `from` and at most `upTo`. */
+export interface PanelFill {
+  readonly slot: string;
+  readonly from?: number | undefined;
+  readonly upTo?: number | undefined;
+}
+/** Ways of filling the slots: any of them is enough, and of each one everything has to hold. */
+export type PanelFilled = readonly (readonly PanelFill[])[];
+
+/** Whether the slots are filled in one of those ways. */
+export const isFilled = (ways: PanelFilled, fieldsIn: (slot: string) => number): boolean =>
+  ways.some((fills) =>
+    fills.every(({ slot, from = 0, upTo = Number.POSITIVE_INFINITY }) => {
+      const count = fieldsIn(slot);
+      return count >= from && count <= upTo;
+    }),
+  );
+
 export interface PanelCondition {
   /** With a `*`, a value of each one of a list: it is enough that one of them has it. */
   readonly option: string;
@@ -121,6 +144,8 @@ export interface PanelCondition {
   readonly orCompared?: boolean | undefined;
   /** It also holds for a column of numbers, or for one that is not: a name has nothing to measure. */
   readonly orOf?: "numbers" | "names" | undefined;
+  /** It also holds with the slots filled in one of these ways, whatever the option says. */
+  readonly orFilled?: PanelFilled | undefined;
   /** Another one that is enough when this one does not hold. */
   readonly or?: Omit<PanelCondition, "or"> | undefined;
 }
@@ -136,6 +161,8 @@ export interface PanelAbout {
   readonly compared?: boolean | undefined;
   /** What the column it is of holds, if it is of one. */
   readonly of?: "numbers" | "names" | undefined;
+  /** How many fields each slot of the widget has. */
+  readonly fieldsIn?: ((slot: string) => number) | undefined;
 }
 
 /** Whether a condition holds, by what each option is worth and what it is about. */
@@ -146,6 +173,9 @@ export const conditionHolds = (
 ): boolean =>
   (about.compared === true && condition.orCompared === true) ||
   (about.of !== undefined && condition.orOf === about.of) ||
+  (about.fieldsIn !== undefined &&
+    condition.orFilled !== undefined &&
+    isFilled(condition.orFilled, about.fieldsIn)) ||
   conditionValues(condition).some((value) => {
     const given = worth(condition.option);
     if (!Array.isArray(given)) return value === given;
@@ -550,6 +580,19 @@ export function panelMisfits(
       ),
     ),
   ];
+  /** Ways of filling slots there are, each one with something to ask of them. */
+  const fillable = (ways: PanelFilled): boolean =>
+    ways.every((fills) =>
+      fills.every(
+        ({ slot, from, upTo }) =>
+          Object.hasOwn(version.slots, slot) &&
+          (from !== undefined || upTo !== undefined) &&
+          (from ?? 0) <= (upTo ?? Number.POSITIVE_INFINITY),
+      ),
+    );
+  for (const [path, ways] of Object.entries(panel.filled ?? {})) {
+    if (!version.paths.has(path) || !fillable(ways)) misfit("filled", path);
+  }
   /** An option there is, with values it may have. */
   const holdable = (condition: PanelCondition): boolean => {
     const isItems = controlAt(version.options, condition.option)?.kind === "items";
@@ -564,7 +607,8 @@ export function panelMisfits(
             : other?.kind === "boolean" && typeof is === "boolean";
     const values = conditionValues(condition);
     const compared = condition.orCompared !== true || version.compares;
-    return compared && values.length > 0 && values.every(known);
+    const filled = condition.orFilled === undefined || fillable(condition.orFilled);
+    return compared && filled && values.length > 0 && values.every(known);
   };
   for (const [key, path, condition] of conditions) {
     if (!version.paths.has(path)) misfit(key, path);

@@ -25,7 +25,7 @@ describe("the colors of some parts", () => {
   it("are one alone, with a shade for what each stretch says", () => {
     const shades = paint({})(part(0));
     expect(shades.full).toBe(theme.categorical[0]);
-    expect(new Set(Object.values(shades)).size).toBe(4);
+    expect(new Set(Object.values(shades)).size).toBe(5);
     expect(paint({})(part(5))).toEqual(shades);
     expect(paint({ accent: "chart3" })(part(0)).full).toBe(theme.categorical[2]);
   });

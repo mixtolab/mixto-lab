@@ -3349,7 +3349,7 @@
       "label": "The parts of a whole, as rectangles",
       "labelApart": "The figure of each part, as rectangles",
       "skipped": "{count, plural, one {# row without a value above zero is not drawn.} other {# rows without a value above zero are not drawn.}}",
-      "nothing": "No part is above zero."
+      "back": "Back"
     },
     "scatter": {
       "label": "{x} and {y}: {points}. Go from point to point with the arrows and choose one with Enter.",
@@ -3425,11 +3425,16 @@
       "nothing": "No point has both measures."
     },
     "percentBars": {
-      "label": "The share of each series in each bar",
+      "label": "The share of each part in each bar",
       "negatives": "{count, plural, one {# negative value is left out of every bar.} other {# negative values are left out of every bar.}}",
       "nothing": "There is no bar to draw.",
       "otherUnit": "These measures are in different currencies or units: they do not add up to 100%.",
-      "apart": "This figure doesn’t add up across its parts, so it doesn’t make 100%. Try the bar chart."
+      "apart": "This figure doesn’t add up across its parts, so it doesn’t make 100%. Try the bar chart.",
+      "one": "The parts, in a single bar",
+      "parts": "Parts of the bars: touching one puts it first",
+      "bar": "Bar",
+      "split": "What it is made of",
+      "versusTotal": "vs total"
     },
     "tabs": {
       "label": "Tabs"

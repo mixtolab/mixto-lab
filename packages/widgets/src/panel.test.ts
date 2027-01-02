@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   conditionHolds,
+  isFilled,
   optionFieldRef,
   optionPaths,
   type PanelSeries,
@@ -407,6 +408,55 @@ describe("a panel and its type", () => {
     expect(misfits({ gray: { names: { option: "strokes", is: "dotted" } } })).toEqual([
       "misfit gray/names",
     ]);
+  });
+});
+
+describe("what only does something with the slots filled in a way (ADR 0441)", () => {
+  const split = [[{ slot: "projection", from: 1 }], [{ slot: "values", from: 2 }]] as const;
+  const filled =
+    (counts: Readonly<Record<string, number>>) =>
+    (slot: string): number =>
+      counts[slot] ?? 0;
+
+  it("is enough with one of the ways, and of each one everything has to hold", () => {
+    expect(isFilled(split, filled({ values: 1 }))).toBe(false);
+    expect(isFilled(split, filled({ values: 2 }))).toBe(true);
+    expect(isFilled(split, filled({ values: 1, projection: 1 }))).toBe(true);
+    const alone = [
+      [
+        { slot: "values", from: 1, upTo: 1 },
+        { slot: "projection", upTo: 0 },
+      ],
+    ] as const;
+    expect(isFilled(alone, filled({ values: 1 }))).toBe(true);
+    expect(isFilled(alone, filled({ values: 1, projection: 1 }))).toBe(false);
+    expect(isFilled(alone, filled({ values: 2 }))).toBe(false);
+    expect(isFilled(alone, filled({}))).toBe(false);
+  });
+
+  it("a condition may also hold by it", () => {
+    const either = { option: "fill", is: "soft", orFilled: split } as const;
+    const holds = (fill: string, counts?: Readonly<Record<string, number>>) =>
+      conditionHolds(either, () => fill, counts ? { fieldsIn: filled(counts) } : {});
+    expect(holds("none", { values: 1 })).toBe(false);
+    expect(holds("none", { values: 3 })).toBe(true);
+    expect(holds("soft", { values: 1 })).toBe(true);
+    // Nobody says how they are filled: only the option counts.
+    expect(holds("none")).toBe(false);
+  });
+
+  it("fits only with the slots and the options of the type, and with something to ask", () => {
+    expect(misfits({ filled: { fill: split } })).toEqual([]);
+    expect(misfits({ filled: { logo: split } })).toEqual(["misfit filled/logo"]);
+    for (const fill of [
+      { slot: "gone", from: 1 },
+      { slot: "values" },
+      { slot: "values", from: 2, upTo: 1 },
+    ]) {
+      expect(misfits({ filled: { fill: [[fill]] } })).toEqual(["misfit filled/fill"]);
+      const condition = { option: "legend", is: true, orFilled: [[fill]] };
+      expect(misfits({ when: { fill: condition } })).toEqual(["misfit when/fill"]);
+    }
   });
 });
 

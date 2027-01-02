@@ -14,6 +14,7 @@ import {
   type SlotColumn,
   slotColumn,
   slotSize,
+  valuesAsTheyGo,
 } from "../parts";
 import { type WholeKind, wholeOf } from "../wholes";
 
@@ -22,7 +23,7 @@ export interface Amount {
   readonly raw: unknown;
   readonly value: number | null;
 }
-const NOTHING: Amount = { raw: null, value: null };
+export const NOTHING: Amount = { raw: null, value: null };
 const amountOf = (raw: unknown): Amount => ({ raw: raw ?? null, value: toNumber(raw) });
 
 export interface Part {
@@ -97,7 +98,7 @@ export function addUp(amounts: readonly Amount[]): Amount {
 }
 
 /** What the whole has and none of its parts says; nothing, if the whole is not known. */
-function leftOf(whole: Amount, parts: readonly Amount[]): Amount {
+export function leftOf(whole: Amount, parts: readonly Amount[]): Amount {
   if (whole.value === null) return NOTHING;
   const less = parts.map(({ raw, value }) => ({ raw, value: value === null ? null : -value }));
   const left = addUp([whole, ...less]);
@@ -191,7 +192,13 @@ export function readParts(
       )
     : null;
   const goes = placeIn(category.column);
-  const found = [...groups].map(([key, [first, ...others]], place): Part => {
+  // With two dimensions the rows go by the other one: whichever part comes first says nothing (ADR 0462).
+  const keys = within ? [...valuesAsTheyGo(main, category, within).keys()] : [...groups.keys()];
+  const arrived = keys.flatMap((key) => {
+    const group = groups.get(key);
+    return group ? [[key, group] as const] : [];
+  });
+  const found = arrived.map(([key, [first, ...others]], place): Part => {
     const gathered = first === undefined ? [] : [first, ...others];
     const figure = figures?.get(key);
     const [now, before] = figure

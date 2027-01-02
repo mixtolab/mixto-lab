@@ -9,22 +9,13 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { plainColumn } from "@mixto/core";
 import type { Locator } from "@playwright/test";
-import en from "../messages/en.json" with { type: "json" };
 import es from "../messages/es.json" with { type: "json" };
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";
 import { MODE_COOKIE } from "../src/lib/mode";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente, type Fuente } from "./fuente";
-import {
-  anotarDibujo,
-  anotarTextos,
-  type Dibujo,
-  dibujoEnLienzo,
-  seTocan,
-  type Caja as Tinta,
-  textos,
-} from "./graficos-textos";
+import { seTocan, type Caja as Tinta } from "./graficos-textos";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { celda, crearPagina } from "./visor";
 
@@ -100,7 +91,7 @@ const VENTA = [suma("venta", "venta")];
 export const COMPOSICION = {
   dona: { titulo: "Venta por canal", figura: "Las partes de un total" },
   arbol: { titulo: "Venta por zona y canal", figura: "Las partes de un total, en rectángulos" },
-  barras: { titulo: "Mezcla de canales", figura: "La parte de cada serie en cada barra" },
+  barras: { titulo: "Mezcla de canales", figura: "La parte de cada una en cada barra" },
   // Its columns have no label: the name of the source is never shown (ADR 0193).
   puntos: {
     titulo: "Visitas y venta por tienda",
@@ -327,12 +318,6 @@ async function fuenteDeComposicion(page: Page): Promise<void> {
   });
 }
 
-/** What is painted in a chart, once it has painted something. */
-async function pintado(page: Page, figura: string): Promise<string[]> {
-  await expect.poll(async () => (await textos(page, figura)).length).toBeGreaterThan(0);
-  return textos(page, figura);
-}
-
 /**
  * The scale of a heat map, measured on the page: a bar with an end written on each side, in its same
  * band, and nothing over it. No name of the map goes over another.
@@ -460,17 +445,18 @@ async function capturar(page: Page): Promise<void> {
         { name: cookieName(MODE_COOKIE, false), value: modo, url },
       ]);
       await page.goto(url);
-      const mensajes = idioma === "es" ? es : en;
       for (const lista of Object.values(CARPETAS)) {
         for (const [, titulo, clave] of lista) {
           // As in the walkthrough: a cell is drawn when it is seen.
           await celda(page, titulo).scrollIntoViewIfNeeded();
-          // The donut is not drawn on a canvas: all of it belongs to the document.
           if (clave === "donut") await expect(celda(page, titulo)).toContainText("1200");
+          else if (clave === "percentBars")
+            await expect(celda(page, titulo).getByRole("table")).toBeVisible();
+          else if (clave === "treemap")
+            await expect(celda(page, titulo).locator("[data-map]")).toBeVisible();
           else if (clave === "heatmap")
             await expect(celda(page, titulo).locator("[data-heat-map]")).toBeVisible();
-          else if (clave === "scatter") await puntosDe(page, titulo);
-          else await pintado(page, mensajes.widgets[clave].label);
+          else await puntosDe(page, titulo);
         }
       }
       const total = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -496,41 +482,10 @@ async function capturar(page: Page): Promise<void> {
 const variableEn = (page: Page, nombre: string) =>
   new URL(page.url()).searchParams.get(`v.${nombre}`);
 
-/** What is painted on a cell's canvas, measured from its corner, once it has what is expected. */
-async function enElLienzo(
-  page: Page,
-  titulo: string,
-  listo: (dibujo: Dibujo) => boolean,
-): Promise<Dibujo> {
-  const lugar = celda(page, titulo);
-  await lugar.scrollIntoViewIfNeeded();
-  let dibujo: Dibujo = { textos: [], rellenos: [] };
-  await expect
-    .poll(async () => {
-      dibujo = await dibujoEnLienzo(lugar);
-      return listo(dibujo);
-    })
-    .toBe(true);
-  return dibujo;
-}
-
 const centroDe = (caja: Tinta) => ({
   x: (caja.izquierda + caja.derecha) / 2,
   y: (caja.arriba + caja.abajo) / 2,
 });
-
-/**
- * A click at a place of a cell's canvas, measured from its corner. With the page's mouse and not
- * with `locator.click`: the library stacks more than one canvas (that of a heatmap's scale goes on
- * top), and the person clicks on what is on top, as here.
- */
-async function clicEn(page: Page, titulo: string, lugar: { x: number; y: number }) {
-  const lienzo = celda(page, titulo).locator("canvas").first();
-  await lienzo.scrollIntoViewIfNeeded();
-  const caja = await lienzo.boundingBox();
-  if (!caja) throw new Error(`${titulo}: sin lienzo`);
-  await page.mouse.click(caja.x + lugar.x, caja.y + lugar.y);
-}
 
 export function recorridoDeComposicion(donde: string, medir: (page: Page) => Promise<void>): void {
   // The source is not left in the shared Postgres: a walkthrough that looks at the whole database
@@ -541,7 +496,6 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
   test(`composición y relación${donde}: un clic en un punto cambia la variable de la página`, async ({
     page,
   }) => {
-    await anotarDibujo(page);
     const dataset = await prepararComposicion(page);
     await crearPagina(page, dataset, "composicion-clic", WIDGETS_CLIC, true, VARIABLES_CLIC);
     await fuenteDeComposicion(page);
@@ -571,30 +525,13 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     // What was chosen before stays: each widget writes only its variable.
     expect(variableEn(page, "canal")).toBe("Tienda");
 
-    // The 100 % bars (lying down, from the factory): the first segment of the Norte bar is
-    // Norte·Tienda (a single row). The click writes Norte in the zone, instead of Sur. The shadow
-    // of the tooltip, if already painted, starts at the same edge but covers the whole bar: the
-    // narrowest of those that start furthest left is taken (measured in the app).
-    const ancho = (caja: Tinta) => caja.derecha - caja.izquierda;
-    const tramos = (dibujo: Dibujo) => {
-      const nombre = dibujo.textos.find((t) => t.texto === "Norte")?.caja;
-      if (!nombre) return [];
-      const { y } = centroDe(nombre);
-      return (
-        dibujo.rellenos
-          // What starts to the right of the label: the canvas background, also a fill, does not.
-          .filter(
-            ({ caja }) => caja.arriba < y && caja.abajo > y && caja.izquierda > nombre.derecha,
-          )
-          .filter(({ caja }) => ancho(caja) > 4 && caja.abajo - caja.arriba > 4)
-          .sort((a, b) => a.caja.izquierda - b.caja.izquierda || ancho(a.caja) - ancho(b.caja))
-      );
-    };
-    // The names are written before the bars have grown (ADR 0305): the segment is what is awaited.
-    const barras = await enElLienzo(page, COMPOSICION.barras.titulo, (d) => tramos(d).length > 0);
-    const abajo = tramos(barras)[0];
-    if (!abajo) throw new Error("la barra Norte no tiene tramos");
-    await clicEn(page, COMPOSICION.barras.titulo, centroDe(abajo.caja));
+    // The 100 % bars (lying down, as they were made): the bar of Norte starts with Tienda, in a single
+    // row. The click writes Norte in the zone, instead of Sur.
+    const barras = celda(page, COMPOSICION.barras.titulo);
+    await barras.scrollIntoViewIfNeeded();
+    const norte = barras.getByRole("row", { name: /Norte/ }).getByRole("img");
+    const alto = (await norte.boundingBox())?.height ?? 0;
+    await norte.click({ position: { x: 12, y: alto / 2 } });
     await expect.poll(() => variableEn(page, "zona")).toBe("Norte");
 
     // The scatter: the rightmost point is Centro (40 visits), and the click writes its store.
@@ -612,8 +549,6 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
   }) => {
     // It measures where things end up, not how they arrive (ADR 0305).
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await anotarTextos(page);
-    await anotarDibujo(page);
     const dataset = await prepararComposicion(page);
     await crearPagina(page, dataset, "composicion", WIDGETS_COMPOSICION);
     await fuenteDeComposicion(page);
@@ -630,16 +565,30 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     // The tree says the share of the total in each rectangle, not the value (ADR 0204).
     const arbol = celda(page, COMPOSICION.arbol.titulo);
     await arbol.scrollIntoViewIfNeeded();
-    await expect(arbol.getByRole("figure", { name: COMPOSICION.arbol.figura })).toBeVisible();
-    const delArbol = (await pintado(page, COMPOSICION.arbol.figura)).join("|");
-    expect(delArbol).toContain("Norte");
-    expect(delArbol).toContain("50,0 %");
-    expect(delArbol).not.toContain("600");
+    const mapa = arbol.getByRole("group", { name: COMPOSICION.arbol.figura });
+    await expect(mapa).toBeVisible();
+    await expect(mapa).toContainText("Norte");
+    await expect(mapa).toContainText(/50,0\s%/);
+    await expect(mapa).not.toContainText("600");
+    // A title goes closer to what is inside it, and back to where it was, also with the keyboard.
+    const norte = mapa.getByRole("button", { name: "Dentro de Norte" });
+    await norte.press("Enter");
+    const volver = mapa.getByRole("button", { name: es.widgets.treemap.back });
+    await expect(volver).toBeFocused();
+    await expect(mapa.getByRole("button", { name: /^Tienda, Norte/ })).toBeVisible();
+    await expect(mapa.getByRole("button", { name: /Sur/ })).toHaveCount(0);
+    await volver.press("Enter");
+    await expect(norte).toBeFocused();
 
     const barras = celda(page, COMPOSICION.barras.titulo);
     await barras.scrollIntoViewIfNeeded();
-    await expect(barras.getByRole("figure", { name: COMPOSICION.barras.figura })).toBeVisible();
-    expect((await pintado(page, COMPOSICION.barras.figura)).join("|")).toContain("Norte");
+    const mezcla = barras.getByRole("table", { name: COMPOSICION.barras.figura });
+    await expect(mezcla).toBeVisible();
+    // Each bar says what it is made of, also for whoever does not see it.
+    await expect(mezcla.getByRole("row", { name: /Norte/ }).getByRole("img")).toHaveAttribute(
+      "aria-label",
+      /Tienda 66,7\s%.*Web 33,3\s%/,
+    );
 
     // The scatter: the quadrants, the one that has a name with its own, and the count of each.
     const puntos = celda(page, COMPOSICION.puntos.titulo);

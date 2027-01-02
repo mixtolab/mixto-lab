@@ -509,6 +509,17 @@ const boxSize = z.strictObject({
 const breakpointSize = z.strictObject({ min: boxSize, recommended: boxSize });
 
 const conditionValueSchema = z.union([z.string().max(1000), z.boolean(), z.null()]);
+const fillCountSchema = z.number().int().min(0).max(PAGE_SLOT_MAX_FIELDS).optional();
+/** Ways of filling the slots: one of them is enough (ADR 0441). */
+const filledSchema = z
+  .array(
+    z
+      .array(z.strictObject({ slot: nameSchema, from: fillCountSchema, upTo: fillCountSchema }))
+      .min(1)
+      .max(PAGE_MAX_SLOTS),
+  )
+  .min(1)
+  .max(PAGE_MAX_SLOTS);
 const oneConditionSchema = z.strictObject({
   option: optionPathSchema,
   is: z.union([
@@ -518,6 +529,7 @@ const oneConditionSchema = z.strictObject({
   not: z.boolean().optional(),
   orCompared: z.boolean().optional(),
   orOf: z.enum(["numbers", "names"]).optional(),
+  orFilled: filledSchema.optional(),
 });
 /** A condition, or another that is enough in its place: only one, so that it always ends. */
 const conditionSchema = oneConditionSchema.extend({ or: oneConditionSchema.optional() });
@@ -547,6 +559,7 @@ const panelSchema = z.strictObject({
   add: z.record(optionPathSchema, localizedSchema).optional(),
   code: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   compared: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+  filled: z.record(optionPathSchema, filledSchema).optional(),
   when: z
     .record(
       optionPathSchema,

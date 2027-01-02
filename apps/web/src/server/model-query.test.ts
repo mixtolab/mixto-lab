@@ -1607,9 +1607,10 @@ describe("un widget de una página que pregunta al modelo", () => {
       { target, versionId }: Awaited<ReturnType<typeof publish>>,
       variables: Record<string, unknown> = {},
       actor: Actor = ana,
+      widgets = pages().widgets,
     ) => {
       const parts = await servePageData(
-        pages(),
+        { ...pages(), widgets },
         actor,
         target,
         { versionId, widgets: ["w1"], variables, strict: true },
@@ -1697,6 +1698,55 @@ describe("un widget de una página que pregunta al modelo", () => {
       expect(now).toEqual(await sums(SEPTEMBER, both));
       expect(before).toEqual(await sums(AUGUST, both));
       expect(now).not.toEqual(await sums(SEPTEMBER));
+    });
+
+    it("the whole that is asked for is compared with the same as its parts (ADR 0463)", async () => {
+      // How many different tickets there were: whoever gets the rows cannot add them up.
+      const tickets = async ([from, to]: readonly [string, string]) =>
+        Number(
+          (
+            await oracle(
+              `select count(distinct venta_id) from ref.venta_lineas
+               where not (tienda_id = '${newStore}' and fecha_negocio < '2026-09-01')
+                 and fecha_negocio between '${from}' and '${to}'`,
+            )
+          )[0]?.[0],
+        );
+      const counted = { measures: ["ventas"], slots: { rows: ["region"], values: ["ventas"] } };
+      const withParts = mockRegistry({ table: { all: {} } });
+      const page = await publish(asked({ ...counted, compare: { against: oneMonth } }));
+      const { wholes, main } = await open(page, {}, ana, withParts);
+      expect(Number(wholes?.all?.rows[0]?.[0])).toBe(await tickets(SEPTEMBER));
+      expect(wholes?.all?.comparison).toMatchObject({
+        against: { kind: "shift" },
+        measures: ["ventas"],
+        periods: { comparison: { from: AUGUST[0], to: AUGUST[1] } },
+      });
+      const before = wholes?.all?.comparison;
+      if (before === undefined || "failed" in before) throw new Error("It was not compared");
+      expect(Number(before.values[0]?.[0])).toBe(await tickets(AUGUST));
+      expect(main).toHaveProperty("comparison");
+
+      // Against another of its measures too, and with nothing to compare with, it is only the figure.
+      const other = await open(
+        await publish(
+          asked({
+            measures: ["ventas", "unidades"],
+            slots: { rows: ["region"], values: ["ventas", "unidades"] },
+            compare: { against: { kind: "measure", field: "unidades" } },
+          }),
+        ),
+        {},
+        ana,
+        withParts,
+      );
+      expect(other.wholes?.all?.comparison).toMatchObject({
+        against: { kind: "measure", field: "unidades" },
+        measures: ["ventas"],
+        values: [[other.wholes?.all?.rows[0]?.[1]]],
+      });
+      const plain = await open(await publish(asked(counted)), {}, ana, withParts);
+      expect(plain.wholes?.all).not.toHaveProperty("comparison");
     });
 
     it("one that is not compared shows the same stores as the one next to it (ADR 0467)", async () => {

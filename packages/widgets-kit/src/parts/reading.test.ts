@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, changeOf, halfOf, insideOf, type Part } from "./reading";
+import { arrange, changeOf, halfOf, insideOf, type Part, type Reading } from "./reading";
 import { dimension, type Given, measure, read } from "./testing";
 
 const told = (part: Part | null) =>
@@ -220,6 +220,28 @@ describe("what is inside each part", () => {
     expect(read({ ...rates, rows }).parts).toEqual([]);
     const parts = [["Central", 0.75, 0.7]];
     expect(read({ ...rates, rows, parts }).parts.map(told)).toEqual([["Central", 0.75, 0.7]]);
+  });
+
+  it("leaves the parts in the order its model says, whichever comes first (ADR 0462)", () => {
+    const given: Given = {
+      category: dimension("size", { ordered: ["Small", "Large"] }),
+      within: dimension("library"),
+      rows: [
+        ["Large", "Central", 1],
+        ["Small", "Harbour", 1],
+        ["Large", "Harbour", 1],
+      ],
+    };
+    const { parts } = read(given);
+    const nameOf = ({ name }: Part) => String(name);
+    const names = (reading: Reading) =>
+      arrange(reading, { limit: 9, order: "given", nameOf }).shown.map(nameOf);
+    expect(names(read(given))).toEqual(["Small", "Large"]);
+    // And its color is that of its place, not of whoever came first.
+    expect(parts.map((part) => [nameOf(part), part.place])).toContainEqual(["Small", 0]);
+    // Within Harbour «Large» comes first: whoever asked for it so gets it so.
+    const asked = { ...given, rows: [0, 2, 1].map((at) => given.rows[at] ?? []) };
+    expect(names(read(asked))).toEqual(["Large", "Small"]);
   });
 
   it("goes by what changed the most, of one part or of all", () => {

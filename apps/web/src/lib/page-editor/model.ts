@@ -17,6 +17,7 @@ import type {
   AskedOption,
   PanelConditionValue,
   PanelControl,
+  PanelFilled,
   PanelValueControl,
   StartDeclaration,
 } from "@mixto/widgets";
@@ -103,6 +104,8 @@ export interface EditorCondition {
   readonly orCompared?: boolean | undefined;
   /** It also holds for a column of numbers, or for one that is not. */
   readonly orOf?: "numbers" | "names" | undefined;
+  /** It also holds with the slots of the widget filled in one of these ways. */
+  readonly orFilled?: PanelFilled | undefined;
   /** Another one that is enough when this one does not hold. */
   readonly or?: Omit<EditorCondition, "or"> | undefined;
 }
@@ -113,6 +116,8 @@ interface EditorPanelNames {
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
   /** It only does something while all of these hold. */
   readonly when: readonly EditorCondition[];
+  /** And with the slots of the widget filled in one of these ways; absent, with any of them. */
+  readonly filled?: PanelFilled | null;
   /** A color that, left on its own, is a gray: always, while this holds, or never (`null`). */
   readonly gray: EditorCondition | "always" | null;
   /** What a text left empty says it is worth; `null`, that the type decides it. */

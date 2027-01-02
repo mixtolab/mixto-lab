@@ -12,11 +12,13 @@ export interface Shades {
   /** What is told apart by its strength, and what is not. */
   readonly strong: string;
   readonly pale: string;
+  /** Beside a pale one of the same color, the next of them. */
+  readonly faint: string;
 }
 
 /** How much of its color each shade has, over a light surface and over a dark one. */
-const LIGHT = { soft: 0.24, strong: 0.42, pale: 0.17 } as const;
-const DARK = { soft: 0.36, strong: 0.62, pale: 0.28 } as const;
+const LIGHT = { soft: 0.24, strong: 0.42, pale: 0.17, faint: 0.1 } as const;
+const DARK = { soft: 0.36, strong: 0.62, pale: 0.28, faint: 0.18 } as const;
 
 /** How much light a color has: only to know which of two has more. */
 const lightOf = (color: string): number =>
@@ -47,6 +49,7 @@ export function paintOf(
     soft: mixThemeColors(background, color, amount.soft),
     strong: mixThemeColors(background, color, amount.strong),
     pale: mixThemeColors(background, color, amount.pale),
+    faint: mixThemeColors(background, color, amount.faint),
   });
   /** One color for each part: when they run out they start again, each time nearer to the text. */
   const colorAt = (place: number): string => {
