@@ -60,6 +60,8 @@ const EDGE = 0.1;
  * left unpainted under a title that is already read.
  */
 const LINGER_MS = 500;
+/** From how many pixels in view its title is read. With only its edge there is nothing to miss. */
+const TITLE_PX = 32;
 
 /** Whether enough of a box is seen. `whole`: all of it is on screen, even if only at the edge. */
 export function inView(
@@ -71,6 +73,11 @@ export function inView(
   const visible = Math.min(box.bottom, screen * (1 - EDGE)) - Math.max(box.top, 0);
   return whole || (visible > 0 && visible >= Math.min(height, screen) * IN_VIEW);
 }
+
+/** Whether what shows of a box, `shown` of its `height`, is enough to read its title. */
+export const titleShows = (shown: number, height: number): boolean =>
+  // Half a pixel less, for a screen that does not place things in whole ones.
+  shown > 0 && shown >= Math.min(TITLE_PX, height) - 0.5;
 
 /** What part of the time has passed when the line reaches `place` (0 to 1 of the width). */
 export function arrival(place: number): number {
@@ -119,6 +126,9 @@ export function countSteps(count: CountUp, said: CountUp = count): CountUp {
 
 /** Every how much of a cell it is looked at again whether it is seen. */
 const STEPS = Array.from({ length: 21 }, (_, step) => step / 20);
+
+/** The step at which the title of a cell this tall has just come into view. */
+const titleStep = (height: number): number => (height > TITLE_PX ? TITLE_PX / height : 1);
 
 const counts = new WeakMap<Element, CountUp>();
 
@@ -225,10 +235,14 @@ export function createEntrance(): EntranceControl {
                 );
                 if (seenNow) return start();
                 clearTimeout(lingering);
-                const some = entries.at(-1)?.isIntersecting === true;
-                lingering = some ? setTimeout(start, LINGER_MS) : undefined;
+                const last = entries.at(-1);
+                const read =
+                  last?.isIntersecting === true &&
+                  titleShows(last.intersectionRect.height, last.boundingClientRect.height);
+                lingering = read ? setTimeout(() => start(), LINGER_MS) : undefined;
               },
-              { threshold: STEPS },
+              // And at the title: in a tall cell, the first step is further down.
+              { threshold: [...STEPS, titleStep(cell.getBoundingClientRect().height)] },
             );
       if (observer) observer.observe(cell);
       else start();
