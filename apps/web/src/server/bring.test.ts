@@ -69,11 +69,12 @@ let dario: Actor;
 
 interface Changes {
   readonly maxRows?: number;
+  readonly timeoutMs?: number;
   /** The source charges for each reading. */
   readonly billed?: boolean;
 }
 
-function makeDeps({ maxRows = 1000, billed = false }: Changes = {}): BringDeps {
+function makeDeps({ maxRows = 1000, timeoutMs = 30_000, billed = false }: Changes = {}): BringDeps {
   const postgres = createPostgresConnector();
   const registry = createConnectorRegistry();
   registry.register(
@@ -104,7 +105,7 @@ function makeDeps({ maxRows = 1000, billed = false }: Changes = {}): BringDeps {
       registry,
       network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
       logger,
-      limits: { maxRows, timeoutMs: 30_000, maxResultBytes: 1024 ** 2, maxBytesRead: 10 ** 9 },
+      limits: { maxRows, timeoutMs, maxResultBytes: 1024 ** 2, maxBytesRead: 10 ** 9 },
       concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 5000 },
       fingerprintKey: fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456"),
       queryCache: {
@@ -134,14 +135,22 @@ const bring = (name: string, more: Partial<BringRequest> = {}, actor = ana) =>
   bringTable(makeDeps(), actor, { workspaceId, table: from(name), ...more });
 const propose = (
   table: JoinQuestion["table"],
-  { billed, maxRows, ...more }: Partial<JoinQuestion> & Changes = {},
+  { billed, maxRows, timeoutMs, ...more }: Partial<JoinQuestion> & Changes = {},
 ): Promise<JoinProposals> =>
-  joinProposals(makeDeps({ ...(billed ? { billed } : {}), ...(maxRows ? { maxRows } : {}) }), ana, {
-    workspaceId,
-    table,
-    asked: false,
-    ...more,
-  });
+  joinProposals(
+    makeDeps({
+      ...(billed ? { billed } : {}),
+      ...(maxRows ? { maxRows } : {}),
+      ...(timeoutMs ? { timeoutMs } : {}),
+    }),
+    ana,
+    {
+      workspaceId,
+      table,
+      asked: false,
+      ...more,
+    },
+  );
 const bestOf = ({ proposals, best }: JoinProposals): JoinProposal => {
   const found = best === null ? undefined : proposals[best];
   if (found === undefined) throw new Error("No se propuso ninguna");
@@ -449,6 +458,13 @@ describe("with which one it joins", () => {
       expect.objectContaining({ name: "Cuidadores", reviewed: 40, matched: 40 }),
     );
     expect(await propose(from("visitas"))).toMatchObject({ large: false });
+  });
+
+  it("says that some was not compared when the time ran out, and not that nothing was found", async () => {
+    await bring("estaciones");
+    const late = await propose(from("mediciones"), { timeoutMs: 1 });
+    expect(late).toMatchObject({ proposals: [], best: null, costs: false, large: true });
+    expect(bestOf(await propose(from("mediciones"), { asked: true })).fits).toBe(true);
   });
 
   it("counts once what is already here", async () => {
