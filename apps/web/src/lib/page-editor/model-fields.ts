@@ -19,6 +19,7 @@ import type {
   EditorModelColumn,
   EditorModelField,
   EditorModelLevel,
+  EditorModelSet,
   EditorModelTable,
 } from "./model";
 import { PERIOD_LEVELS } from "./own-columns";
@@ -96,6 +97,14 @@ export function modelTables(model: DataModel): EditorModelTable[] {
   }));
 }
 
+/** The sets of a model, as whoever builds a page chooses them. */
+export const modelSets = (model: DataModel): EditorModelSet[] =>
+  Object.entries(model.sets ?? {}).map(([name, { label, description }]) => ({
+    name,
+    label: label ?? name,
+    description: description ?? null,
+  }));
+
 /** The columns that join one table with another, on both sides and only once. */
 export function modelJoins(model: DataModel): EditorModelColumn[] {
   const all = Object.values(model.relations).flatMap(({ from, to, on }) =>
@@ -116,7 +125,6 @@ export function modelFields(
   model: DataModel,
   datasets: ReadonlyMap<string, readonly SourceColumn[]>,
   order: Intl.Collator,
-  { comparisons = false }: { readonly comparisons?: boolean } = {},
 ): EditorModelField[] {
   const byLabel = (a: EditorModelField, b: EditorModelField) =>
     order.compare(a.label, b.label) || order.compare(a.name, b.name);
@@ -141,13 +149,8 @@ export function modelFields(
     if (how.kind === "formula" || how.column === null || how.agg.startsWith("count")) return null;
     return columnOf(how.table, how.column)?.unit ?? null;
   };
-  // A widget does not yet say which period to compare with: the metrics that ask for it are not
-  // offered to a page.
-  const offered = Object.entries(model.measures).filter(
-    ([name]) => comparisons || !usesComparison(model, name),
-  );
   const cutsFor = cutsOf(model);
-  const measures = offered.map(([name, measure]): EditorModelField => {
+  const measures = Object.entries(model.measures).map(([name, measure]): EditorModelField => {
     // Offers to choose a currency: an amount from a formula, or one whose currency changes per row.
     const money = isFormulaMeasure(measure)
       ? measure.format?.kind === "currency" || measure.value.currency?.kind === "column"
@@ -166,6 +169,7 @@ export function modelFields(
       calculation: calculationOf(measure),
       columns: dataModelMeasureColumns(model, name) ?? [],
       tables: dataModelMeasureRowTables(model, name) ?? [],
+      ...(usesComparison(model, name) ? { compares: true as const } : {}),
     };
   });
   const { time } = model;

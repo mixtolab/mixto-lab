@@ -252,6 +252,7 @@ export function valueText(
       return t(value === true ? "yes" : "no");
     case "number":
       return write(NUMBER_COLUMN)(value);
+    case "choice":
     case "field":
       return variable.choices.find((c) => c.field === value)?.label ?? text(value);
     case "list":

@@ -29,6 +29,10 @@ const isNumber = (value: unknown): value is number =>
 const isKinded = (value: unknown): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value) && "kind" in value;
 
+/** Whether a `choice` variable can take it: any, unless the page says what it offers. */
+const isOffered = ({ choices }: ViewVariable, value: unknown): value is string =>
+  isChoice(value) && (choices.length === 0 || choices.some((c) => c.field === value));
+
 /** Whether a value a control chose has, at a glance, the shape of the variable's type. */
 export function fitsVariable(variable: ViewVariable, value: PageVariableValue): boolean {
   if (value === null) return variable.type !== "field";
@@ -36,7 +40,7 @@ export function fitsVariable(variable: ViewVariable, value: PageVariableValue): 
     case "text":
       return typeof value === "string" && value.length <= TEXT_MAX;
     case "choice":
-      return isChoice(value);
+      return isOffered(variable, value);
     case "number":
       return isNumber(value);
     case "boolean":
@@ -71,7 +75,7 @@ export function valueFromCell(variable: ViewVariable, cell: unknown): Written {
     sameValue(current, value) ? { value: null } : { value };
   switch (variable.type) {
     case "choice":
-      return isChoice(cell) ? toggled(cell) : null;
+      return isOffered(variable, cell) ? toggled(cell) : null;
     case "text":
       if (typeof cell === "string") return cell.length <= TEXT_MAX ? toggled(cell) : null;
       return isNumber(cell) || typeof cell === "boolean" ? toggled(String(cell)) : null;

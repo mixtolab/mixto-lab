@@ -466,19 +466,19 @@ describe("cómo se muestra", () => {
       "kilos como cajas",
       "SUM([ventas].[peso])",
       { kind: "number", unit: "cajas" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format shown_in_another_unit"],
     ],
     [
       "un monto como porcentaje",
       "[venta] * 2",
       { kind: "percent" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format shown_in_another_unit"],
     ],
     [
       "una cantidad como monto",
       "[unidades] * 2",
       { kind: "currency" },
-      ["/measures/m/format mixed_units"],
+      ["/measures/m/format not_an_amount"],
     ],
     [
       "una fecha como número",

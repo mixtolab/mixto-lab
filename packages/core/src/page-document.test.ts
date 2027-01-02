@@ -302,6 +302,7 @@ describe("a widget over a model is compared and looks at its sets (ADR 0410 and 
       expect.arrayContaining([
         [`${at}/compare`, "unknown_key"],
         [`${at}/sets`, "unknown_key"],
+        ["/variables/universo/choices", "unknown_key"],
       ]),
     );
   });
@@ -359,6 +360,21 @@ describe("a widget over a model is compared and looks at its sets (ADR 0410 and 
         data.sets = [one, one];
       },
       [[`${at}/sets/1`, "duplicate_name"]],
+    ],
+    [
+      "a choice that starts with what it does not offer",
+      (_data, doc) => {
+        obj(obj(doc.variables).universo).default = "otra";
+      },
+      [["/variables/universo/default", "not_allowed"]],
+    ],
+    [
+      "a choice that offers the same twice",
+      (_data, doc) => {
+        const choices = [{ value: "comparables" }, { value: "comparables", label: "Otra vez" }];
+        obj(obj(doc.variables).universo).choices = choices;
+      },
+      [["/variables/universo/choices/1/value", "duplicate_name"]],
     ],
   ])("refuses %s", (_name, change, expected) => {
     expect(pathAndReason(comparing(change))).toEqual(expected);

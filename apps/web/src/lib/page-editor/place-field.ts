@@ -6,6 +6,7 @@
  */
 import type { StartingQuestion } from "@mixto/widgets";
 import { columnRole, isDate } from "./column-use";
+import { setComparison } from "./compare-widget";
 import { isRecord } from "./document";
 import {
   fieldsOf,
@@ -624,7 +625,8 @@ function askingModel(
     asked,
     list(sort).filter((one) => names.has(String(record(one).field))),
   );
-  return document;
+  // A type that does not draw the other period does not ask for it.
+  return type.data?.compare === true ? document : setComparison(document, id, null, null);
 }
 
 function askingDataset(

@@ -8,6 +8,7 @@ import {
   Lock,
   type LucideIcon,
   Sigma,
+  SquaresIntersect,
   ToggleLeft,
   Type,
 } from "lucide-react";
@@ -30,16 +31,27 @@ const TYPES: Readonly<Record<DatasetColumnType, LucideIcon>> = {
 export function DataGlyph({
   type,
   measure = false,
+  set = false,
   note = null,
   className = "",
 }: {
   type: DatasetColumnType;
   /** Something calculated, not a column. */
   measure?: boolean;
+  /** Who is in both periods (ADR 0410). */
+  set?: boolean;
   note?: RowNote | null;
   className?: string;
 }) {
   const Icon =
-    note === "hidden" ? Lock : note === "joins" ? KeyRound : measure ? Sigma : TYPES[type];
+    note === "hidden"
+      ? Lock
+      : note === "joins"
+        ? KeyRound
+        : measure
+          ? Sigma
+          : set
+            ? SquaresIntersect
+            : TYPES[type];
   return <Icon aria-hidden className={`size-3.5 shrink-0 ${className}`} />;
 }

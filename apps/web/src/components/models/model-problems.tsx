@@ -15,6 +15,7 @@ export function choiceOf(model: DataModel, { path }: ModelProblem): MapChoice | 
   if (section === "tables") return { kind: "table", name };
   if (section === "relations") return { kind: "join", key: name };
   if (section === "measures") return { kind: "measure", name };
+  if (section === "sets") return { kind: "set", name };
   const cut = section === "dimensions" ? model.dimensions[name] : undefined;
   return cut === undefined ? null : { kind: "column", table: cut.table, column: cut.column };
 }
@@ -44,6 +45,7 @@ const PLACES = {
   relations: "relation",
   dimensions: "dimension",
   measures: "measure",
+  sets: "set",
   hierarchies: "hierarchy",
   time: "calendar",
   rates: "rates",
@@ -73,6 +75,7 @@ export function ModelProblems({
       dimensions: model.dimensions,
       hierarchies: model.hierarchies,
       measures: model.measures,
+      sets: model.sets ?? {},
     };
     return pieces[section]?.[name]?.label ?? name;
   };

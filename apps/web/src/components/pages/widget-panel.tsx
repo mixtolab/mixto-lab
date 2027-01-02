@@ -17,12 +17,23 @@ import { buttonSecondary } from "@/components/forms/classes";
 import { SidePanel } from "@/components/workbench/side-panel";
 import { engineLocale } from "@/lib/engine-locale";
 import {
+  type Against,
+  againstOf,
+  comparedPeriod,
+  MAX_SHIFT,
+  missingInModel,
+  STARTING_SHIFT,
+  setComparison,
+  setSamePoint,
+  setWithin,
+  stopsAtSamePoint,
+  type Within as WithinSet,
+  withinOf,
+} from "@/lib/page-editor/compare-widget";
+import {
   type BoundField,
-  type Comparison,
   canBring,
   canMoveSeries,
-  comparedPeriod,
-  comparisonOf,
   fieldsOf,
   firstPlace,
   heightOf,
@@ -33,7 +44,6 @@ import {
   optionOf,
   placeItem,
   placeValue,
-  setComparison,
   setHeight,
   setOption,
   setPlaceItem,
@@ -42,7 +52,8 @@ import {
   widgetIn,
   worthOf,
 } from "@/lib/page-editor/edit-widget";
-import { GALLERY_COMPARISONS, periodParameters } from "@/lib/page-editor/insert-widget";
+import { filterControls } from "@/lib/page-editor/filters";
+import { periodParameters } from "@/lib/page-editor/insert-widget";
 import type {
   DocumentObject,
   EditorCondition,
@@ -65,6 +76,7 @@ import {
   choiceOptions,
   isPalette,
   type Local,
+  PanelNumber,
   PanelSelect,
   PanelSwitch,
   PanelText,
@@ -311,7 +323,7 @@ const isShown = (editing: Editing, option: EditorPanelOption) =>
   doesSomething(option, editing, worthOfAll(editing));
 
 function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
-  const { type, widget, dataset, local } = editing;
+  const { type, widget, dataset, model, local } = editing;
   const t = useTranslations("pages.panel");
   const locale = useLocale();
   const format = useAppFormat();
@@ -341,7 +353,8 @@ function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }
           ))}
         </Folding>
       )}
-      {type.data?.compare !== true || dataset === null ? null : (
+      {!(type.data?.compare === true && (dataset !== null || model !== null)) &&
+      (model?.sets ?? []).length === 0 ? null : (
         <Folding name={COMPARE_SECTION} title={t("comparison")} opened={opened}>
           <ComparisonFields editing={editing} />
         </Folding>
@@ -620,56 +633,191 @@ function SeriesMark({
   return <span aria-hidden className={`h-0.75 w-4 shrink-0 rounded-pill ${fill}`} />;
 }
 
+/** What a comparison is called in a list: one of the usual ones, or the control that says it. */
+const FIXED = ["previous_period", "previous_year"] as const;
+const SHIFT_UNIT_NAMES = ["day", "week", "month", "year"] as const;
+const SHIFT_AMOUNT = {
+  kind: "number",
+  required: true,
+  integer: true,
+  nullable: false,
+  minimum: 1,
+  maximum: MAX_SHIFT,
+  fallback: null,
+} as const;
+
+/** The controls of the page that say something of that kind, with the name whoever reads sees. */
+function sayingControls(document: DocumentObject, kind: "comparison" | "set") {
+  const variables = isDict(document.variables) ? document.variables : {};
+  return filterControls(document)
+    .filter((control) => control.kind === kind)
+    .map(({ variable, title }) => {
+      const declared = variables[variable];
+      const label = isDict(declared) && typeof declared.label === "string" ? declared.label : null;
+      return { name: variable, label: title ?? label ?? variable };
+    });
+}
+
+/** Of one source or the other: what it is compared with, and which set of its model it looks at. */
 function ComparisonFields({ editing }: { editing: Editing }) {
-  const { document, id, type, widget, dataset, change } = editing;
+  const { type, widget, dataset, model } = editing;
+  const t = useTranslations("pages.panel");
+  const period = comparedPeriod(type, widget, dataset);
+  const missing = model === null ? null : missingInModel(widget, model);
+  const compares = type.data?.compare === true;
+  return (
+    <>
+      {!compares ? null : dataset !== null && period === null ? (
+        <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>
+      ) : missing === "date" ? (
+        <p className="text-caption text-muted-foreground">{t("noDate")}</p>
+      ) : (
+        <Comparing editing={editing} period={period} waits={missing === "filter"} />
+      )}
+      {(model?.sets ?? []).length === 0 ? null : <Within editing={editing} />}
+    </>
+  );
+}
+
+function Comparing({
+  editing,
+  period,
+  waits,
+}: {
+  editing: Editing;
+  /** Which parameter of its dataset moves; `null`, of a model: its date. */
+  period: string | null;
+  /** Nothing of the page says which period is looked at yet. */
+  waits: boolean;
+}) {
+  const { document, id, type, widget, dataset, numbers, change } = editing;
   const t = useTranslations("pages.panel");
   const gallery = useTranslations("pages.gallery");
-  const comparison = comparisonOf(widget);
-  const period = comparedPeriod(type, widget, dataset);
-  if (dataset === null) return null;
-  if (period === null) {
-    return <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>;
-  }
-  const set = (against: Comparison | null, range = period) =>
-    change(setComparison(document, id, dataset, against, range));
-  const periods = periodParameters(dataset);
+  const against = againstOf(widget);
+  const set = (next: Against | null, range = period ?? undefined) =>
+    change(setComparison(document, id, dataset, next, range));
+  const periods = dataset === null ? [] : periodParameters(dataset);
+  const controls = sayingControls(document, "comparison");
+  const shift =
+    against !== null && against !== "other" && against.kind === "shift" ? against : null;
+  const chosen =
+    against === null || against === "other"
+      ? "other"
+      : against.kind === "variable"
+        ? `variable:${against.name}`
+        : against.kind;
+  const choose = (value: string) => {
+    const fixed = FIXED.find((one) => one === value);
+    const control = controls.find(({ name }) => `variable:${name}` === value);
+    if (fixed !== undefined) set({ kind: fixed });
+    else if (value === "shift") set(STARTING_SHIFT);
+    else if (control !== undefined) set({ kind: "variable", name: control.name });
+  };
+  const options = [
+    ...FIXED.map((kind) => ({ value: kind, label: gallery(`comparison.${kind}`) })),
+    { value: "shift", label: t("shift") },
+    ...controls.map(({ name, label }) => ({
+      value: `variable:${name}`,
+      label: t("whatControlSays", { name: label }),
+    })),
+  ];
   return (
     <>
       <PanelSwitch
         label={t("compare")}
-        checked={comparison !== null}
-        onChange={(on) => set(on ? "previous_period" : null)}
+        checked={against !== null}
+        onChange={(on) => set(on ? { kind: "previous_period" } : null)}
       />
-      {comparison === null ? null : (
+      {against === null ? null : (
         <>
+          {waits ? <p className="text-caption text-muted-foreground">{t("noFilter")}</p> : null}
           <PanelSelect
             label={t("against")}
-            value={comparison}
+            value={chosen}
             options={[
-              ...(comparison === "other" ? [{ value: "other", label: t("otherComparison") }] : []),
-              ...GALLERY_COMPARISONS.map((kind) => ({
-                value: kind,
-                label: gallery(`comparison.${kind}`),
-              })),
+              ...(options.some((one) => one.value === chosen)
+                ? []
+                : [{ value: chosen, label: t("otherComparison") }]),
+              ...options,
             ]}
-            onChange={(kind) => {
-              if (kind !== "other") set(kind as Comparison);
-            }}
+            onChange={choose}
           />
-          {periods.length > 1 && comparison !== "other" ? (
+          {shift === null ? null : (
+            <div className="grid grid-cols-2 gap-2">
+              <PanelNumber
+                label={t("howLong")}
+                value={shift.amount}
+                control={SHIFT_AMOUNT}
+                numbers={numbers}
+                onChange={(amount) => {
+                  if (amount !== null) set({ ...shift, amount });
+                }}
+              />
+              <PanelSelect
+                label={t("shiftUnit")}
+                value={shift.unit}
+                options={SHIFT_UNIT_NAMES.map((unit) => ({
+                  value: unit,
+                  label: t(`shiftUnits.${unit}`, { amount: shift.amount }),
+                }))}
+                onChange={(unit) => set({ ...shift, unit: unit as typeof shift.unit })}
+              />
+            </div>
+          )}
+          {periods.length > 1 && against !== "other" && period !== null ? (
             <PanelSelect
               label={gallery("comparePeriod")}
               value={period}
               options={periods.map((one) => ({ value: one.name, label: one.label ?? one.name }))}
-              onChange={(range) => set(comparison, range)}
+              onChange={(range) => set(against, range)}
             />
           ) : null}
+          <PanelSwitch
+            label={t("samePoint")}
+            checked={stopsAtSamePoint(widget)}
+            onChange={(on) => change(setSamePoint(document, id, on))}
+          />
           {type.panel?.compare.map((option) => (
             <OptionField key={option.option} editing={editing} option={option} />
           ))}
         </>
       )}
     </>
+  );
+}
+
+/** Which set of its model the widget looks at, or the control that says it (ADR 0410). */
+function Within({ editing }: { editing: Editing }) {
+  const { document, id, widget, model, change } = editing;
+  const t = useTranslations("pages.panel");
+  const within = withinOf(widget);
+  const offered = [
+    ...(model?.sets ?? []).map(({ name, label }) => ({ kind: "value" as const, name, label })),
+    ...sayingControls(document, "set").map(({ name, label }) => ({
+      kind: "variable" as const,
+      name,
+      label: t("whatControlSays", { name: label }),
+    })),
+  ];
+  const key = (one: WithinSet) => `${one.kind}:${one.name}`;
+  const chosen = within === null ? "" : within === "other" ? "other" : key(within);
+  return (
+    <PanelSelect
+      label={t("within")}
+      value={chosen}
+      options={[
+        ...(chosen === "" || offered.some((one) => key(one) === chosen)
+          ? []
+          : [{ value: chosen, label: t("otherComparison") }]),
+        { value: "", label: t("withinAll") },
+        ...offered.map((one) => ({ value: key(one), label: one.label })),
+      ]}
+      onChange={(value) => {
+        const next = offered.find((one) => key(one) === value);
+        if (value !== "" && next === undefined) return;
+        change(setWithin(document, id, next ? { kind: next.kind, name: next.name } : null));
+      }}
+    />
   );
 }
 

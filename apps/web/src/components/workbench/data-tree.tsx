@@ -260,9 +260,10 @@ function Group({
 }) {
   const t = useTranslations("pages.data");
   const id = useId();
-  const measures = group.kind === "measures";
+  // What the model says, and not a table of it.
+  const own = group.kind !== "table";
   const Icon = sourceIcon(group.source);
-  const name = group.label ?? t("measures");
+  const name = group.label ?? t(group.kind === "sets" ? "sets" : "measures");
   return (
     <section
       aria-labelledby={id}
@@ -283,7 +284,7 @@ function Group({
               aria-hidden
               className={`size-3.5 shrink-0 text-muted-foreground motion-colors ${open ? "rotate-90" : ""}`}
             />
-            {measures ? null : (
+            {own ? null : (
               <Icon
                 aria-hidden
                 className={`size-4 shrink-0 ${look.current ? "" : "text-muted-foreground"}`}
@@ -294,7 +295,7 @@ function Group({
               <span className="max-w-full truncate font-strong">{name}</span>
               <span className="numeric text-caption font-regular text-muted-foreground">
                 {look.note ??
-                  (measures || group.rows.length === 0
+                  (own || group.rows.length === 0
                     ? ""
                     : t("columns", { count: group.rows.filter((row) => !row.counts).length }))}
               </span>
@@ -305,7 +306,15 @@ function Group({
       </div>
       {!open ? null : group.rows.length === 0 ? (
         <p className="px-2 pb-2 text-caption text-muted-foreground">
-          {t(measures ? "noMeasures" : group.datasetId === null ? "unseen" : "unread")}
+          {t(
+            group.kind === "measures"
+              ? "noMeasures"
+              : group.kind === "sets"
+                ? "noSets"
+                : group.datasetId === null
+                  ? "unseen"
+                  : "unread",
+          )}
         </p>
       ) : (
         <ul className="pb-1.5">{children}</ul>
@@ -318,6 +327,7 @@ function Group({
 export function TreeRow({
   row,
   measure,
+  set = false,
   pressed,
   lit = false,
   beside,
@@ -332,6 +342,7 @@ export function TreeRow({
 }: {
   row: DataRow;
   measure: boolean;
+  set?: boolean;
   /** `undefined`: it is not something that is chosen. */
   pressed: boolean | undefined;
   /** It is on the way of what is chosen. */
@@ -356,6 +367,7 @@ export function TreeRow({
       <DataGlyph
         type={row.type}
         measure={measure}
+        set={set}
         note={row.note}
         className={inUse ? "text-primary" : "text-muted-foreground"}
       />

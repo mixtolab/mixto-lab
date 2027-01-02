@@ -23,6 +23,7 @@ import {
   listSeparator,
   missingSlots,
   nextPick,
+  offersChoices,
   parameterInput,
   pendingParameters,
   periodParameters,
@@ -456,6 +457,8 @@ function WidgetForm({
   const [options, setOptions] = useState<Readonly<Record<string, AskedValue>>>({});
   /** The dataset and column a control without data of its own is going to filter. */
   const [filtered, setFiltered] = useState({ datasetId: "", column: "" });
+  /** The model whose sets a control offers; empty, it offers the values of a column. */
+  const [setsOf, setSetsOf] = useState("");
   const titleField = useRef<HTMLInputElement | null>(null);
   useEffect(() => titleField.current?.focus(), []);
   const usable = type.data?.model === true ? askable(models) : [];
@@ -474,7 +477,11 @@ function WidgetForm({
   const askedTypes = askedColumnTypes(type);
   const filterable = datasets.filter((d) => d.columns.some((c) => askedTypes.includes(c.type)));
   const filterDataset = filterable.find((d) => d.id === filtered.datasetId);
+  /** The models whose sets this control can offer, instead of the values of a column. */
+  const withSets = offersChoices(type) ? models.filter((m) => (m.sets ?? []).length > 0) : [];
+  const offering = withSets.find((m) => m.id === setsOf);
   const choice: WidgetChoice = {
+    sets: offering,
     filters:
       filterDataset && filtered.column !== ""
         ? { dataset: filterDataset, column: filtered.column }
@@ -512,7 +519,7 @@ function WidgetForm({
     />
   );
   const missing = asked === null ? missingSlots(type, choice) : missingModelSlots(type, asked);
-  const needsData = type.data?.required === true;
+  const needsData = type.data?.required === true && offering === undefined;
   // Only needed if the widget is going to read data.
   const usesData = Object.values(asked?.picks ?? fields).some((list) => list.length > 0);
   const pending =
@@ -564,7 +571,34 @@ function WidgetForm({
           onChange={(event) => setTitle(event.target.value)}
         />
       </label>
-      {type.data === null ? null : datasets.length === 0 && usable.length === 0 ? (
+      {withSets.length === 0 ? null : (
+        <label className="flex flex-col gap-1">
+          <span className="font-strong">{t("offers")}</span>
+          <select
+            className={inputClass}
+            value={offering?.id ?? ""}
+            onChange={(event) => {
+              setSetsOf(event.target.value);
+              // What it offers is one thing or the other.
+              if (event.target.value !== "") chooseSource("");
+            }}
+          >
+            <option value="">{t("offersColumn")}</option>
+            {withSets.map((m) => (
+              <option key={m.id} value={m.id}>
+                {t("offersSets", { name: m.name })}
+              </option>
+            ))}
+          </select>
+          {offering === undefined ? null : (
+            <span className="text-caption text-muted-foreground">
+              {(offering.sets ?? []).map((one) => one.label).join(", ")}
+            </span>
+          )}
+        </label>
+      )}
+      {type.data === null || offering !== undefined ? null : datasets.length === 0 &&
+        usable.length === 0 ? (
         <NothingPublished />
       ) : (
         <>

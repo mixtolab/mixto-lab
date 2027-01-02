@@ -26,8 +26,11 @@ import {
   removeDimension,
   removeMeasure,
   removeRelation,
+  removeSet,
   removeTable,
   usesOfDimension,
+  usesOfMeasure,
+  usesOfSet,
   usesOfTable,
 } from "@/lib/model-editor/document";
 
@@ -356,22 +359,43 @@ export function columnAsked(
 
 // ── What is broken ─────────────────────────────────────────────────────────────────────
 
+/** What would be left pointing at nothing: the measures that look at a set, and the sets of a measure. */
+const usesOf = (model: DataModel, section: "measures" | "sets", name: string) =>
+  section === "sets"
+    ? usesOfSet(model, name)
+    : usesOfMeasure(model, name).filter((use) => use.kind === "set");
+
 /** Takes out of the model what depends on a piece, and the piece. */
 function without(model: DataModel, section: ProblemSection, name: string): DataModel {
   if (section === "relations") return removeRelation(model, name);
-  if (section === "measures") return removeMeasure(model, name);
+  if (section === "measures" || section === "sets") {
+    return usesOf(model, section, name).reduce(
+      (left, use) => without(left, use.kind === "set" ? "sets" : "measures", use.name),
+      section === "sets" ? removeSet(model, name) : removeMeasure(model, name),
+    );
+  }
   if (section === "hierarchies") {
     const { [name]: _gone, ...hierarchies } = model.hierarchies;
     return { ...model, hierarchies };
   }
   if (section === "dimensions") {
     return usesOfDimension(model, name).reduce(
-      (left, use) => (use.kind === "hierarchy" ? without(left, "hierarchies", use.name) : left),
+      (left, use) =>
+        use.kind === "hierarchy"
+          ? without(left, "hierarchies", use.name)
+          : use.kind === "set"
+            ? without(left, "sets", use.name)
+            : left,
       removeDimension(model, name),
     );
   }
   if (section !== "tables") return model;
-  const places = { relation: "relations", dimension: "dimensions", measure: "measures" } as const;
+  const places = {
+    relation: "relations",
+    dimension: "dimensions",
+    measure: "measures",
+    set: "sets",
+  } as const;
   return usesOfTable(model, name).reduce(
     (left, { kind, name: used }) => {
       if (kind === "calendar" || kind === "rates") return without(left, "document", used);

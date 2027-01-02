@@ -99,7 +99,10 @@ export interface ViewVariable extends UrlVariable {
   readonly type: PageVariableType;
   /** What the items of a `list` are; `null` in the others. */
   readonly itemType: "text" | "number" | null;
-  /** The candidates of a `field` variable, with their label; empty in the others. */
+  /**
+   * The candidates of a `field` variable, and what a `choice` one offers if the page says it, with their
+   * label; empty in the others.
+   */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 

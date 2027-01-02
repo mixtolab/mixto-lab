@@ -12,11 +12,8 @@ import {
   aggregationsFor,
   columnsFor,
   type FieldPick,
-  GALLERY_COMPARISONS,
   isBox,
   newMeasureName,
-  parameterVariable,
-  periodParameters,
   unused,
 } from "./insert-widget";
 import type {
@@ -654,7 +651,17 @@ function releaseMetric(modelData: Dict, name: string): void {
     "sort",
     list(modelData.sort).filter((one) => record(one).field !== name),
   );
+  // Without a figure there is nothing to compare: the page check rejects it.
+  if (list(modelData.measures).length === 0 || comparedWith(modelData) === name) {
+    delete modelData.compare;
+  }
   pruneColumns(modelData);
+}
+
+/** The other measure it is compared with, which is written in the code. */
+function comparedWith(modelData: Dict): unknown {
+  const { kind, field } = record(record(modelData.compare).against);
+  return kind === "measure" ? field : undefined;
 }
 
 /**
@@ -670,8 +677,12 @@ export function writeQuestion(
   const { by: _by, currency: _currency, sort: _sort, columns, ...rest } = record(widget.modelData);
   const all = { ...record(columns), ...record("columns" in asked ? asked.columns : undefined) };
   const next: Dict = { ...rest, ...asked, ...(sort.length > 0 ? { sort } : {}), columns: all };
+  // What a metric needs to say anything is only put where nothing was chosen.
+  if (rest.compare !== undefined) next.compare = rest.compare;
+  const other = comparedWith(next);
+  if (other !== undefined && !list(next.measures).includes(other)) delete next.compare;
   pruneColumns(next);
-  if (next.columns !== undefined) toCurrentVersion(page);
+  if (next.columns !== undefined || next.compare !== undefined) toCurrentVersion(page);
   widget.modelData = next;
 }
 
@@ -738,62 +749,4 @@ export function setModelField(
 export function levelIn(slot: EditorSlot, choice: ModelChoice, name: string): string {
   const field = choice.model.fields.find((one) => one.name === name);
   return field === undefined ? "" : levelOf(slot, field, choice.levels[name]);
-}
-
-// ── Comparison ─────────────────────────────────────────────────────────────────────────
-
-export type Comparison = (typeof GALLERY_COMPARISONS)[number];
-
-/** What it is compared with. `other`: with something that is only chosen in the code. */
-export function comparisonOf(widget: Dict | null): Comparison | "other" | null {
-  const { compare } = record(widget?.data);
-  if (compare === undefined) return null;
-  const { kind } = record(record(compare).against);
-  return GALLERY_COMPARISONS.find((one) => one === kind) ?? "other";
-}
-
-/** The parameter whose period is compared, if there is a figure and a period to compare. */
-export function comparedPeriod(
-  type: EditorWidgetType,
-  widget: Dict | null,
-  dataset: EditorDataset | null,
-): string | null {
-  if (type.data?.compare !== true || dataset === null) return null;
-  const { shape, compare } = record(widget?.data);
-  if (record(shape).measures === undefined) return null;
-  const periods = periodParameters(dataset);
-  const chosen = periods.find((period) => period.name === record(compare).rangeParam);
-  return (chosen ?? periods[0])?.name ?? null;
-}
-
-/** Compares with that period, or stops comparing. A period without a value takes one of the page. */
-export function setComparison(
-  document: DocumentObject,
-  id: string,
-  dataset: EditorDataset,
-  against: Comparison | null,
-  period: string,
-): DocumentObject {
-  return changed(document, id, (widget, page) => {
-    const data = record(widget.data);
-    if (against === null) {
-      delete data.compare;
-      return;
-    }
-    const { rangeParam: _rangeParam, ...before } = record(data.compare);
-    const periods = periodParameters(dataset);
-    data.compare = {
-      ...before,
-      against: { kind: against },
-      ...(periods.length > 1 ? { rangeParam: period } : {}),
-    };
-    const parameter = periods.find((one) => one.name === period);
-    const params = record(data.params);
-    if (parameter && params[period] === undefined && !parameter.hasDefault) {
-      const variables = record(page.variables);
-      params[period] = { kind: "variable", name: parameterVariable(variables, parameter) };
-      data.params = params;
-      page.variables = variables;
-    }
-  });
 }

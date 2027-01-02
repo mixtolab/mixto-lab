@@ -127,6 +127,22 @@ describe("the figures of what is not broken", () => {
     expect(Object.keys(left.measures)).toEqual(["rain", "against"]);
   });
 
+  it("takes out a set with the measures that looked only at it, and the other way around", () => {
+    const only = { ...MODEL.measures.rain, sets: ["wet"] } as DataModel["measures"][string];
+    const measured: DataModel = {
+      ...MODEL,
+      sets: { wet: { dimension: "zone", has: "rain" } },
+      measures: { ...MODEL.measures, only },
+    };
+    expect(valid({ ...measured, schemaVersion: 3 } as DataModel)).toEqual([]);
+    const withoutSet = withoutBroken(measured, [{ path: "/sets/wet/dimension" }]);
+    expect(withoutSet).not.toHaveProperty("sets");
+    expect(Object.keys(withoutSet.measures)).toEqual(["rain", "against"]);
+    const withoutIts = withoutBroken(measured, [{ path: "/measures/rain/value/column" }]);
+    expect(withoutIts).not.toHaveProperty("sets");
+    expect(Object.keys(withoutIts.measures)).toEqual(["against"]);
+  });
+
   it("does nothing with a problem of the whole document", () => {
     expect(withoutBroken(MODEL, [{ path: "" }])).toEqual(MODEL);
   });

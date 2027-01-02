@@ -29,6 +29,7 @@ import type {
 import { type ModelChoice, modelDataFor } from "./model-widget";
 import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
+import { boundOf } from "./widget-options";
 
 export type { Aggregation, EditorColumn };
 export { aggregationsFor };
@@ -64,7 +65,13 @@ export interface WidgetChoice {
   readonly asked?: Readonly<Record<string, AskedValue>>;
   /** The column a control without data of its own filters (a date range). */
   readonly filters?: { readonly dataset: EditorDataset; readonly column: string } | undefined;
+  /** A control that says which set of that model is looked at (ADR 0412), instead of filtering a column. */
+  readonly sets?: EditorModel | undefined;
 }
+
+/** Whether a control can offer what the page writes: the sets of a model. */
+export const offersChoices = (type: EditorWidgetType): boolean =>
+  type.category === "controls" && type.writes.includes("choice");
 
 /**
  * The column types a control without data of its own can be asked to filter: empty for the rest. It
@@ -524,13 +531,31 @@ export const newMeasureName = (
   agg: Aggregation,
   taken: ReadonlySet<string>,
 ): string => unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
+/** The variable of a control that offers the sets of a model, with each one's name for whoever reads. */
+function setsVariable(
+  variables: Record<string, unknown>,
+  base: string,
+  label: string,
+  { sets = [] }: EditorModel,
+): string {
+  const name = unused(base, new Set(Object.keys(variables)));
+  variables[name] = {
+    type: "choice",
+    ...(label === "" ? {} : { label: label.slice(0, 80) }),
+    choices: sets.map((one) => ({ value: one.name, label: one.label.slice(0, 80) })),
+    // All of it until somebody chooses: adding the control does not change any figure.
+    default: null,
+  };
+  return name;
+}
+
 /**
  * The comparison a new comparison variable starts with: the one the page's widgets already have, so
  * that adding the control does not change any figure.
  */
 function startingComparison(widgets: readonly unknown[]): unknown {
   for (const widget of widgets) {
-    const against = record(record(record(record(widget).data).compare).against);
+    const against = record(record(boundOf(record(widget)).compare).against);
     if (against.kind !== undefined && against.kind !== "measure" && against.kind !== "variable") {
       return against;
     }
@@ -775,10 +800,15 @@ export function addWidget(
       ? modelDataFor(type, asked, aliasOf(models, asked.model, "model"))
       : null;
   const isControl = type.category === "controls" && type.writes.length > 0;
-  const filtered = isControl ? filteredColumn(choice) : null;
-  const variable = isControl
-    ? controlVariable(widgets, variables, type.writes, id, title, filtered?.column)
-    : null;
+  const sets =
+    offersChoices(type) && (choice.sets?.sets ?? []).length > 0 ? choice.sets : undefined;
+  const filtered = isControl && sets === undefined ? filteredColumn(choice) : null;
+  const variable =
+    sets !== undefined
+      ? setsVariable(variables, id, title, sets)
+      : isControl
+        ? controlVariable(widgets, variables, type.writes, id, title, filtered?.column)
+        : null;
   if (variable !== null) {
     const declared = record(variables[variable]);
     if (declared.type === "comparison" && declared.default === null) {
@@ -810,7 +840,7 @@ export function addWidget(
       : { interactions: [{ on: "change", action: "set_variable", variable }] }),
   });
   next.datasets = datasets;
-  if (modelData !== null || filtersBy !== null) {
+  if (modelData !== null || filtersBy !== null || sets !== undefined) {
     next.models = models;
     // Asking a model or saying what a control filters belong to today's version.
     toCurrentVersion(next);

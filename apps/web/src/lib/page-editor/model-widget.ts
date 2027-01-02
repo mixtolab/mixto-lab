@@ -166,6 +166,10 @@ export function modelDataFor(type: EditorWidgetType, choice: ModelChoice, alias:
     measures,
     ...(by.length > 0 ? { by } : {}),
     ...(choice.currency !== "" && offersCurrency(choice) ? { currency: choice.currency } : {}),
+    // A metric that looks at the other period comes with one to look at.
+    ...(measures.some((name) => fields.get(name)?.compares === true)
+      ? { compare: { against: { kind: "previous_period" } } }
+      : {}),
     ...columnsOf([...measures, ...by.map((one) => one.dimension)], choice.model),
     slots,
   };

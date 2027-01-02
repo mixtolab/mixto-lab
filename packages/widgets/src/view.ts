@@ -227,7 +227,7 @@ export interface WidgetVariable {
   readonly value: PageVariableValue;
   /** Whether that value is that of the page. */
   readonly isDefault: boolean;
-  /** The candidates of a `field` variable; empty in the others. */
+  /** The candidates of a `field` variable, and what a `choice` one offers if the page says it. */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 

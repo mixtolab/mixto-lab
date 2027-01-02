@@ -287,6 +287,27 @@ describe("valueFromCell", () => {
   });
 });
 
+describe("a choice the page says what it offers (ADR 0412)", () => {
+  const universo = variable("universo", "choice", null, {
+    choices: [
+      { field: "comparables", label: "Comparables" },
+      { field: "nuevas", label: "Nuevas" },
+    ],
+  });
+
+  it("takes what it offers, or nothing, and no other value", () => {
+    expect(fitsVariable(universo, "nuevas")).toBe(true);
+    expect(fitsVariable(universo, null)).toBe(true);
+    expect(fitsVariable(universo, "otra")).toBe(false);
+    expect(valueFromCell(universo, "nuevas")).toEqual({ value: "nuevas" });
+    expect(valueFromCell(universo, "otra")).toBeNull();
+  });
+
+  it("one that says nothing takes whatever its data bring", () => {
+    expect(fitsVariable(zona, "otra")).toBe(true);
+  });
+});
+
 describe("widgetInteractionView", () => {
   it("un widget ve solo las variables que nombran sus interacciones", () => {
     const view = widgetInteractionView(

@@ -34,7 +34,7 @@ import type {
   EditorTrend,
   EditorWidgetType,
 } from "@/lib/page-editor/model";
-import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
+import { modelFields, modelJoins, modelSets, modelTables } from "@/lib/page-editor/model-fields";
 import { keptColumns } from "./data-access";
 import { type DataModelDeps, datasetsOf, listDataModels, publishedDataModels } from "./data-models";
 import { type DatasetDeps, listDatasets, MAX_LIST_LIMIT } from "./datasets";
@@ -268,7 +268,12 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
                 required: data.required,
                 slots: Object.entries(data.slots).map(([name, { alongside: _, ...slot }]) => {
                   const alongside = alongsideOf(version, optionSchema, name);
-                  return { name, ...slot, ...(alongside === null ? {} : { alongside }) };
+                  return {
+                    name,
+                    ...slot,
+                    ...(data.compare ? { compares: true as const } : {}),
+                    ...(alongside === null ? {} : { alongside }),
+                  };
                 }),
                 // What belongs to a model is a single result and always carries some metric.
                 model:
@@ -436,6 +441,7 @@ export async function editorModels(
     ),
     tables: modelTables(model),
     joins: modelJoins(model),
+    sets: modelSets(model),
     currencies:
       model.rates === undefined
         ? []

@@ -13,6 +13,10 @@ export function widgetIn(document: DocumentObject | null, id: string): Dict | nu
   return isRecord(found) ? found : null;
 }
 
+/** What the widget asks, of a model or of a dataset: the object itself, to read it or to change it. */
+export const boundOf = (widget: Dict | null): Dict =>
+  isRecord(widget?.modelData) ? widget.modelData : record(widget?.data);
+
 export const optionOf = (widget: Dict | null, option: string): unknown =>
   record(widget?.options)[option];
 
@@ -40,8 +44,7 @@ export function worthOf(
 }
 
 /** Whether it is compared with another period. */
-export const isCompared = (widget: Dict | null): boolean =>
-  record(widget?.data).compare !== undefined;
+export const isCompared = (widget: Dict | null): boolean => boundOf(widget).compare !== undefined;
 
 /**
  * Whether the widget brings that additional shape, or its panel can ask for it. One made from a model

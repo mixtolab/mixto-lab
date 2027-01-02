@@ -193,7 +193,17 @@ const fieldChoiceSchema = z.strictObject({
   label: lineText(80).optional(),
 });
 
-export const pageVariableSchema = z.discriminatedUnion("type", [
+/**
+ * What a `choice` variable offers, written on the page (ADR 0412). Without it, what can be chosen comes from
+ * the data of its control. Like that of a field, the list is closed: another value is not taken.
+ */
+const offeredChoiceSchema = z.strictObject({
+  value: choiceValue,
+  /** What whoever looks reads; without it, the value. */
+  label: lineText(80).optional(),
+});
+
+const variablesBeforeChoice = [
   z.strictObject({
     ...variableCommon,
     type: z.literal("date_range"),
@@ -219,7 +229,13 @@ export const pageVariableSchema = z.discriminatedUnion("type", [
     type: z.literal("boolean"),
     default: z.boolean().nullable(),
   }),
-  z.strictObject({ ...variableCommon, type: z.literal("choice"), default: choiceValue.nullable() }),
+] as const;
+const choiceVariableSchema = z.strictObject({
+  ...variableCommon,
+  type: z.literal("choice"),
+  default: choiceValue.nullable(),
+});
+const variablesAfterChoice = [
   z.strictObject({
     ...variableCommon,
     type: z.literal("list"),
@@ -251,6 +267,19 @@ export const pageVariableSchema = z.discriminatedUnion("type", [
     choices: z.array(fieldChoiceSchema).min(1).max(MAX_FIELD_CHOICES),
     default: fieldSchema,
   }),
+] as const;
+const pageVariableV8Schema = z.discriminatedUnion("type", [
+  ...variablesBeforeChoice,
+  choiceVariableSchema,
+  ...variablesAfterChoice,
+]);
+/** Today's shape. From 9 on, a `choice` variable can say what it offers. */
+export const pageVariableSchema = z.discriminatedUnion("type", [
+  ...variablesBeforeChoice,
+  choiceVariableSchema.extend({
+    choices: z.array(offeredChoiceSchema).min(1).max(MAX_FIELD_CHOICES).optional(),
+  }),
+  ...variablesAfterChoice,
 ]);
 export type PageVariable = z.output<typeof pageVariableSchema>;
 
@@ -862,7 +891,7 @@ export const pageV1Schema = z.strictObject({
     .optional(),
   /** Local alias → dataset. Widgets name the alias; importing changes only this list. */
   datasets: z.record(nameSchema, z.strictObject({ id: uuidSchema })),
-  variables: z.record(nameSchema, pageVariableSchema),
+  variables: z.record(nameSchema, pageVariableV8Schema),
   widgets: z.array(pageWidgetV1Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV2Schema = pageV1Schema.extend({
@@ -891,6 +920,7 @@ export const pageV8Schema = pageV7Schema.extend({
   widgets: z.array(pageWidgetV8Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV9Schema = pageV8Schema.extend({
+  variables: z.record(nameSchema, pageVariableSchema),
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
 export type Page = z.output<typeof pageV9Schema>;
@@ -1532,6 +1562,20 @@ export function checkVariable(name: string, v: PageVariable, out: PageProblem[])
     });
     if (!choices.has(v.default)) out.push(problem(at, "not_allowed", { allowed: [...choices] }));
   }
+  if (v.type === "choice" && v.choices !== undefined) {
+    const choices = new Set<string>();
+    v.choices.forEach(({ value }, i) => {
+      if (choices.has(value)) {
+        out.push(
+          problem(["variables", name, "choices", i, "value"], "duplicate_name", { name: value }),
+        );
+      }
+      choices.add(value);
+    });
+    if (v.default !== null && !choices.has(v.default)) {
+      out.push(problem(at, "not_allowed", { allowed: [...choices] }));
+    }
+  }
 }
 
 export type PageShape = z.output<typeof shapeSchema>;
@@ -1893,8 +1937,8 @@ export function checkPage(page: Page): PageProblem[] {
   oneLine(page.title, ["title"]);
   for (const [name, v] of variables) {
     oneLine(v.label, ["variables", name, "label"]);
-    if (v.type === "field") {
-      v.choices.forEach((c, i) => {
+    if (v.type === "field" || v.type === "choice") {
+      v.choices?.forEach((c, i) => {
         oneLine(c.label, ["variables", name, "choices", i, "label"]);
       });
     }

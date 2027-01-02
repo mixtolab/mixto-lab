@@ -11,12 +11,15 @@ import { describe, expect, it } from "vitest";
 import {
   nameFor,
   problemPlace,
+  removeSet,
   removeTable,
   suggestRelations,
   usesOfDimension,
   usesOfMeasure,
+  usesOfSet,
   usesOfTable,
   withDateKind,
+  withSet,
 } from "./document";
 import {
   buildMeasure,
@@ -24,6 +27,7 @@ import {
   measureForm,
   needsOverTime,
   openedMeasureForm,
+  SEVERAL_SETS,
   withColumnMoney,
 } from "./measure-form";
 
@@ -339,6 +343,52 @@ describe("dinero sobre una columna con moneda", () => {
     const saved = { ...form, moneyByHand: true, moneyFrom: "fixed" as const, moneyCode: "XTS" };
     expect(openedMeasureForm(saved, own).moneyByHand).toBe(false);
     expect(openedMeasureForm({ ...saved, moneyCode: "XAA" }, own).moneyByHand).toBe(true);
+  });
+});
+
+describe("the sets of a model (ADR 0410)", () => {
+  const sum = (more: Partial<DataModelMeasure> = {}) =>
+    ({
+      label: "Out",
+      table: "venta",
+      value: { kind: "aggregate", agg: "sum", column: "monto" },
+      ...more,
+    }) as DataModelMeasure;
+  const start = (): DataModel => ({
+    ...model(),
+    dimensions: { zona: { table: "tienda", column: "zona" } },
+    measures: { out: sum(), only: sum({ sets: ["both"] }) },
+  });
+  const both = { label: "In both", dimension: "zona", has: "out", atLeastDays: 7 };
+
+  it("is used by the measures that look only at it, and uses its cut and its measure", () => {
+    const measured = withSet(start(), "both", both);
+    expect(usesOfSet(measured, "both")).toEqual([{ kind: "measure", name: "only" }]);
+    expect(usesOfDimension(measured, "zona")).toEqual([{ kind: "set", name: "both" }]);
+    expect(usesOfMeasure(measured, "out")).toEqual([{ kind: "set", name: "both" }]);
+    expect(problemPlace("/sets/both/has")).toEqual({ section: "sets", name: "both" });
+  });
+
+  it("the last one that is removed leaves the model as one that never had them", () => {
+    const before = start();
+    expect(removeSet(withSet(before, "both", both), "both")).toEqual(before);
+    const two = withSet(withSet(before, "both", both), "other", both);
+    expect(Object.keys(removeSet(two, "both").sets ?? {})).toEqual(["other"]);
+  });
+
+  it("editing something else of a measure keeps the sets it looks at", () => {
+    const edited = (sets: string[]) => {
+      const before = sum({ sets });
+      const form = measureForm(start(), "only", before, undefined);
+      const built = buildMeasure({ ...form, label: "Another name" }, before, false);
+      return [form.within, built.ok ? built.measure.sets : null];
+    };
+    expect(edited(["both"])).toEqual(["both", ["both"]]);
+    // Several at once are only written in the document: they are not lost for that.
+    expect(edited(["both", "other"])).toEqual([SEVERAL_SETS, ["both", "other"]]);
+    const form = measureForm(start(), "only", sum({ sets: ["both"] }), undefined);
+    const all = buildMeasure({ ...form, within: "" }, sum({ sets: ["both"] }), false);
+    expect(all.ok && "sets" in all.measure).toBe(false);
   });
 });
 

@@ -13,6 +13,16 @@
     },
     "universo": {
       "type": "choice",
+      "label": "Tiendas",
+      "choices": [
+        {
+          "value": "comparables",
+          "label": "Comparables"
+        },
+        {
+          "value": "con_meta"
+        }
+      ],
       "default": "comparables"
     }
   },

@@ -115,6 +115,21 @@ describe("el valor de una variable se revisa contra su tipo", () => {
     });
   });
 
+  it("a choice the page says what it offers takes only that, or nothing (ADR 0412)", () => {
+    const declared = {
+      type: "choice" as const,
+      choices: [{ value: "comparables", label: "Comparables" }, { value: "nuevas" }],
+      default: "comparables",
+    };
+    const parsed = (raw: unknown) => parseVariableValue(declared, raw, RULES);
+    expect(parsed("nuevas")).toEqual({ ok: true, value: "nuevas" });
+    expect(parsed(null)).toEqual({ ok: true, value: null });
+    expect(parsed("otra")).toEqual({ ok: false });
+    expect(
+      variableValuesFrom({ variables: { ver: declared }, widgets: [] }, { ver: "otra" }),
+    ).toEqual({ ver: "comparables" });
+  });
+
   it("toda forma de valor que se acepta se puede recordar", () => {
     // The shapes are in two schemas (the variable and what is remembered): they are compared here.
     for (const [, value] of GOOD) {
