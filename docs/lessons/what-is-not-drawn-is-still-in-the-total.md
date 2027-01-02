@@ -14,5 +14,5 @@ much it takes off, and no part says a share, because those drawn add up to more 
 other widgets that say a total or a share: the ranking and the table already counted it, and the 100 % bars say no
 total. A figure a widget says is tried with a row below zero, and compared with the source.
 
-**Guarded by.** `packages/widget-donut/src/model.test.ts`, `packages/widget-donut/src/component.test.tsx`,
+**Guarded by.** `packages/widget-donut/src/parts/reading.test.ts`, `packages/widget-donut/src/component.test.tsx`,
 `packages/widget-treemap/src/model.test.ts` and `packages/widget-treemap/src/component.test.tsx`.

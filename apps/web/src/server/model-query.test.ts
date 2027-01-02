@@ -1786,13 +1786,12 @@ describe("un widget de una página que pregunta al modelo", () => {
     });
 
     it("what a cap of rows gathers is asked of each part (ADR 0404)", async () => {
-      const own = await publishedDataModel(db, { workspaceId, modelId });
-      const model = own?.model ?? emptyDataModel();
-      const store = { table: "tiendas", column: "tienda_id" };
-      const stores = await publishedModelOf(
-        "Stores",
-        serializeDataModel({ ...model, dimensions: { ...model.dimensions, store } }),
-      );
+      const own = (await publishedDataModel(db, { workspaceId, modelId }))?.model;
+      const model = own ?? emptyDataModel();
+      const stores = await publishedModelOf("Stores", {
+        ...serializeDataModel(model),
+        dimensions: { ...model.dimensions, store: { table: "tiendas", column: "tienda_id" } },
+      });
       const nested = {
         ...byRegion,
         by: [{ dimension: "region" }, { dimension: "store" }],

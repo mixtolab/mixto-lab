@@ -465,7 +465,7 @@ async function capturar(page: Page): Promise<void> {
         for (const [, titulo, clave] of lista) {
           // As in the walkthrough: a cell is drawn when it is seen.
           await celda(page, titulo).scrollIntoViewIfNeeded();
-          // The donut does not write on the canvas: its total and its list belong to the document.
+          // The donut is not drawn on a canvas: all of it belongs to the document.
           if (clave === "donut") await expect(celda(page, titulo)).toContainText("1200");
           else if (clave === "heatmap")
             await expect(celda(page, titulo).locator("[data-heat-map]")).toBeVisible();
@@ -546,20 +546,16 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await fuenteDeComposicion(page);
     await page.goto(`/w/${ESPACIO.direccion}/p/composicion-clic`);
 
-    // The donut: Tienda is 800 of 1200 and starts at the top, to the right; the right side of the
-    // ring is theirs. The click writes the channel of its row.
-    const dona = await enElLienzo(page, COMPOSICION.dona.titulo, (d) => d.rellenos.length > 0);
-    expect(dona.rellenos.length).toBeGreaterThan(0);
-    const lienzo = await celda(page, COMPOSICION.dona.titulo)
-      .locator("canvas")
-      .first()
-      .boundingBox();
-    if (!lienzo) throw new Error("la dona no tiene lienzo");
-    const radio = Math.min(lienzo.width, lienzo.height) / 2;
-    await clicEn(page, COMPOSICION.dona.titulo, {
-      x: lienzo.width / 2 + 0.7 * radio,
-      y: lienzo.height / 2,
+    // The donut: Tienda is 800 of 1200 and starts at the top, to the right; the right side of it is
+    // theirs. The click writes the channel of its row.
+    const dona = celda(page, COMPOSICION.dona.titulo).getByRole("img", {
+      name: COMPOSICION.dona.figura,
     });
+    // Before it has finished opening it does not say where each part is.
+    await expect(dona.locator("mask")).toHaveCount(0);
+    const { width, height } = (await dona.boundingBox()) ?? { width: 0, height: 0 };
+    const radio = Math.min(width, height) / 2;
+    await dona.click({ position: { x: width / 2 + 0.7 * radio, y: height / 2 } });
     await expect.poll(() => variableEn(page, "canal")).toBe("Tienda");
 
     // The heat map: the cell at the crossing of the «Web» name and the «Sur» name is the Sur·Web
@@ -626,9 +622,10 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await fuenteDeComposicion(page);
     await page.goto(`/w/${ESPACIO.direccion}/p/composicion`);
 
-    // The donut: the total in the hole and each part with its value and its share of the total.
+    // The donut: the total in its middle and each part with its value and its share of the total.
     const dona = celda(page, COMPOSICION.dona.titulo);
-    await expect(dona.getByRole("figure", { name: COMPOSICION.dona.figura })).toBeVisible();
+    await expect(dona.getByRole("img", { name: COMPOSICION.dona.figura })).toBeVisible();
+    await expect(dona.getByRole("table", { name: COMPOSICION.dona.figura })).toBeVisible();
     await expect(dona).toContainText("1200");
     await expect(dona).toContainText("Total");
     await expect(dona).toContainText("66,7 %");

@@ -8,7 +8,7 @@ import { type Actor, DATASET_COLUMN_TYPES, OWNER_ROLE, plainColumn, uuidv7 } fro
 import { type DataModel, dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
 import { connection, type Database, datasetColumnClass } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import type { PanelValueControl } from "@mixto/widgets";
+import type { PanelControl, PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
 import { setOption, setPlaceItem } from "@/lib/page-editor/edit-widget";
@@ -360,36 +360,47 @@ describe("la galería", () => {
     for (const name of ["donut", "heatmap", "treemap"]) {
       const type = types.find((one) => one.type === name);
       if (type === undefined) throw new Error(`no ${name}`);
-      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      const options = [
+        ...(type.panel?.sections ?? []).flatMap((section) => section.options),
+        ...(type.panel?.compare ?? []),
+      ];
       // Nothing of these types is left to be written in the code.
       expect(type.panel?.code, name).toEqual([]);
       expect(options.map(({ option }) => option).sort(), name).toEqual(
         Object.keys((type.optionSchema as { properties: object }).properties).sort(),
       );
+      const { properties } = type.optionSchema as {
+        properties: Record<string, { items?: { required?: string[] } }>;
+      };
+      const worth = (one: PanelValueControl): unknown[] =>
+        one.kind === "boolean"
+          ? [true, false]
+          : one.kind === "choice"
+            ? [...one.values]
+            : one.kind === "number"
+              ? [one.minimum, one.maximum, ...(one.nullable ? [null] : [])]
+              : ["", "x".repeat(one.maximum ?? 1)];
+      // Of a list: none, one just added, as many as fit, and one with each value of its own. One that
+      // is about a name is not there until somebody writes it.
+      const triedItems = (list: Extract<PanelControl, { kind: "items" }>, option: string) => {
+        const needs = properties[option]?.items?.required ?? [];
+        const one = Object.fromEntries(needs.map((key) => [key, "x"]));
+        return [
+          [],
+          [one],
+          Array.from({ length: list.maximum ?? 1 }, () => one),
+          ...Object.entries(list.fields).flatMap(([key, field]) =>
+            worth(field)
+              .filter((value) => value !== "" || !needs.includes(key))
+              .map((value) => [{ ...one, [key]: value }]),
+          ),
+        ];
+      };
       const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
       const [widget] = added.widgets as { id: string }[];
       for (const { option, control } of options) {
         if (control.kind === "values") throw new Error(option);
-        const worth = (one: PanelValueControl): unknown[] =>
-          one.kind === "boolean"
-            ? [true, false]
-            : one.kind === "choice"
-              ? [...one.values]
-              : one.kind === "number"
-                ? [one.minimum, one.maximum, ...(one.nullable ? [null] : [])]
-                : ["", "x".repeat(one.maximum ?? 1)];
-        // Of a list: none, one just added, as many as fit, and one with each value of its own.
-        const tried =
-          control.kind !== "items"
-            ? worth(control)
-            : [
-                [],
-                [{}],
-                Array.from({ length: control.maximum ?? 1 }, () => ({})),
-                ...Object.entries(control.fields).flatMap(([key, field]) =>
-                  worth(field).map((value) => [{ [key]: value }]),
-                ),
-              ];
+        const tried = control.kind !== "items" ? worth(control) : triedItems(control, option);
         for (const value of tried) {
           const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
           const check = await validate(document);

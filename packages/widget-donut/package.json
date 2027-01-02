@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Dona: las partes de un total (ADR 0193)",
+  "description": "Dona: las partes de un total y qué lo movió (ADR 0193 y 0405)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -14,7 +14,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mixto/charts": "workspace:*",
     "@mixto/core": "workspace:*",
     "@mixto/widgets": "workspace:*",
     "@mixto/widgets-kit": "workspace:*",

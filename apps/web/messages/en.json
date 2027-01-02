@@ -3243,12 +3243,44 @@
         "resetLabel": "Bring every filter back to the page's values"
       }
     },
+    "parts": {
+      "name": "Part",
+      "others": "Others",
+      "rest": "{name} ({count})",
+      "gone": "No longer there",
+      "nothing": "No part is above zero.",
+      "up": "Rose the most",
+      "down": "Fell the most",
+      "largest": "Largest",
+      "half": "{count, plural, one {Makes half} other {Make half}}",
+      "over": "Over {value}",
+      "under": "Under {value}",
+      "of": "{count} of {total}",
+      "rose": "Rose",
+      "fell": "Fell",
+      "same": "No change",
+      "both": "{amount} · {percent}",
+      "was": "{share} (was {before})",
+      "ofPart": "Of {name}",
+      "inPart": "{name}, {part}",
+      "ofRise": "Of everything that rose",
+      "ofFall": "Of everything that fell",
+      "overIt": "Over it",
+      "underIt": "Under it",
+      "parts": "Parts",
+      "skipped": "No value or at zero",
+      "inside": "Inside {name}",
+      "changesBy": "Largest changes by {name}",
+      "changes": "Largest changes",
+      "largestBy": "Largest by {name}",
+      "largestOnes": "Largest",
+      "belowZero": "{count, plural, one {Not drawn, subtracted} other {Not drawn, subtracted}}",
+      "sortBy": "Sort by {name}",
+      "fewer": "Show fewer"
+    },
     "donut": {
       "label": "The parts of a whole",
-      "labelApart": "The figure of each part",
-      "legend": "{value} · {share}",
-      "skipped": "{count, plural, one {# row without a value above zero is not drawn.} other {# rows without a value above zero are not drawn.}}",
-      "nothing": "No part is above zero."
+      "labelApart": "The figure of each part"
     },
     "heatmap": {
       "label": "A measure where two dimensions cross",
