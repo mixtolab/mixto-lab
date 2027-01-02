@@ -67,8 +67,11 @@ const inParts = <T>(all: readonly T[], size: number): T[][] =>
     all.slice(at * size, (at + 1) * size),
   );
 
-/** The model with only what joins its tables: what is put in it to ask cannot clash with anything. */
-const onlyTables = (model: DataModel): DataModel => ({
+/**
+ * The model with only what joins its tables: what is put in it to ask cannot clash with anything. Its sets
+ * go too: each one names a field and measures, and here there are none.
+ */
+const onlyTables = ({ sets: _sets, ...model }: DataModel): DataModel => ({
   ...model,
   dimensions: {},
   hierarchies: {},
