@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
-import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import type { WidgetData, WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -131,6 +131,8 @@ const twoRows = [
   ["Sur", "Tienda", "200"],
 ];
 
+const alone = (main: WidgetResult): WidgetData => ({ main, extra: {} });
+
 describe("el árbol de rectángulos", () => {
   it("dibuja el gráfico con su nombre en es y en en", () => {
     const es = render("es", one(rows));
@@ -152,7 +154,7 @@ describe("el árbol de rectángulos", () => {
   });
 
   it("con un nivel, cada parte es un rectángulo y «Otros» junta lo que pasa del tope", () => {
-    const model = readTreemap(one(rows), 2);
+    const model = readTreemap(alone(one(rows)), 2);
     const option = treemapOption(
       model,
       { groups: [""], leaves: [["Tienda", "Otros"]] },
@@ -171,13 +173,15 @@ describe("el árbol de rectángulos", () => {
 
   it("con dos niveles, cada grupo lleva sus partes y «Otros» va suelto al final", () => {
     const model = readTreemap(
-      two([
-        ["Norte", "Tienda", "600"],
-        ["Norte", "Web", "300"],
-        ["Sur", "Tienda", "200"],
-        ["Sur", "Web", "100"],
-        ["Este", "Web", "50"],
-      ]),
+      alone(
+        two([
+          ["Norte", "Tienda", "600"],
+          ["Norte", "Web", "300"],
+          ["Sur", "Tienda", "200"],
+          ["Sur", "Web", "100"],
+          ["Este", "Web", "50"],
+        ]),
+      ),
       4,
     );
     const option = treemapOption(
@@ -207,7 +211,7 @@ describe("el árbol de rectángulos", () => {
   });
 
   it("dice a la capa qué lleva cada rectángulo, y la capa acepta cada opción", () => {
-    const model = readTreemap(one(rows), 30);
+    const model = readTreemap(alone(one(rows)), 30);
     for (const labels of LABELS) {
       const option = treemapOption(
         model,
@@ -240,7 +244,7 @@ describe("el árbol de rectángulos: el nombre de una columna (ADR 0193)", () =>
 
   it("con dos niveles y sin rótulo, la raíz no lleva encabezado ni franja vacía", () => {
     const bare = treemapOption(
-      readTreemap(two(twoRows), 4),
+      readTreemap(alone(two(twoRows)), 4),
       { groups: ["Norte", "Sur"], leaves: [["Tienda", "Web"], ["Tienda"]] },
       { label: null, value: "Valor" },
       "value",
@@ -250,7 +254,7 @@ describe("el árbol de rectángulos: el nombre de una columna (ADR 0193)", () =>
     expect(bare.series[0]?.levels).toEqual([{ upperLabel: { show: false } }, {}]);
     expect(() => checkChartOption(bare)).not.toThrow();
     const named = treemapOption(
-      readTreemap(two(twoRows), 4),
+      readTreemap(alone(two(twoRows)), 4),
       { groups: ["Norte", "Sur"], leaves: [["Tienda", "Web"], ["Tienda"]] },
       { label: "Ventas netas", value: "Valor" },
       "value",
@@ -275,5 +279,74 @@ describe("el árbol de rectángulos: el nombre del gráfico dice cómo se elige 
     );
     expect(label("en")).toMatch(/not with the keyboard yet\.$/);
     expect(render("es", one(rows)).html).not.toContain("Se elige");
+  });
+});
+
+describe("the treemap of what is not added up (ADR 0403)", () => {
+  const average = (main: WidgetResult): WidgetResult => ({
+    ...main,
+    columns: main.columns.map((column) =>
+      column.role === "measure" ? { ...column, agg: "avg" as const } : column,
+    ),
+  });
+
+  it("says only the name where it would say a share, and is not called the parts of a whole", () => {
+    for (const [language, label] of [
+      ["es", "La cifra de cada parte, en rectángulos"],
+      ["en", "The figure of each part, as rectangles"],
+    ] as const) {
+      drawn.length = 0;
+      const { html, problems } = render(language, average(one(rows)), { labels: "share" });
+      expect(html).toContain(`<figure aria-label="${label}"`);
+      expect(drawn.at(-1)).toMatchObject({ series: [{ labelShows: "name" }] });
+      expect(problems).toEqual([]);
+    }
+    drawn.length = 0;
+    render("es", one(rows), { labels: "share" });
+    expect(drawn.at(-1)).toMatchObject({ series: [{ labelShows: "share" }] });
+  });
+
+  it("says how many are not drawn, in both languages", () => {
+    const many = average(one([...rows, ["Feria", "50"]]));
+    const es = render("es", many, { maxItems: 3 });
+    expect(es.text).not.toContain("Otros");
+    expect(es.text).toContain("2 más no se dibujan: esta cifra no se puede juntar.");
+    const en = render("en", many, { maxItems: 3 });
+    expect(en.text).toContain("2 more are not drawn: this figure can’t be put together.");
+    expect([...es.problems, ...en.problems]).toEqual([]);
+  });
+
+  it("gives the layer the area of a group and the figure it says", () => {
+    const main = average(
+      two([
+        ["Norte", "Tienda", "600"],
+        ["Norte", "Web", "300"],
+      ]),
+    );
+    const groups: WidgetResult = {
+      ...main,
+      columns: main.columns.filter((column) => column.name !== "canal"),
+      rows: [["Norte", "450"]],
+      slots: { category: ["zona"], value: ["ventas"] },
+    };
+    const whole = {
+      ...groups,
+      columns: groups.columns.slice(1),
+      rows: [["430"]],
+      slots: { value: ["ventas"] },
+    };
+    const model = readTreemap({ main, extra: {}, wholes: { whole, groups } }, 30);
+    const option = treemapOption(
+      model,
+      { groups: ["Norte"], leaves: [["Tienda", "Web"]] },
+      { label: "Ventas", value: "Valor" },
+      "value",
+      MONEY,
+    );
+    expect(option.series[0]).toMatchObject({
+      wholeValue: 430,
+      data: [{ name: "Norte", value: [900, 450] }],
+    });
+    expect(() => checkChartOption(option)).not.toThrow();
   });
 });

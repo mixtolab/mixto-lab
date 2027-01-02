@@ -23,7 +23,12 @@ import {
   validatePage,
 } from "@mixto/core";
 import type { FormatEnvironment, FormatReason } from "@mixto/core/format";
-import { areasOf, type WidgetCategory, type WidgetVersion } from "./manifest";
+import {
+  areasOf,
+  type WholesDeclaration,
+  type WidgetCategory,
+  type WidgetVersion,
+} from "./manifest";
 import {
   checkWidgets,
   culprits,
@@ -173,6 +178,12 @@ export interface WidgetData {
   readonly main: WidgetResult;
   /** The additional shapes (`data.extra`), by their name. */
   readonly extra: Readonly<Record<string, WidgetResult>>;
+  /**
+   * What the source says of the wholes the type declares (`DataDeclaration.wholes`, ADR 0403), by
+   * their name. Only those that adding up the rows may not give. `null`: it was asked and could not be
+   * known, and no figure goes in its place.
+   */
+  readonly wholes?: Readonly<Record<string, WidgetResult | null>> | undefined;
 }
 
 /** The workspace settings with which data is written. They are plain data. */
@@ -333,6 +344,8 @@ export type PreparedWidget =
       readonly category: WidgetCategory;
       /** Its options ask for a cell without a card (`plainWhen`, ADR 0311). */
       readonly plain?: boolean | undefined;
+      /** The wholes its type may need from the source (ADR 0403). */
+      readonly wholes?: WholesDeclaration | undefined;
     }
   | {
       readonly status: "unavailable";
@@ -453,6 +466,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       areas: areasOf(version, options),
       category: definition.manifest.category,
       ...(goesPlain(version, options) ? { plain: true } : {}),
+      ...(version.data?.wholes ? { wholes: version.data.wholes } : {}),
     };
   });
   return { ok: true, page, widgets: prepared, errors };

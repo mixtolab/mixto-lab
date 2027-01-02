@@ -3,6 +3,7 @@ import { type ChartOption, checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { canTotal } from "@mixto/widgets-kit/columns";
 import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
 import { type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
 import { NextIntlClientProvider } from "next-intl";
@@ -12,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ComboChart from "./component";
 import { widget } from "./index";
 import { readOptions } from "./options";
-import { partsFor, stripPlan } from "./plan";
+import { mainBars, partsFor, stripPlan } from "./plan";
 
 type Dict = Record<string, unknown>;
 type Language = "es" | "en";
@@ -294,6 +295,42 @@ describe("one made with version 3", () => {
         // Its names, and nothing new over them.
         expect(plain(html)).toMatch(/^Loans Late Dashed: [^.]*\.$/);
       }
+    }
+  });
+});
+
+describe("several bars looked at as one total (ADR 0403)", () => {
+  const bars = (aggs: readonly ("sum" | "avg")[]): WidgetResult => ({
+    ...main,
+    columns: [
+      { name: "branch", type: "text", role: "dimension" },
+      ...aggs.map((agg, at) => ({
+        name: `bar${at}`,
+        type: "integer" as const,
+        role: "measure" as const,
+        agg,
+      })),
+    ],
+    rows: [
+      ["Centre", 120, 7],
+      ["North", 80, 5],
+    ],
+    slots: { axis: ["branch"], bars: ["bar0", "bar1"], lines: [] },
+  });
+  const column = (aggs: readonly ("sum" | "avg")[]) => {
+    const given = bars(aggs);
+    const chosen = readOptions({ stacked: true });
+    const parts = partsFor(given, chosen, (name) => name).bars;
+    return mainBars(given, parts, chosen, null, () => true)?.own;
+  };
+
+  it("are added up over the rows only if each of them is", () => {
+    expect(column(["sum", "sum"])).toMatchObject({ column: { agg: "sum" }, values: [127, 85] });
+    for (const aggs of [
+      ["sum", "avg"],
+      ["avg", "sum"],
+    ] as const) {
+      expect(canTotal(column(aggs)?.column)).toBe(false);
     }
   });
 });

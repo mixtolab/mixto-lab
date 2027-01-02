@@ -65,6 +65,8 @@ export const widget: WidgetDefinition = {
           },
         },
         extra: {},
+        // What each bar is 100 % of, and what each series makes over all the bars (ADR 0403).
+        wholes: { bars: { category: 1 }, series: { series: 1 } },
       },
       // The click on a segment of a single row (ADR 0195 and 0205): its row and the field of its
       // measure.

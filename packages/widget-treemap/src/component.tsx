@@ -29,7 +29,7 @@ export default function Treemap({
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   const model = useMemo(
-    () => (data ? readTreemap(data.main, chosen.maxItems) : null),
+    () => (data ? readTreemap(data, chosen.maxItems) : null),
     [data, chosen.maxItems],
   );
   const others = shared("others");
@@ -52,7 +52,8 @@ export default function Treemap({
         ),
       },
       { value: shared("value"), label: columnLabel(model.valueColumn, null) },
-      chosen.labels,
+      // What does not add up to the whole has no share, and only its name is said (ADR 0403).
+      !model.adds && chosen.labels === "share" ? "name" : chosen.labels,
       chartShape(model.valueColumn, chosen, largest),
     );
   }, [model, write, others, shared, chosen]);
@@ -73,12 +74,17 @@ export default function Treemap({
       ) : (
         <WidgetChart
           option={option}
-          label={chartLabel(t("label"))}
+          label={chartLabel(t(model.adds ? "label" : "labelApart"))}
           locale={locale}
           format={format}
           onPick={onPick}
         />
       )}
+      {model.over > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsOver", { count: model.over })}
+        </p>
+      ) : null}
       {model.skipped > 0 ? (
         <p className="m-0 text-caption text-muted-foreground">
           {t("skipped", { count: model.skipped })}

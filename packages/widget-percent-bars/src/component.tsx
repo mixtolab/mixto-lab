@@ -52,7 +52,7 @@ export default function PercentBars({
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   const model = useMemo(
-    () => (data ? readPercentBars(data.main, chosen.maxCategories, chosen.maxSeries) : null),
+    () => (data ? readPercentBars(data, chosen.maxCategories, chosen.maxSeries) : null),
     [data, chosen.maxCategories, chosen.maxSeries],
   );
   const others = shared("others");
@@ -91,6 +91,9 @@ export default function PercentBars({
   if (mixed) {
     return <p className="m-0 text-body text-muted-foreground">{t("otherUnit")}</p>;
   }
+  if (model.apart && model.categories.length > 0) {
+    return <p className="m-0 text-body text-muted-foreground">{t("apart")}</p>;
+  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
@@ -108,6 +111,11 @@ export default function PercentBars({
           />
         </>
       )}
+      {model.over > 0 ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {shared("partsOver", { count: model.over })}
+        </p>
+      ) : null}
       {model.negatives > 0 ? (
         <p className="m-0 text-caption text-muted-foreground">
           {t("negatives", { count: model.negatives })}

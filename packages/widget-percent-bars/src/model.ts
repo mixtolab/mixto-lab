@@ -2,16 +2,20 @@
  * What the 100 % bars draw, read from the result. There are two ways of bringing the series: with
  * the `series` slot (a dimension: each of its values is a series, with the first measure) or
  * without it (each measure of `values` is a series). Rows that repeat category and series are added
- * up: a composition is additive. Only what is greater than zero composes; a negative value does not
- * enter and is counted in `negatives`, to say it. What goes past the cap of bars or series is
- * gathered into «Otros».
+ * up. Only what is greater than zero composes; a negative value does not enter and is counted in
+ * `negatives`, to say it. What goes past the cap of bars or series is gathered into «Otros».
+ *
+ * A bar is only 100 % of something if its parts add up to it (ADR 0403): with the series slot the
+ * source says so, and `apart` is that they do not. The bars past the cap are only gathered when the
+ * same series adds up over several bars; if not, they are counted in `over`.
  *
  * A segment is chosen (ADR 0205) only if a single row draws it: `rows` says which. A segment that
  * adds several rows, or one of «Otros», has no row to declare.
  */
-import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import type { WidgetColumn, WidgetData } from "@mixto/widgets";
 import { toNumber } from "@mixto/widgets-kit/numbers";
 import { capParts, cell, partKey, slotColumn, slotSize } from "@mixto/widgets-kit/parts";
+import { wholeOf } from "@mixto/widgets-kit/wholes";
 
 export interface Category {
   /** The dimension value; in the «Otros» bar it is not used. */
@@ -52,6 +56,10 @@ export interface PercentBarsModel {
   readonly series: readonly Series[];
   /** Negative values that entered no bar. */
   readonly negatives: number;
+  /** The parts of a bar do not add up to it: there is no 100 % to draw. */
+  readonly apart: boolean;
+  /** The bars past the cap that are not drawn, because nothing tells their figure together. */
+  readonly over: number;
 }
 
 interface Sums {
@@ -66,14 +74,21 @@ interface Sums {
 }
 
 export function readPercentBars(
-  main: WidgetResult,
+  data: WidgetData,
   maxCategories: number,
   maxSeries: number,
 ): PercentBarsModel {
+  const { main } = data;
   const category = slotColumn(main, "category");
   const split = slotColumn(main, "series");
   const measures = Array.from({ length: slotSize(main, "values") }, (_, i) =>
     slotColumn(main, "values", i),
+  );
+  const divided = split.index >= 0;
+  /** What is drawn adds up over several bars: each series on its own. */
+  const by = divided ? "series" : null;
+  const gathers = (divided ? measures.slice(0, 1) : measures).every(
+    (_, position) => wholeOf(data, "series", "values", { by, position }).adds,
   );
   const categories = new Map<string, unknown>();
   const series = new Map<string, Sums>();
@@ -105,7 +120,7 @@ export function readPercentBars(
     const name = cell(row, category);
     const at = partKey(name);
     if (!categories.has(at)) categories.set(at, name);
-    if (split.index >= 0) {
+    if (divided) {
       const first = measures[0];
       const value = cell(row, split);
       if (first) {
@@ -129,7 +144,7 @@ export function readPercentBars(
       keys: [key],
     }),
   );
-  if (bars.over.length > 0) {
+  if (bars.over.length > 0 && gathers) {
     slots.push({ name: null, rest: true, keys: bars.over.map(([key]) => key) });
   }
   const valuesOf = (sums: readonly Sums[]) =>
@@ -176,5 +191,11 @@ export function readPercentBars(
     })),
     series: drawn,
     negatives,
+    // Two measures of the same row are what whoever built it puts side by side. Two rows of one bar
+    // are parts of it only if the source says the same of both together.
+    apart: divided
+      ? !wholeOf(data, "bars", "values", { by: "category" }).adds
+      : categories.size < main.rows.length && !gathers,
+    over: gathers ? 0 : bars.over.length,
   };
 }

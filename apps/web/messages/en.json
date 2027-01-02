@@ -2866,6 +2866,8 @@
       },
       "pickByPointer": "{chart}. Choose a point or a category with a click or a tap; not with the keyboard yet.",
       "others": "Other",
+      "whole": "{kind, select, total {Total} average {Average} min {Lowest} max {Highest} other {Overall}}",
+      "partsOver": "{count, plural, one {# more is not drawn: this figure can’t be put together.} other {# more are not drawn: this figure can’t be put together.}}",
       "value": "Value",
       "seriesNumber": "Series {number}",
       "trendSummary": "Trend from {from} to {to}, between {min} and {max}.",
@@ -3238,7 +3240,7 @@
     },
     "donut": {
       "label": "The parts of a whole",
-      "total": "Total",
+      "labelApart": "The figure of each part",
       "legend": "{value} · {share}",
       "skipped": "{count, plural, one {# row without a value above zero is not drawn.} other {# rows without a value above zero are not drawn.}}",
       "nothing": "No part is above zero."
@@ -3272,6 +3274,7 @@
     },
     "treemap": {
       "label": "The parts of a whole, as rectangles",
+      "labelApart": "The figure of each part, as rectangles",
       "skipped": "{count, plural, one {# row without a value above zero is not drawn.} other {# rows without a value above zero are not drawn.}}",
       "nothing": "No part is above zero."
     },
@@ -3292,7 +3295,8 @@
       "label": "The share of each series in each bar",
       "negatives": "{count, plural, one {# negative value is left out of every bar.} other {# negative values are left out of every bar.}}",
       "nothing": "There is no bar to draw.",
-      "otherUnit": "These measures are in different currencies or units: they do not add up to 100%."
+      "otherUnit": "These measures are in different currencies or units: they do not add up to 100%.",
+      "apart": "This figure doesn’t add up across its parts, so it doesn’t make 100%. Try the bar chart."
     },
     "tabs": {
       "label": "Tabs"

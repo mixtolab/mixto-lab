@@ -51,6 +51,8 @@ export const widget: WidgetDefinition = {
           },
         },
         extra: {},
+        // What each rectangle is a share of, and what each group says of its own (ADR 0403).
+        wholes: { whole: {}, groups: { category: 1 } },
       },
       // The click on a rectangle (ADR 0195 and 0205): its row and, as value, the value field.
       events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },

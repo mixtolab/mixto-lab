@@ -2866,6 +2866,8 @@
       },
       "pickByPointer": "{chart}. Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no.",
       "others": "Otros",
+      "whole": "{kind, select, total {Total} average {Promedio} min {Mínimo} max {Máximo} other {En conjunto}}",
+      "partsOver": "{count, plural, one {# más no se dibuja: esta cifra no se puede juntar.} other {# más no se dibujan: esta cifra no se puede juntar.}}",
       "value": "Valor",
       "seriesNumber": "Serie {number}",
       "trendSummary": "Tendencia de {from} a {to}, entre {min} y {max}.",
@@ -3238,7 +3240,7 @@
     },
     "donut": {
       "label": "Las partes de un total",
-      "total": "Total",
+      "labelApart": "La cifra de cada parte",
       "legend": "{value} · {share}",
       "skipped": "{count, plural, one {# fila sin un valor mayor que cero no se dibuja.} other {# filas sin un valor mayor que cero no se dibujan.}}",
       "nothing": "No hay ninguna parte mayor que cero."
@@ -3272,6 +3274,7 @@
     },
     "treemap": {
       "label": "Las partes de un total, en rectángulos",
+      "labelApart": "La cifra de cada parte, en rectángulos",
       "skipped": "{count, plural, one {# fila sin un valor mayor que cero no se dibuja.} other {# filas sin un valor mayor que cero no se dibujan.}}",
       "nothing": "No hay ninguna parte mayor que cero."
     },
@@ -3292,7 +3295,8 @@
       "label": "La parte de cada serie en cada barra",
       "negatives": "{count, plural, one {# valor negativo no entra a ninguna barra.} other {# valores negativos no entran a ninguna barra.}}",
       "nothing": "No hay ninguna barra que dibujar.",
-      "otherUnit": "Estas medidas están en monedas o unidades distintas: no hacen un 100 %."
+      "otherUnit": "Estas medidas están en monedas o unidades distintas: no hacen un 100 %.",
+      "apart": "Esta cifra no se suma entre sus partes: no hace un 100 %. Prueba con las barras."
     },
     "tabs": {
       "label": "Pestañas"

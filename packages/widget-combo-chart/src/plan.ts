@@ -5,7 +5,7 @@
  */
 import type { WidgetResult } from "@mixto/widgets";
 import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
-import { decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
+import { decimalsIn, stackColumn, toDecimals } from "@mixto/widgets-kit/columns";
 import type { Contrast, Measure } from "@mixto/widgets-kit/figures";
 import { measureOf } from "@mixto/widgets-kit/figures";
 import { barSample, lineSample, pointSample } from "@mixto/widgets-kit/legend";
@@ -133,7 +133,10 @@ export function mainBars(
   );
   return {
     part: null,
-    own: { column: all[0]?.column, values: sumOf(all.map((measure) => measure.values)) },
+    own: {
+      column: stackColumn(all.map(({ column }) => column)),
+      values: sumOf(all.map((measure) => measure.values)),
+    },
     contrast: one && bases.every((base) => base !== null) ? { ...one, values } : null,
   };
 }

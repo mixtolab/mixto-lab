@@ -23,6 +23,10 @@ export function slotSize(result: WidgetResult, slot: string): number {
   return result.slots[slot]?.length ?? 0;
 }
 
+/** How many parts the «rest» row of the engine gathers: as many as it cut, and not one. */
+export const gatheredIn = ({ rows, rowsBeforeLimit }: WidgetResult): number =>
+  Math.max(1, rowsBeforeLimit - (rows.length - 1));
+
 /** The value of a row in a column; `undefined` if the slot is not there. */
 export function cell(row: readonly unknown[], at: SlotColumn): unknown {
   return at.index < 0 ? undefined : row[at.index];

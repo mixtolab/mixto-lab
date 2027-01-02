@@ -164,7 +164,16 @@ export interface DataDeclaration {
   readonly compare: boolean;
   readonly slots: Readonly<Record<string, SlotDeclaration>>;
   readonly extra: Readonly<Record<string, ExtraDeclaration>>;
+  /**
+   * The wholes the rows of the widget are parts of (ADR 0403), by their name: how many fields of each
+   * slot still cut them. `{}` is the whole of everything. The server asks for them when adding up the
+   * rows may not give them, and they arrive in `WidgetData.wholes`. It does not go in the frozen
+   * copy: the document it admits is the same.
+   */
+  readonly wholes?: WholesDeclaration | undefined;
 }
+
+export type WholesDeclaration = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
 /** An event the widget emits: `interactions[].on` names it. */
 export interface EventDeclaration {
@@ -544,6 +553,9 @@ const versionSchema = z.strictObject({
           slots: slotsSchema,
         }),
       ),
+      wholes: z
+        .record(nameSchema, z.record(nameSchema, z.number().int().min(1).max(PAGE_SLOT_MAX_FIELDS)))
+        .optional(),
     })
     .nullable(),
   events: z.record(
@@ -680,6 +692,11 @@ export const WIDGET_DEFINITION_REASONS = [
    * type, an option that is not a list or a place that does not exist (ADR 0388).
    */
   "bad_alongside",
+  /**
+   * What cuts a whole (`wholes`) is not a slot of dimensions of the type, or asks for more fields
+   * than it takes (ADR 0403).
+   */
+  "bad_whole",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];
 export type DefinitionProblem = DocumentProblem<string>;
@@ -1820,6 +1837,7 @@ function optionSchemaProblems(
     }
   }
   out.push(...alongsideProblems(version.data, frozen, tree.paths, [...at, "data", "slots"]));
+  out.push(...wholesProblems(version.data, [...at, "data", "wholes"]));
   for (const [path, list] of Object.entries(values)) {
     const declared = Object.hasOwn(valueLabels, path) ? valueLabels[path] : undefined;
     for (const value of list) {
@@ -1874,6 +1892,20 @@ function alongsideProblems(
       ...wrong("places", (path) => paths.has(path)),
     ];
   });
+}
+
+/** What cuts each whole and does not fit the type. */
+function wholesProblems(data: unknown, at: readonly PropertyKey[]): DefinitionProblem[] {
+  const declared = versionSchema.shape.data.safeParse(data);
+  if (!declared.success || !declared.data?.wholes) return [];
+  const { slots, wholes } = declared.data;
+  return Object.entries(wholes).flatMap(([name, cuts]) =>
+    Object.entries(cuts).flatMap(([slot, fields]) => {
+      const cut = Object.hasOwn(slots, slot) ? slots[slot] : undefined;
+      const fits = cut !== undefined && !cut.roles.includes("measure") && fields <= cut.max;
+      return fits ? [] : [problem([...at, name, slot], "bad_whole")];
+    }),
+  );
 }
 
 /** A type that proposes itself has to be able to answer with what its question brings (ADR 0369). */

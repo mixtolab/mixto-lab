@@ -105,6 +105,16 @@ describe("el protocolo de datos", () => {
         formulas: [{ field: "margen", text: "[venta] - [costo]" }],
         emptyVariables: ["meta"],
       },
+      {
+        widget: "a",
+        status: "ok",
+        data: {
+          main: result([["Norte"]]),
+          extra: {},
+          wholes: { all: result([["12.23"]]), each: null },
+        },
+        stale: false,
+      },
       { widget: "a", status: "forbidden" },
       { widget: "a", status: "error", code: "source_error", sourceClass: "timeout" },
       { widget: "a", status: "error", code: "validation_failed", cause: "too_much_data" },
@@ -160,6 +170,11 @@ describe("el protocolo de datos", () => {
         widget: "a",
         status: "ok",
         data: { main: { ...result([]), rows: [1] }, extra: {} },
+      }),
+      JSON.stringify({
+        widget: "a",
+        status: "ok",
+        data: { main: result([]), extra: {}, wholes: { all: { rows: [] } } },
       }),
     ];
     expect(bad.map(parsePart)).toEqual(bad.map(() => null));

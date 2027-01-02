@@ -236,6 +236,23 @@ const CASES: readonly Case[] = [
       ],
     }),
   ),
+  ...(
+    [
+      ["a slot that does not exist", "goal", 1],
+      ["a slot of measures", "value", 1],
+    ] as const
+  ).map(
+    ([name, slot, fields]): Case => ({
+      rule: "bad_whole",
+      name: `a whole that is cut by ${name} (ADR 0403)`,
+      definition: () => {
+        const data = kpiCard.versions[1]?.data;
+        if (!data) throw new Error("kpi-card has data");
+        return patchVersion(kpiCard, 1, { data: { ...data, wholes: { all: { [slot]: fields } } } });
+      },
+      problems: [{ path: `/versions/1/data/wholes/all/${slot}`, reason: "bad_whole" }],
+    }),
+  ),
   {
     rule: "option_out_of_panel",
     name: "an option nobody would find on screen (ADR 0329)",

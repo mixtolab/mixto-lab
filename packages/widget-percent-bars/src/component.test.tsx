@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
-import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import type { WidgetData, WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -113,6 +113,8 @@ const measures = (labels: readonly (string | undefined)[]): WidgetResult => ({
   rowsBeforeLimit: 2,
   truncated: false,
 });
+const alone = (main: WidgetResult): WidgetData => ({ main, extra: {} });
+
 describe("las barras al 100 %", () => {
   it("dibuja la figura con la leyenda de sus series y dice lo negativo, en es y en en", () => {
     const es = render("es", result(rows));
@@ -139,7 +141,7 @@ describe("las barras al 100 %", () => {
   });
 
   it("su opción la acepta la capa: una pila de valores que la capa dibuja en partes, en las dos orientaciones", () => {
-    const model = readPercentBars(result(rows), 12, 6);
+    const model = readPercentBars(alone(result(rows)), 12, 6);
     for (const orientation of ["horizontal", "vertical"] as const) {
       for (const labels of [true, false]) {
         const option = percentBarsOption(
@@ -228,36 +230,42 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
     const cases = [
       // North with Web (one row) and Tienda (two rows that add up).
       readPercentBars(
-        result([
-          ["Norte", "Web", "10"],
-          ["Norte", "Tienda", "20"],
-          ["Norte", "Tienda", "30"],
-          ["Sur", "Web", "5"],
-          ["Sur", "Tienda", "5"],
-        ]),
+        alone(
+          result([
+            ["Norte", "Web", "10"],
+            ["Norte", "Tienda", "20"],
+            ["Norte", "Tienda", "30"],
+            ["Sur", "Web", "5"],
+            ["Sur", "Tienda", "5"],
+          ]),
+        ),
         12,
         6,
       ),
       // Cap of two series with three channels: Web and «Otros».
       readPercentBars(
-        result([
-          ["Norte", "Web", "10"],
-          ["Norte", "Tienda", "20"],
-          ["Norte", "Teléfono", "30"],
-          ["Sur", "Web", "10"],
-          ["Sur", "Tienda", "20"],
-          ["Sur", "Teléfono", "30"],
-        ]),
+        alone(
+          result([
+            ["Norte", "Web", "10"],
+            ["Norte", "Tienda", "20"],
+            ["Norte", "Teléfono", "30"],
+            ["Sur", "Web", "10"],
+            ["Sur", "Tienda", "20"],
+            ["Sur", "Teléfono", "30"],
+          ]),
+        ),
         12,
         2,
       ),
       // A channel that only exists in one zone.
       readPercentBars(
-        result([
-          ["Norte", "Web", "10"],
-          ["Sur", "Web", "10"],
-          ["Sur", "Tienda", "20"],
-        ]),
+        alone(
+          result([
+            ["Norte", "Web", "10"],
+            ["Sur", "Web", "10"],
+            ["Sur", "Tienda", "20"],
+          ]),
+        ),
         12,
         6,
       ),
@@ -276,7 +284,7 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
   });
 
   it("sin la ranura, cada serie manda el campo de su medida, y una categoría de una sola fila se elige", () => {
-    const model = readPercentBars(measures([]), 12, 6);
+    const model = readPercentBars(alone(measures([])), 12, 6);
     const { onPick, picked } = emitted(model, ["ventas_netas", "costo_total"]);
     onPick?.({ row: 1, series: 1 });
     onPick?.({ row: 0, series: 0 });
@@ -330,5 +338,23 @@ describe("las barras al 100 %: medidas en monedas o unidades distintas (ADR 0223
 
   it("en la misma unidad sí las dibuja", () => {
     expect(render("es", inUnits("kg", "kg")).html).toContain("<figure");
+  });
+});
+
+describe("the 100 % bars of what is not added up (ADR 0403)", () => {
+  const average: WidgetResult = {
+    ...result(rows),
+    columns: result(rows).columns.map((column) =>
+      column.role === "measure" ? { ...column, agg: "avg" as const } : column,
+    ),
+  };
+
+  it("say it and which chart serves, instead of drawing a 100 % that is not", () => {
+    const es = render("es", average);
+    expect(es.html).not.toContain("<figure");
+    expect(es.text).toContain("no hace un 100 %. Prueba con las barras.");
+    const en = render("en", average);
+    expect(en.text).toContain("it doesn’t make 100%. Try the bar chart.");
+    expect([...es.problems, ...en.problems]).toEqual([]);
   });
 });

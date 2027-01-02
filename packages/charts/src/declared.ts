@@ -39,6 +39,10 @@
  *   quadrants of a scatter).
  * - `series[i].labelShows`: what the label of each mark says, the value, the share or the name (ADR
  *   0204). `value-format.ts` writes it; here it is only removed for the library.
+ * - `series[i].wholeValue`, on a treemap: its parts do not add up to the whole (an average, ADR 0403).
+ *   Each rectangle brings its area and the figure it says (`value: [area, figure]`), and this is the
+ *   figure of the one around all of them, `null` if it is not known. `value-format.ts` writes them;
+ *   here it is only removed for the library, which would say the sum.
  * - `series[i].markLine.data[j].valueIs` (and in `markPoint`): whether the fixed value was put by a
  *   person or comes from a calculation. `value-format.ts` reads it to write it; here it is only
  *   removed for the library.
@@ -211,6 +215,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     halo: _drawnApart,
     spacer,
     labelShows: _written,
+    wholeValue: _said,
     shareStack: _drawn,
     ...rest
   } = series;

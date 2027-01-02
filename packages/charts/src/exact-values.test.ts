@@ -216,6 +216,52 @@ describe("un gráfico escrito en español", () => {
     expect(drawn).not.toContain("100,0_%");
   });
 
+  it("a group that is not the sum of its parts says its own figure, and nobody says the sum", () => {
+    const said = (figure: number | null, whole: number | null) => {
+      const option: ChartOption = {
+        tooltip: { trigger: "item", transitionDuration: 0 },
+        series: [
+          {
+            type: "treemap",
+            name: "Atraso",
+            wholeValue: whole,
+            data: [
+              {
+                name: "Norte",
+                value: [70, figure],
+                children: [
+                  { name: "Uno", value: [41, 41] },
+                  { name: "Dos", value: [29, 29] },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const settings = {
+        theme,
+        option,
+        values: values("es"),
+        language: "es",
+        motion: false,
+      } as const;
+      const { chart, handle } = openChart(null, settings, SVG_SURFACE);
+      // The one around all of them, whose value the library adds up by itself, and then the group.
+      const tips = [0, 1, 2].map((dataIndex) => {
+        chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex });
+        return [...texts([svgOf(chart)])];
+      });
+      handle.dispose();
+      return tips;
+    };
+    const [around, group, leaf] = said(36.5, 34.25);
+    expect(around).toContain("34,25");
+    expect(group).toContain("36,5");
+    expect(leaf?.filter((text) => text === "41")).toHaveLength(1);
+    for (const tip of [...said(36.5, 34.25), ...said(null, null)]) expect(tip).not.toContain("70");
+    for (const tip of said(null, null).slice(0, 2)) expect(tip).toContain("missing");
+  });
+
   it("la escala de un mapa de calor se escribe con la función y sin las cifras del cursor", () => {
     const drawn = draw({
       tooltip: { transitionDuration: 0 },

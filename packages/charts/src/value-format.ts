@@ -387,8 +387,18 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       return (params: Dict) => written(pick(params, valueDim, valueDim === "x" ? 0 : 1));
     };
 
+    /**
+     * A rectangle may bring its area and, apart, the figure it says: the parts of an average do not
+     * add up to it (ADR 0403). Then a bare number is what the library added up for the rectangle
+     * around all of them, and in its place goes the figure the option gives for it.
+     */
+    const toldApart = raw.wholeValue !== undefined;
+    const figureIn = (value: unknown): unknown =>
+      toldApart ? (Array.isArray(value) ? value[1] : raw.wholeValue) : value;
+
     /** The parts of a value that arrives whole, without knowing which dimension each one is of. */
     const parts = (value: unknown): string[] => {
+      if (toldApart) return [own(figureIn(value) ?? null)];
       if (!Array.isArray(value)) return [own(value)];
       if (value.length === 1) return [own(value[0])];
       if (pair) return value.map((part, i) => (i === 0 ? x.write(part) : own(part)));
@@ -406,6 +416,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       if (realValues) return [own(realValues[index])];
       const said = unplaced(index);
       if (said !== null) return [said];
+      if (toldApart) return parts(value);
       if (!Array.isArray(value)) return [own(value)];
       if (series.type === "heatmap" && cartesian) {
         const name = (axis: Axis, part: unknown) =>
@@ -475,7 +486,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     const named = (params: Dict) => (typeof params.name === "string" ? params.name : "");
     /** The name of a node and, if it has one, its value. */
     const nameAndValue = (separator: string) => (params: Dict) => {
-      const value = Array.isArray(params.value) ? params.value[0] : params.value;
+      const figure = figureIn(params.value);
+      const value = Array.isArray(figure) ? figure[0] : figure;
       const has = typeof value === "number" && Number.isFinite(value);
       return has ? `${named(params)}${separator}${own(value)}` : named(params);
     };

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
 import { tolerantFormatter, type ValueFormat } from "@mixto/core/format";
-import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import type { WidgetData, WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -46,13 +46,14 @@ function render(
   main: WidgetResult,
   options: unknown = {},
   interactions?: WidgetInteractions,
+  wholes?: WidgetData["wholes"],
 ) {
   const problems: string[] = [];
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "donut",
     options,
-    data: { main, extra: {} },
+    data: { main, extra: {}, ...(wholes ? { wholes } : {}) },
     locale: language,
     format: {
       environment: ENVIRONMENT,
@@ -157,7 +158,7 @@ describe("la dona", () => {
   });
 
   it("su opción la acepta la capa: datos y disposición, sin estilo ni formateadores", () => {
-    const model = readDonut(result(rows), 8);
+    const model = readDonut({ main: result(rows), extra: {} }, 8);
     for (const shape of ["donut", "pie"] as const) {
       const option = donutOption(model, ["Tienda", "Web", "Teléfono"], "ventas", shape, {
         kind: "currency",
@@ -241,5 +242,48 @@ describe("la dona: el nombre del gráfico dice cómo se elige (ADR 0205)", () =>
     );
     expect(label("en")).toMatch(/not with the keyboard yet\.$/);
     expect(render("es", result(rows)).html).not.toContain("Se elige");
+  });
+});
+
+describe("the donut of what is not added up (ADR 0403)", () => {
+  const average: WidgetResult = {
+    ...result(rows),
+    columns: result(rows).columns.map((column) =>
+      column.role === "measure" ? { ...column, agg: "avg" as const } : column,
+    ),
+  };
+  const whole: WidgetResult = {
+    ...average,
+    columns: average.columns.slice(1),
+    rows: [["420"]],
+    slots: { value: ["ventas"] },
+  };
+
+  it("says the average of everything in the middle, and no share", () => {
+    for (const [language, word, label] of [
+      ["es", "Promedio", "La cifra de cada parte"],
+      ["en", "Average", "The figure of each part"],
+    ] as const) {
+      const { html, text, problems } = render(language, average, {}, undefined, { whole });
+      expect(html).toContain(`<figure aria-label="${label}"`);
+      expect(text).toContain(`420 € ${word}`);
+      expect(text).toContain("Tienda 600 €");
+      expect(text).not.toContain("%");
+      expect(text).not.toContain("1000 €");
+      expect(problems).toEqual([]);
+    }
+  });
+
+  it("keeps the name whoever builds the page gave it", () => {
+    const { text } = render("es", average, { totalLabel: "Por venta" }, undefined, { whole });
+    expect(text).toContain("420 € Por venta");
+  });
+
+  it("leaves the middle empty when the source gave no figure, and says what is not drawn", () => {
+    const es = render("es", average, { maxSlices: 2 }, undefined, { whole: null });
+    expect(es.text).not.toContain("Promedio");
+    expect(es.text).not.toContain("Otros");
+    expect(es.text).toContain("2 más no se dibujan: esta cifra no se puede juntar.");
+    expect(es.problems).toEqual([]);
   });
 });

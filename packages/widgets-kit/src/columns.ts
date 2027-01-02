@@ -155,6 +155,19 @@ export const canGather = (column: WidgetColumn | undefined): boolean =>
 export const canTotal = (column: WidgetColumn | undefined): boolean =>
   column?.agg !== undefined && GATHER[column.agg] === add;
 
+/**
+ * The column a stack is written with: that of its first part, which says the currency and the decimals.
+ * If one of its parts is not added up over several rows, neither is the stack, whatever the first is.
+ */
+export function stackColumn(
+  columns: readonly (WidgetColumn | undefined)[],
+): WidgetColumn | undefined {
+  const [first] = columns;
+  if (first === undefined || columns.every(canTotal)) return first;
+  const { agg: _agg, ...alone } = first;
+  return alone;
+}
+
 const within = <T>(values: readonly T[], { from, to }: ColumnGroup) => values.slice(from, to + 1);
 
 /**

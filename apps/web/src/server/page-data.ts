@@ -69,7 +69,7 @@ import {
   type ShapedResult,
   type ShapeRequest,
 } from "@mixto/query";
-import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import type { WholesDeclaration, WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -96,7 +96,16 @@ import {
 } from "./query-run";
 import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
+import {
+  aggregationOf,
+  type CutQuestion,
+  modelWholes,
+  shapeWholes,
+  type WidgetWholes,
+} from "./wholes";
 import { widgetFormulas } from "./widget-formulas";
+
+export type { WidgetWholes } from "./wholes";
 
 /**
  * The longest the name of a variable in the request can be. A declared one is shorter
@@ -328,7 +337,11 @@ export function optionFields(options: unknown): string[] {
  * What the data of a widget depend on, besides the values of its variables: two drafts with the same
  * one ask for the same, and moving a widget or renaming it does not read its data again (ADR 0329).
  */
-export function dataFingerprint(page: Page, widget: PageWidget): string {
+export function dataFingerprint(
+  page: Page,
+  widget: PageWidget,
+  wholes?: WholesDeclaration | undefined,
+): string {
   const { data, modelData } = widget;
   const asked = canonical([
     data,
@@ -339,6 +352,7 @@ export function dataFingerprint(page: Page, widget: PageWidget): string {
     modelData && questionColumns(page, modelData),
     widgetDataVariables(widget).map((name) => page.variables[name]),
     [...pointFields(widget), ...optionFields(widget.options)].sort(),
+    ...(wholes === undefined ? [] : [wholes]),
   ]);
   return createHash("sha256").update(asked).digest("base64url");
 }
@@ -369,11 +383,13 @@ function shapeRequest(
   };
 }
 
-/** What a widget asks for: its main shape and its additional ones, each with its key in the group. */
+/** What a widget asks for: its main shape, its additional ones and its wholes, by key in the group. */
 interface Ask {
   readonly widget: string;
   readonly main: string;
   readonly extra: ReadonlyMap<string, string>;
+  /** What the rows of its main shape may not give added up (ADR 0403). */
+  readonly wholes: ReadonlyMap<string, string>;
 }
 
 export interface Group {
@@ -392,6 +408,10 @@ export function groupWidgets(
   datasets: Page["datasets"],
   params: Record<string, unknown>,
   variables: Variables = {},
+  needed: {
+    readonly wholes?: WidgetWholes | undefined;
+    readonly fields?: ShapeContext["fields"];
+  } = {},
 ): Group[] {
   const groups = new Map<string, Group>();
   for (const widget of widgets) {
@@ -435,16 +455,24 @@ export function groupWidgets(
       return shapeKey;
     };
     const at = `/widgets/${widget.id}/data`;
-    const main = add(
-      shapeRequest(data, [...pointFields(widget), ...optionFields(widget.options)]),
-      data.compare,
-      `${at}/compare`,
-    );
+    const request = shapeRequest(data, [...pointFields(widget), ...optionFields(widget.options)]);
+    const main = add(request, data.compare, `${at}/compare`);
     const extra = new Map<string, string>();
     for (const [name, result] of Object.entries(data.extra ?? {})) {
       extra.set(name, add(shapeRequest(result, []), result.compare, `${at}/extra/${name}/compare`));
     }
-    group.asks.push({ widget: widget.id, main, extra });
+    const asked = shapeWholes(
+      request,
+      needed.wholes?.get(widget.id) ?? {},
+      columnAggregations(request, []),
+      needed.fields,
+    );
+    group.asks.push({
+      widget: widget.id,
+      main,
+      extra,
+      wholes: new Map([...asked].map(([name, whole]) => [name, add(whole, undefined, at)])),
+    });
   }
   return [...groups.values()];
 }
@@ -535,9 +563,12 @@ type ModelBinding = NonNullable<PageWidget["modelData"]>;
 interface ModelAsk {
   readonly widget: string;
   readonly slots: ModelBinding["slots"];
+  /** What its rows may not give added up (ADR 0403): which ones, the published model says. */
+  readonly wholes?: WholesDeclaration | undefined;
 }
 
-type ModelWidgetQuestion = Readonly<Record<string, unknown>> & { readonly columns?: OwnColumns };
+type ModelWidgetQuestion = Readonly<Record<string, unknown>> &
+  CutQuestion & { readonly columns?: OwnColumns };
 
 export interface ModelGroup {
   readonly modelId: string;
@@ -579,6 +610,7 @@ export function groupModelWidgets(
   widgets: readonly PageWidget[],
   page: Pick<Page, "models" | "measures">,
   variables: Record<string, unknown>,
+  wholes: WidgetWholes = new Map(),
 ): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
   for (const widget of widgets) {
@@ -592,7 +624,12 @@ export function groupModelWidgets(
     const key = canonical([modelId, question]);
     const group = groups.get(key) ?? { modelId, question, asks: [] };
     groups.set(key, group);
-    group.asks.push({ widget: widget.id, slots: data.slots });
+    const needed = wholes.get(widget.id);
+    group.asks.push({
+      widget: widget.id,
+      slots: data.slots,
+      ...(needed === undefined ? {} : { wholes: needed }),
+    });
   }
   return [...groups.values()];
 }
@@ -662,6 +699,25 @@ export function modelResult(
     restRow: answer.restRow,
     rowsBeforeLimit: answer.rowsBeforeLimit,
     truncated: answer.notices.some((notice) => notice.code === "truncated"),
+  };
+}
+
+/**
+ * A whole, with how each measure puts its rows together: also one the model declares, which in the
+ * rows is only known by its name. With it a widget says «Average» or «Highest» and not «Total».
+ */
+function modelWhole(
+  model: DataModel,
+  answer: DataModelAnswer,
+  slots: ModelBinding["slots"],
+): WidgetResult {
+  const result = modelResult(model, answer, slots);
+  return {
+    ...result,
+    columns: result.columns.map((column) => {
+      const agg = column.role === "measure" ? aggregationOf(model, column.name) : undefined;
+      return agg === undefined ? column : { ...column, agg };
+    }),
   };
 }
 
@@ -789,6 +845,11 @@ function partsOf(
       extra[name] = toWidgetResult(key, got.result);
       shaped.push({ request: group.shapes.get(key), result: got.result });
     }
+    // One that could not be calculated leaves the widget without its figure, never with another one.
+    const wholes = [...ask.wholes].map(([name, key]) => {
+      const got = outcome(key);
+      return [name, got.ok ? toWidgetResult(key, got.result) : null] as const;
+    });
     const mainWithheld = withheld.get(ask.main);
     const extraWithheld = Object.fromEntries(
       [...ask.extra].flatMap(([name, key]) => {
@@ -799,7 +860,11 @@ function partsOf(
     return {
       widget: ask.widget,
       status: "ok",
-      data: { main: toWidgetResult(ask.main, main.result), extra },
+      data: {
+        main: toWidgetResult(ask.main, main.result),
+        extra,
+        ...(wholes.length === 0 ? {} : { wholes: Object.fromEntries(wholes) }),
+      },
       ...remarksOf(shaped),
       ...(mainWithheld === undefined && Object.keys(extraWithheld).length === 0
         ? {}
@@ -865,8 +930,12 @@ async function* serve(
   });
   const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
-  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param, variables);
-  const modelGroups = groupModelWidgets(open.widgets, open.page.document, values.shape);
+  const forAgent = options.reader === "agent";
+  // An agent does not get them: with the whole and its parts it would work out what it was not given.
+  const wholes = forAgent ? undefined : open.page.wholes;
+  const { datasets } = open.page.document;
+  const groups = groupWidgets(open.widgets, datasets, values.param, variables, { wholes, fields });
+  const modelGroups = groupModelWidgets(open.widgets, open.page.document, values.shape, wholes);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
   const failureOf = (error: unknown, context: Record<string, string>): AppError => {
@@ -910,7 +979,6 @@ async function* serve(
     );
   };
 
-  const forAgent = options.reader === "agent";
   const agentReadsRows = async (datasetId: string) =>
     (await agentOutputOf(deps, { workspaceId, datasetId })).level === "rows";
 
@@ -1049,25 +1117,60 @@ async function* serve(
     }
   };
 
+  const askModel = (modelId: string, question: ModelWidgetQuestion) =>
+    askDataModel(deps, actor, workspaceId, {
+      modelId,
+      question,
+      origin: forAgent ? "agent" : "page",
+      page: { pageId: open.page.view.id },
+      unasked: options.unasked,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+
+  /** The wholes of the widgets of a group, one question after the other: each one takes a turn. */
+  const wholesOf = async (group: ModelGroup, model: DataModel) => {
+    const answers = new Map<string, Awaited<ReturnType<typeof askModel>> | null>();
+    const found = new Map<ModelAsk, Record<string, WidgetResult | null>>();
+    for (const ask of group.asks) {
+      const wanted = modelWholes(model, group.question, ask.slots, ask.wholes ?? {});
+      const own: Record<string, WidgetResult | null> = {};
+      for (const { name, question, slots } of wanted) {
+        const key = canonical(question);
+        try {
+          if (!answers.has(key)) answers.set(key, await askModel(group.modelId, question));
+          const got = answers.get(key);
+          own[name] = got ? modelWhole(got.model, got.answer, slots) : null;
+        } catch (error) {
+          // What nobody asked for and is not kept is calculated when the person asks for it.
+          if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
+          failureOf(error, { modelId: group.modelId });
+          answers.set(key, null);
+          own[name] = null;
+        }
+      }
+      if (wanted.length > 0) found.set(ask, own);
+    }
+    return found;
+  };
+
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model, saved, asOf } = await askDataModel(deps, actor, workspaceId, {
-        modelId: group.modelId,
-        question: group.question,
-        origin: forAgent ? "agent" : "page",
-        page: { pageId: open.page.view.id },
-        unasked: options.unasked,
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-      });
+      const { answer, model, saved, asOf } = await askModel(group.modelId, group.question);
+      const found = await wholesOf(group, model);
       const notices = [...new Set(answer.notices.map((notice) => notice.code))].filter(
         (code) => code !== "truncated",
       );
       return group.asks.map((ask) => {
+        const own = found.get(ask);
         try {
           return {
             widget: ask.widget,
             status: "ok",
-            data: { main: modelResult(model, answer, ask.slots), extra: {} },
+            data: {
+              main: modelResult(model, answer, ask.slots),
+              extra: {},
+              ...(own === undefined ? {} : { wholes: own }),
+            },
             ...(saved?.late === true ? { stale: true } : {}),
             ...(asOf === null ? {} : { asOf: asOf.toISOString() }),
             ...(notices.length === 0 ? {} : { notices }),

@@ -121,6 +121,7 @@ const REACH_PATH = /^[xy]Axis(?:\[\d+\])?\.reach$/;
 export const LABEL_SHOWS = ["value", "share", "name"] as const;
 export type LabelShows = (typeof LABEL_SHOWS)[number];
 const LABEL_SHOWS_PATH = /^series\[\d+\]\.labelShows$/;
+const WHOLE_VALUE_PATH = /^series\[\d+\]\.wholeValue$/;
 /**
  * What each module accepts. A rectangle is part of the root of the tree; a segment of a stacked
  * bar, of its stack in that category (that is why it asks for `stack`). A bar has no name other
@@ -401,6 +402,13 @@ function walk(value: unknown, path: string, depth: number): void {
       }
       continue;
     }
+    if (key === "wholeValue") {
+      if (!WHOLE_VALUE_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (inner !== null && !Number.isFinite(inner)) {
+        throw new ChartOptionError(here, "is a number, or null if it is not known");
+      }
+      continue;
+    }
     if (FORMATTING_KEY.test(key)) {
       throw new ChartOptionError(here, "values are written by the layer: declare a valueFormat");
     }
@@ -472,6 +480,14 @@ function unpartableNode(nodes: unknown, path: string): string | null {
  */
 function checkLabelShows(series: Series, path: string): void {
   const says = series.labelShows;
+  if (series.wholeValue !== undefined) {
+    if (series.type !== "treemap") {
+      throw new ChartOptionError(`${path}.wholeValue`, "goes on a treemap");
+    }
+    if (says === "share") {
+      throw new ChartOptionError(`${path}.labelShows`, "there is no share of what is not a sum");
+    }
+  }
   if (says === undefined) return;
   const accepted = LABEL_SHOWS_BY_TYPE[series.type];
   if (!accepted || !among(accepted, says)) {
