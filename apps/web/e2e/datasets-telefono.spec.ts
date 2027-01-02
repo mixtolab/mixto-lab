@@ -67,8 +67,11 @@ test("teléfono (390 px): una tabla, su historia, el aviso de cambio y una colum
   const frase = page.getByRole("region", { name: "De dónde sale esta tabla" });
   await expect(frase).toBeVisible();
   const ultimo = wayTo(page, "values");
-  await ultimo.evaluate((element) => element.scrollIntoView({ inline: "center" }));
-  await expect(ultimo).toBeInViewport({ ratio: 1 });
+  // What goes before it is still arriving, and it moves what comes after.
+  await expect(async () => {
+    await ultimo.evaluate((element) => element.scrollIntoView({ inline: "center" }));
+    await expect(ultimo).toBeInViewport({ ratio: 1, timeout: 500 });
+  }).toPass();
   await sinDesbordeHorizontal(page, "frase de la tabla");
 
   // Run the query: its rows are seen under it.

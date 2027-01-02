@@ -300,6 +300,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
                 ...(data.before === undefined ? {} : { before: data.before }),
                 trend: trendOf(data),
                 totals: totalsOf(data, version.panel),
+                ...(data.wholes === undefined ? {} : { wholes: Object.keys(data.wholes) }),
                 asked: askedBy(version, optionSchema),
               },
         sizes: {

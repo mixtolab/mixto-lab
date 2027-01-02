@@ -39,7 +39,7 @@ import {
 } from "@mixto/widgets-kit/plot-columns";
 import { type Finding, Told } from "@mixto/widgets-kit/told";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { BarPlace, RankingOptions } from "./options";
 import { byChange, type Entry, type Ranking, rankingOf } from "./ranked";
 
@@ -91,10 +91,12 @@ const OVER: Readonly<Record<BarPlace, string>> = {
 const WRITTEN = "numeric whitespace-nowrap p-0 pl-5 text-right";
 const FIGURE = `${WRITTEN} row-start-1`;
 /**
- * With long figures, in a narrow cell the change goes under the value: beside it, the names would be
- * left without room and would break in the middle of a word.
+ * In a narrow cell the change goes under the value when beside it the names would be left without room
+ * and would break in the middle of a word. Until the cell is seen, by how long its figures are.
  */
 const LONG = 14;
+/** How many of the longest texts are measured: with other letters, the one with more may be narrower. */
+const TRIED = 3;
 const PLACED = {
   beside: {
     value: "",
@@ -112,6 +114,7 @@ const PLACED = {
 /** What only goes when there is room for it. */
 const ROOMY = "hidden @cell-lg:block";
 const ROOMIER = "hidden @cell-xl:block";
+const NARROW_GONE = "@max-cell-lg:hidden";
 const HEIGHTS = { normal: "min-h-9", tight: "min-h-7" } as const;
 const SORT =
   "cursor-pointer whitespace-nowrap rounded-theme-small border-0 bg-transparent p-0 hover:text-foreground aria-pressed:font-emphasis aria-pressed:text-foreground max-md:min-h-touch";
@@ -121,6 +124,43 @@ const SORT =
  * short list.
  */
 const TO_THE_EDGE = "in-data-mx-cell:-mx-card in-data-mx-cell:-mb-card";
+
+const longestOf = (texts: readonly string[]): readonly string[] =>
+  [...new Set(texts)].toSorted((one, other) => other.length - one.length).slice(0, TRIED);
+
+/** Texts one over the other, which take as much as the widest. They are drawn, and nobody hears them. */
+function Widest({ texts, className }: { texts: readonly string[]; className: string }) {
+  return (
+    <span className={`grid ${className}`}>
+      {longestOf(texts).map((text) => (
+        <i key={text} data-text={text} className="not-italic before:content-[attr(data-text)]" />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Whether a line with its change beside the value fits without breaking a word: `null`, until it is
+ * seen. What it would take is drawn out of sight with the letter of the theme, and does not
+ * depend on how the lines are, so looking at it never moves it.
+ */
+function useFits() {
+  const line = useRef<HTMLDivElement>(null);
+  const [fits, setFits] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const needed = line.current;
+    const room = needed?.parentElement;
+    if (!needed || !room) return;
+    const measure = () => setFits(needed.offsetWidth <= room.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(needed);
+    observer.observe(room);
+    return () => observer.disconnect();
+  }, []);
+  return { line, fits };
+}
 
 type Lit = "half" | "below" | "mover" | "highest" | "lowest";
 
@@ -265,13 +305,13 @@ export function Lines({
   const measure = columnLabel(own.column, shared("value"));
   const against = contrast ? shared("versus", { value: contrast.name }) : "";
   const height = HEIGHTS[chosen.rowHeight];
-  const longest = Math.max(
-    ...shown.map(({ at: row }) => {
-      const change = percent ? say.change(own.values[row], contrast?.values[row]).main : "";
-      return say.value(own.values[row]).length + change.length;
-    }),
-  );
-  const placed = PLACED[percent && longest > LONG ? "under" : "beside"];
+  const written = shown.map(({ at: row }) => ({
+    value: say.value(own.values[row]),
+    change: percent ? say.change(own.values[row], contrast?.values[row]).main : "",
+  }));
+  const longest = Math.max(...written.map(({ value, change }) => value.length + change.length));
+  const { line, fits } = useFits();
+  const placed = PLACED[percent && !(fits ?? longest <= LONG) ? "under" : "beside"];
   const named = `${NAME[chosen.barPlace]} ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]} ${placed.all}`;
 
   const mark = (entry: Entry): ReactNode => {
@@ -344,6 +384,7 @@ export function Lines({
   const unseen = [...hidden.map((entry) => entry.at), ...(rest === null ? [] : [rest])];
   const closes = chosen.showTotal && total !== null;
   const every = total === null ? null : summaryOf(own, contrast, "total");
+  const whole = every === null ? "" : say.value(every.value);
 
   return (
     <div className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${TO_THE_EDGE}`}>
@@ -379,6 +420,39 @@ export function Lines({
         </p>
       ) : null}
       <div className="@container min-w-0 pb-1.5">
+        {percent ? (
+          <div aria-hidden="true" className="invisible absolute inset-x-0 h-0 overflow-hidden">
+            <div ref={line} className="flex w-max px-card text-body">
+              {chosen.showPosition ? <i className="min-w-5" /> : null}
+              {moves ? <i className="min-w-6" /> : null}
+              <span
+                className={`flex gap-2 pr-3 ${INSET[chosen.barPlace][chosen.showPosition ? "placed" : "alone"]}`}
+              >
+                {shown.some((entry) => mark(entry) !== null) ? <i className="w-4" /> : null}
+                <Widest texts={shown.flatMap((entry) => nameOf(entry).split(/\s+/))} className="" />
+              </span>
+              <Widest
+                texts={[...written.map(({ value }) => value), ...(closes ? [whole] : [])]}
+                className={`${WRITTEN} font-emphasis`}
+              />
+              <Widest texts={written.map(({ change }) => change)} className={WRITTEN} />
+              {detail ? (
+                <Widest
+                  texts={shown.map(({ at: row }) => detail.text(row))}
+                  className={`${WRITTEN} ${NARROW_GONE}`}
+                />
+              ) : null}
+              {share ? (
+                <Widest
+                  texts={shown.map(({ value }) =>
+                    total === null ? "" : write.share((value ?? 0) / total),
+                  )}
+                  className={`${WRITTEN} ${NARROW_GONE}`}
+                />
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <table aria-label={t("label")} className={GRID} onPointerLeave={() => setPointed(null)}>
           <thead className="contents text-caption text-muted-foreground">
             <tr

@@ -1,6 +1,6 @@
 /** A widget of the document and what its options are worth: what the page says or its factory value. */
 import { isRecord } from "./document";
-import type { DocumentObject, EditorPanel } from "./model";
+import type { DocumentObject, EditorPanel, EditorWidgetType } from "./model";
 
 type Dict = Record<string, unknown>;
 
@@ -47,14 +47,16 @@ export function worthOf(
 export const isCompared = (widget: Dict | null): boolean => boundOf(widget).compare !== undefined;
 
 /**
- * Whether the widget brings that additional shape, or its panel can ask for it. One made from a model
- * can do neither: the question to a model has no additional shapes.
+ * Whether the widget brings that additional shape, or its panel can ask for it. The question to a
+ * model has no additional shapes: one made from it only has the wholes its type declares, which are
+ * asked for without anybody writing them (ADR 0463).
  */
 export function canBring(
   widget: Dict | null,
-  panel: EditorPanel | null | undefined,
+  { panel, data }: Pick<EditorWidgetType, "panel" | "data">,
   shape: string,
 ): boolean {
+  if (isRecord(widget?.modelData)) return data?.wholes?.includes(shape) === true;
   if (!isRecord(widget?.data)) return false;
   return (
     Object.hasOwn(record(widget.data.extra), shape) ||

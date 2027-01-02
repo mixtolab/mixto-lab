@@ -34,6 +34,7 @@ import {
   missingModelSlots,
 } from "@/lib/page-editor/model-widget";
 import { withAsked } from "@/lib/page-editor/option-shapes";
+import { canBring } from "@/lib/page-editor/widget-options";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import {
   createDataModel,
@@ -353,6 +354,34 @@ describe("la galería", () => {
     expect(options.find(({ option }) => option === "showLegend")?.when).toEqual([
       { option: "figures", is: ["axis"], or: { option: "horizontal", is: [false] } },
     ]);
+  });
+
+  it("offers over a model what its source gives without anybody writing it", () => {
+    const types = editorWidgetTypes(registry);
+    const table = types.find(({ type }) => type === "table");
+    if (!table) throw new Error("no table");
+    const [model, dataset] = [{ modelData: { slots: {} } }, { data: { slots: {} } }];
+    // The total of a model arrives by itself: whoever builds can take it off, name it and move it.
+    expect(canBring(model, table, "totals")).toBe(true);
+    expect(canBring(dataset, table, "totals")).toBe(true);
+    // Its history over time and its groups do not.
+    expect(canBring(model, table, "trend")).toBe(false);
+    expect(canBring(model, table, "groups")).toBe(false);
+    // What a widget draws when nobody touched anything has its control, over a model too.
+    const drawn = types.flatMap((type) =>
+      (type.data?.model === true ? (type.panel?.sections ?? []) : []).flatMap(({ options }) =>
+        options.flatMap(({ option, control, needs }) =>
+          needs?.true !== undefined &&
+          type.data?.wholes?.includes(needs.true) === true &&
+          "fallback" in control &&
+          control.fallback === true
+            ? [[`${type.type} ${option}`, canBring(model, type, needs.true)]]
+            : [],
+        ),
+      ),
+    );
+    expect(drawn).toContainEqual(["table showTotals", true]);
+    expect(drawn.filter(([, offered]) => !offered)).toEqual([]);
   });
 
   it("says with which slots filled an option does something, in itself or in its condition", () => {
