@@ -14,8 +14,10 @@ import {
   setLookBack,
   setSamePoint,
   setSetsAgainst,
+  setSetsDuring,
   setSetsSamePoint,
   setsAgainstOf,
+  setsDuringOf,
   setsStopAtSamePoint,
   settleSets,
   setWithin,
@@ -303,6 +305,48 @@ describe("in which other period its sets are looked at (ADR 0467)", () => {
       expect(off && asked(off).setsPeriod).not.toEqual(ofPage);
       expect(off && reads(off.widgets, "control_comparison")).toBe(false);
     }
+  });
+
+  it("one that stops following the days of the page is still of those of the page", () => {
+    const DAYS = { kind: "variable", name: "control_date_range" };
+    const document = within(add(add(overModel(), "control-date-range"), "control-comparison"));
+    expect(asked(document).setsPeriod).toEqual(ofPage);
+    const reach = (one: DocumentObject) => {
+      const [control] = filterControls(one).filter((each) => each.variable === DAYS.name);
+      if (!control) throw new Error("no control of days");
+      return filterTargets(one, control, CATALOG).find(({ id }) => id === "bar_chart");
+    };
+    expect(reach(document)).toMatchObject({ on: true });
+    const history = connect(document, DAYS.name, "bar_chart", false, CATALOG) ?? {};
+    expectValid(history);
+    expect(asked(history)).not.toHaveProperty("filters");
+    expect(asked(history).setsPeriod).toEqual({ during: DAYS, ...ofPage });
+    // Saying whose days they are filters none of its figures: it can be connected again.
+    expect(reach(history)).toMatchObject({ on: false, locked: false, match: true });
+    const back = connect(history, DAYS.name, "bar_chart", true, CATALOG) ?? {};
+    expectValid(back);
+    expect(asked(back).setsPeriod).toEqual(ofPage);
+  });
+
+  it("one that never followed them says the days of the others as soon as it looks at a set", () => {
+    let document = add(add(overModel(), "control-date-range"), "control-comparison");
+    document = connect(document, "control_date_range", "bar_chart", false, CATALOG) ?? {};
+    expect(asked(document)).not.toHaveProperty("setsPeriod");
+    document = within(document);
+    expectValid(document);
+    expect(setsDuringOf(widgetIn(document, "bar_chart"))).toBe("control_date_range");
+    // By hand, each half apart: taking one leaves the other.
+    const own = setSetsDuring(document, "bar_chart", null);
+    expect(asked(own).setsPeriod).toEqual(ofPage);
+    const alone = setSetsAgainst(document, "bar_chart", null);
+    expectValid(alone);
+    expect(asked(alone).setsPeriod).toEqual({
+      during: { kind: "variable", name: "control_date_range" },
+    });
+    expect(setsAgainstOf(widgetIn(alone, "bar_chart"))).toBeNull();
+    expect(asked(setSetsDuring(alone, "bar_chart", null))).not.toHaveProperty("setsPeriod");
+    const back = connect(alone, "control_comparison", "bar_chart", true, CATALOG) ?? {};
+    expect(asked(back).setsPeriod).toEqual(asked(document).setsPeriod);
   });
 
   it("a measure that is only of a set counts as much as the set of the widget", () => {

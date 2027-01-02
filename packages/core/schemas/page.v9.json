@@ -3413,6 +3413,24 @@
               "setsPeriod": {
                 "type": "object",
                 "properties": {
+                  "during": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "variable"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
                   "against": {
                     "oneOf": [
                       {
@@ -3513,9 +3531,6 @@
                     "const": "same_point"
                   }
                 },
-                "required": [
-                  "against"
-                ],
                 "additionalProperties": false
               }
             },

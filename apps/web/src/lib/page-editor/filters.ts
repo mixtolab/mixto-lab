@@ -25,7 +25,7 @@ import type {
   EditorParameter,
 } from "./model";
 import { bringing, cutColumns, looseAt, modelOf, pruneColumns } from "./own-columns";
-import { looksAtSets, periodAgainst, settledSets } from "./sets-period";
+import { looksAtSets, periodAgainst, settledDays, settledSets } from "./sets-period";
 
 export interface FilterCatalog {
   readonly datasets: readonly EditorDataset[];
@@ -347,8 +347,13 @@ function otherThanRules(widget: Record<string, unknown>): unknown {
         shape: put(record(result.shape), "filters", undefined),
       }))
     : undefined;
-  return [data, put(record(widget.modelData), "filters", undefined)];
+  // In which days its sets are looked at filters none of its figures (ADR 0467).
+  return [data, put(asksWithoutSets(widget), "filters", undefined)];
 }
+
+/** What it asks its model, without saying in which periods its sets are looked at. */
+const asksWithoutSets = (widget: Record<string, unknown>) =>
+  put(record(widget.modelData), "setsPeriod", undefined);
 
 /** The dimensions of a model that filter all the metrics a widget asks, and with which columns. */
 function modelCuts(model: EditorModel, measures: readonly unknown[]) {
@@ -549,9 +554,10 @@ function periodSaid(
   const compare = following(modelData.compare, variable, on, fallback);
   const next = compare === null ? modelData : { ...modelData, compare };
   if (on && compare !== null) return next;
-  const said = on
-    ? (next.setsPeriod ?? { against: fallback, until: "same_point" })
-    : next.setsPeriod;
+  const said =
+    on && periodAgainst(next.setsPeriod) === null
+      ? { ...record(next.setsPeriod), against: fallback, until: "same_point" }
+      : next.setsPeriod;
   const setsPeriod = following(said, variable, on, fallback);
   return setsPeriod === null ? next : { ...next, setsPeriod };
 }
@@ -592,7 +598,8 @@ export function filterTargets(
         },
       ];
     }
-    const on = reads(widget.data, control.variable) || reads(widget.modelData, control.variable);
+    const on =
+      reads(widget.data, control.variable) || reads(asksWithoutSets(widget), control.variable);
     if (control.kind === "set") {
       if (!offersSets(document, widget, control.variable, catalog)) return [];
       return [{ ...base, on, locked: false, match: true, choices: [], column: null, param: null }];
@@ -723,7 +730,8 @@ export function connectOperations(
       if (own) next.columns = { ...record(next.columns), [field]: own };
     }
     pruneColumns(next);
-    return [{ op: "widget.set", id: widgetId, path: "/modelData", value: next }];
+    const value = settledDays(widget.modelData, next, askedModel(document, widget, catalog));
+    return [{ op: "widget.set", id: widgetId, path: "/modelData", value }];
   }
   const next = eachResult(record(widget.data), (result) => {
     if (control.kind === "comparison") {

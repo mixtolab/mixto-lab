@@ -339,6 +339,13 @@ describe("a widget over a model is compared and looks at its sets (ADR 0430 and 
       [[`${at}/setsPeriod/against/name`, "wrong_variable_type"]],
     ],
     [
+      "sets looked at in the days of a variable that says none (ADR 0467)",
+      (data) => {
+        data.setsPeriod = { during: { kind: "variable", name: "universo" } };
+      },
+      [[`${at}/setsPeriod/during/name`, "wrong_variable_type"]],
+    ],
+    [
       "sets looked at against a measure, which is not a period",
       (data) => {
         data.setsPeriod = { against: { kind: "measure", field: "unidades" } };

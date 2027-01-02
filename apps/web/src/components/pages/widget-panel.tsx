@@ -31,8 +31,10 @@ import {
   setLookBack,
   setSamePoint,
   setSetsAgainst,
+  setSetsDuring,
   setSetsSamePoint,
   setsAgainstOf,
+  setsDuringOf,
   setsStopAtSamePoint,
   settleSets,
   setWithin,
@@ -63,7 +65,7 @@ import {
   widgetIn,
   worthOf,
 } from "@/lib/page-editor/edit-widget";
-import { filterControls } from "@/lib/page-editor/filters";
+import { type FilterControl, filterControls } from "@/lib/page-editor/filters";
 import { periodParameters } from "@/lib/page-editor/insert-widget";
 import type {
   DocumentObject,
@@ -79,7 +81,7 @@ import type {
 } from "@/lib/page-editor/model";
 import type { ModelChoice } from "@/lib/page-editor/model-widget";
 import { sourceOf } from "@/lib/page-editor/place-field";
-import { looksAtSets, periodAgainst } from "@/lib/page-editor/sets-period";
+import { daysFollowed, looksAtSets, periodAgainst } from "@/lib/page-editor/sets-period";
 import {
   type Area,
   areaOf,
@@ -920,10 +922,14 @@ const SHIFT_AMOUNT = {
 } as const;
 
 /** The controls of the page that say something of that kind, with the name whoever reads sees. */
-function sayingControls(document: DocumentObject, kind: "comparison" | "set") {
+function sayingControls(document: DocumentObject, kind: "comparison" | "set" | "days") {
   const variables = isDict(document.variables) ? document.variables : {};
+  const says = ({ kind: own, variable }: FilterControl) => {
+    const declared = variables[variable];
+    return kind === "days" ? isDict(declared) && declared.type === "date_range" : own === kind;
+  };
   return filterControls(document)
-    .filter((control) => control.kind === kind)
+    .filter(says)
     .map(({ variable, title }) => {
       const declared = variables[variable];
       const label = isDict(declared) && typeof declared.label === "string" ? declared.label : null;
@@ -1155,32 +1161,60 @@ function Comparing({
 }
 
 /**
- * In which other period its sets are looked at (ADR 0467): in the one it is compared with or, to speak of
- * the same ones as the rest of the page, in another.
+ * In which periods its sets are looked at (ADR 0467): in its days and in the ones it is compared with or,
+ * to speak of the same ones as the rest of the page, in others.
  */
 function WhoIsIn({ editing }: { editing: Editing }) {
   const { document, id, widget, model, change } = editing;
   const t = useTranslations("pages.panel");
   if (model === null || !looksAtSets(widget?.modelData, model)) return null;
   if (missingInModel(widget, model) === "date") return null;
+  const followed = daysFollowed(widget?.modelData, model);
+  const during = setsDuringOf(widget);
+  // Its own days are already those of that control: there is nothing to choose between them.
+  const days = sayingControls(document, "days").filter(({ name }) => name !== followed);
   return (
-    <AgainstFields
-      editing={editing}
-      label={t("setsPeriod")}
-      against={setsAgainstOf(widget)}
-      none={t(
-        periodAgainst(isDict(widget?.modelData) ? widget.modelData.compare : undefined) === null
-          ? "setsPeriodNone"
-          : "setsPeriodSame",
+    <>
+      {days.length === 0 && during === null ? null : (
+        <PanelSelect
+          label={t("setsDuring")}
+          value={during ?? ""}
+          options={[
+            ...(during === null || days.some(({ name }) => name === during)
+              ? []
+              : [{ value: during, label: t("otherComparison") }]),
+            {
+              value: "",
+              label: t(
+                missingInModel(widget, model) === "filter" ? "setsDuringAll" : "setsDuringOwn",
+              ),
+            },
+            ...days.map(({ name, label }) => ({
+              value: name,
+              label: t("whatControlSays", { name: label }),
+            })),
+          ]}
+          onChange={(name) => change(setSetsDuring(document, id, name === "" ? null : name))}
+        />
       )}
-      onChange={(next) => change(setSetsAgainst(document, id, next))}
-    >
-      <PanelSwitch
-        label={t("setsSamePoint")}
-        checked={setsStopAtSamePoint(widget)}
-        onChange={(on) => change(setSetsSamePoint(document, id, on))}
-      />
-    </AgainstFields>
+      <AgainstFields
+        editing={editing}
+        label={t("setsPeriod")}
+        against={setsAgainstOf(widget)}
+        none={t(
+          periodAgainst(isDict(widget?.modelData) ? widget.modelData.compare : undefined) === null
+            ? "setsPeriodNone"
+            : "setsPeriodSame",
+        )}
+        onChange={(next) => change(setSetsAgainst(document, id, next))}
+      >
+        <PanelSwitch
+          label={t("setsSamePoint")}
+          checked={setsStopAtSamePoint(widget)}
+          onChange={(on) => change(setSetsSamePoint(document, id, on))}
+        />
+      </AgainstFields>
+    </>
   );
 }
 

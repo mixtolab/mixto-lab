@@ -361,7 +361,7 @@ test("a query nobody ran is run before it is published, and its columns go with 
   await showQuery(page);
   await reemplazarConsulta(page, "select total from ventas");
   await publish(page);
-  const warning = page.getByRole("dialog", { name: es.publishImpact.title });
+  const warning = page.getByRole("alertdialog", { name: es.publishImpact.title });
   await expect(warning).toContainText("dia");
   await warning.getByRole("button", { name: es.publishImpact.cancel }).click();
   await expect(page.getByText("Publicada la versión 2")).toBeVisible();

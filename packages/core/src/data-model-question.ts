@@ -103,12 +103,14 @@ export const dataModelQuestionSchema = z.strictObject({
    */
   until: z.literal("same_point").nullable().default(null),
   /**
-   * In which other period the sets are looked at (ADR 0467), when it is not the one the figures are
-   * compared with: a figure nobody compares can still be of the stores open in both. `against: null`, in
-   * none. Without it, in the one of `compare`.
+   * In which periods the sets are looked at (ADR 0467), when they are not those of the figures: one nobody
+   * compares can still be of the stores open in both, and a whole history of those open this month.
+   * `during`, in which days; without it, in those of the question. `against: null`, in no other one.
+   * Without any of this, in the ones the figures are of and are compared with.
    */
   setsPeriod: z
     .strictObject({
+      during: z.array(scalar).min(2).max(2).nullable().default(null),
       against: comparisonSchema.nullable(),
       until: z.literal("same_point").nullable().default(null),
     })
@@ -256,7 +258,8 @@ export function validateDataModelQuestion(
   });
 
   if (question.compare && !model.time) bad(["compare"], "time_required");
-  if (question.setsPeriod?.against && !model.time) bad(["setsPeriod"], "time_required");
+  const { against, during } = question.setsPeriod ?? {};
+  if ((against || during) && !model.time) bad(["setsPeriod"], "time_required");
   if (question.before) {
     if (!model.time) bad(["before"], "time_required");
     // Each date would have two others: the one it is compared with, and those that came before it.
