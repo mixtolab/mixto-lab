@@ -152,6 +152,8 @@ export type EditorPanelOption = EditorPanelNames &
     readonly multiline?: boolean;
     /** A list whose order is seen: each one can be moved. */
     readonly ordered?: boolean;
+    /** Each one is an area of the container, with widgets inside: there is always one. */
+    readonly areas?: boolean;
   };
 
 /** A slot whose fields are configured one by one: the lines of a chart, or its bars. */
@@ -205,6 +207,13 @@ export interface EditorPanel {
   readonly asks?: readonly EditorAsk[];
 }
 
+/** The option with the areas of a container: what identifies each one and what it is called. */
+export interface EditorNamedAreas {
+  readonly option: string;
+  readonly key: string;
+  readonly label: string;
+}
+
 /** An installed widget type, with what is needed to add it to a page. */
 export interface EditorWidgetType {
   readonly type: string;
@@ -216,6 +225,8 @@ export interface EditorWidgetType {
   readonly icon?: string;
   /** The fixed areas of a container, where other widgets go; `null` for what is not one. */
   readonly areas?: readonly string[] | null;
+  /** A container whose areas are in an option, and whoever builds the page names them: the tabs. */
+  readonly areasFrom?: EditorNamedAreas | null;
   /** `null`: the type carries no data. */
   readonly data: {
     readonly required: boolean;

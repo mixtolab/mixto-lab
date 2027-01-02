@@ -3,7 +3,7 @@
  * together and in which order; which control each one gets comes from its schema, so a type never
  * draws a control and the editor never names a type.
  */
-import type { AGGREGATIONS } from "@mixto/core";
+import { type AGGREGATIONS, PAGE_NAME_PATTERN } from "@mixto/core";
 import type { LocalizedText } from "./manifest";
 
 /** A slot whose fields are configured one by one: each with its field and what is only its own. */
@@ -193,6 +193,11 @@ export interface PanelItemsControl {
   readonly kind: "items";
   readonly maximum: number | null;
   readonly fields: Readonly<Record<string, PanelValueControl>>;
+  /**
+   * What identifies each one, which whoever uses the panel does not see and the editor writes: a
+   * required text that has to be a name of the page (ADR 0436).
+   */
+  readonly identity?: string | undefined;
   /** Those there are while nobody has touched the list. */
   readonly fallback: readonly Readonly<Record<string, unknown>>[];
   /** What of each one is in turn a list: the rules of a column. Only one level down. */
@@ -298,6 +303,12 @@ export function panelControl(root: unknown, option: string): PanelControl | null
   return each === null ? null : { kind: "values", maximum: limit(node.maxItems), item: each };
 }
 
+const isIdentifier = (node: Dict, item: Dict, key: string): boolean =>
+  node.type === "string" &&
+  node.pattern === PAGE_NAME_PATTERN.source &&
+  Array.isArray(item.required) &&
+  item.required.includes(key);
+
 /** The control of a list whose items have several values; `nested`, some may be lists too. */
 function itemsControl(
   node: Dict,
@@ -307,6 +318,7 @@ function itemsControl(
 ): PanelItemsControl | null {
   const fields: Record<string, PanelValueControl> = {};
   const lists: Record<string, PanelItemsControl> = {};
+  let identity: string | undefined;
   for (const [key, inner] of Object.entries(isDict(item.properties) ? item.properties : {})) {
     const found = follow(inner);
     if (found === null) return null;
@@ -315,6 +327,10 @@ function itemsControl(
       const list = itemsControl(found, each, follow, false);
       if (list === null) return null;
       lists[key] = list;
+      continue;
+    }
+    if (identity === undefined && isIdentifier(found, item, key)) {
+      identity = key;
       continue;
     }
     const control = valueControl(found, follow);
@@ -326,6 +342,7 @@ function itemsControl(
     kind: "items",
     maximum: limit(node.maxItems),
     fields,
+    ...(identity === undefined ? {} : { identity }),
     fallback,
     ...(Object.keys(lists).length > 0 ? { lists } : {}),
   };

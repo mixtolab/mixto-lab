@@ -159,7 +159,7 @@ const operator = (type: unknown) =>
   type === "list" ? "in" : type === "date_range" ? "between" : "eq";
 
 /** Whether a node names the variable anywhere inside. */
-function reads(node: unknown, variable: string): boolean {
+export function reads(node: unknown, variable: string): boolean {
   if (node === null || typeof node !== "object") return false;
   if ("kind" in node && node.kind === "variable" && "name" in node) return node.name === variable;
   return Object.values(node).some((child) => reads(child, variable));

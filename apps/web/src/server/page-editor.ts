@@ -28,6 +28,7 @@ import type {
   EditorDataset,
   EditorModel,
   EditorNamed,
+  EditorNamedAreas,
   EditorPanel,
   EditorPanelOption,
   EditorTotals,
@@ -132,6 +133,16 @@ function alongsideOf(
   };
 }
 
+/** The option whoever builds the page names the areas of a container in, or `null` if there is none. */
+function namedAreas(version: WidgetVersion, schema: unknown): EditorNamedAreas | null {
+  const { areas } = version;
+  if (areas?.kind !== "option") return null;
+  const control = panelControl(schema, areas.option);
+  const fields = control?.kind === "items" ? Object.entries(control.fields) : [];
+  const named = fields.find(([, field]) => field.kind === "text");
+  return { option: areas.option, key: areas.key, label: named?.[0] ?? areas.key };
+}
+
 /** The panel a type declares, with the control and the names of each option (ADR 0329). */
 function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   const { panel } = version;
@@ -158,6 +169,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     empty: panel.empty?.[path] ?? null,
   });
   const lists = seriesLists(panel);
+  const areas = namedAreas(version, schema);
   const places = lists.flatMap((one) => one.places ?? []);
   const about = (path: string) => ({
     ofNumbers: panel.ofNumbers?.[path] ?? null,
@@ -189,6 +201,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
       add: panel.add?.[path] ?? null,
       multiline: panel.multiline?.includes(path) ?? false,
       ordered: panel.ordered?.includes(path) ?? false,
+      ...(areas?.option === path ? { areas: true as const } : {}),
       names: slotNamed(path),
       fields: fields.map(([name, field]) => {
         const at = `${path}.*.${name}`;
@@ -261,6 +274,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         category: manifest.category,
         icon: manifest.icon,
         areas: version.areas?.kind === "fixed" ? Object.keys(version.areas.names) : null,
+        areasFrom: namedAreas(version, optionSchema),
         data:
           data === null
             ? null

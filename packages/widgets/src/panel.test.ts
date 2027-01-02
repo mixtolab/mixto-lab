@@ -1,4 +1,5 @@
 /** What is configured on screen (ADR 0329): each option with the control its schema asks for. */
+import { PAGE_NAME_PATTERN } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -170,6 +171,23 @@ describe("the control of an option", () => {
       minimum: null,
     });
     expect(goals?.kind === "items" && goals.fields.label).toMatchObject({ required: false });
+  });
+
+  it("does not ask for what identifies each one: the editor writes it (ADR 0436)", () => {
+    const named = (key: object) =>
+      z.toJSONSchema(
+        z.strictObject({
+          rooms: z.array(z.strictObject({ key, label: z.string().min(1).max(40) } as never)).max(9),
+        }),
+        { io: "input", target: "draft-2020-12" },
+      );
+    const control = panelControl(named(z.string().regex(PAGE_NAME_PATTERN)), "rooms");
+    expect(control).toMatchObject({ kind: "items", identity: "key" });
+    expect(control?.kind === "items" ? Object.keys(control.fields) : []).toEqual(["label"]);
+    // One that may be left out, or with a form of its own, somebody has to write.
+    const loose = z.string().regex(PAGE_NAME_PATTERN).default("a");
+    expect(panelControl(named(loose), "rooms")).toBeNull();
+    expect(panelControl(named(z.string().regex(/^#/)), "rooms")).toBeNull();
   });
 
   it("is none for what cannot be changed with one: a reference, or what does not exist", () => {

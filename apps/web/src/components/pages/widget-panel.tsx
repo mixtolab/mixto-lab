@@ -69,6 +69,14 @@ import type {
 } from "@/lib/page-editor/model";
 import type { ModelChoice } from "@/lib/page-editor/model-widget";
 import { sourceOf } from "@/lib/page-editor/place-field";
+import {
+  type Area,
+  areaOf,
+  areasFor,
+  identified,
+  moveTo,
+  setAreas,
+} from "@/lib/page-editor/structure";
 import { drawTouched, touchTargets } from "@/lib/page-editor/touched-figure";
 import { useAppFormat } from "@/lib/use-format";
 import type { ViewVariable } from "@/lib/viewer/model";
@@ -106,6 +114,7 @@ interface Editing {
   readonly id: string;
   readonly widget: Dict;
   readonly type: EditorWidgetType;
+  readonly types: readonly EditorWidgetType[];
   readonly dataset: EditorDataset | null;
   readonly model: EditorModel | null;
   readonly choice: ModelChoice | null;
@@ -181,6 +190,7 @@ export function WidgetPanel({
     id,
     widget,
     type,
+    types,
     dataset,
     model,
     choice: modelChoiceOf(widget, model),
@@ -214,6 +224,7 @@ export function WidgetPanel({
               onChange={(rows) => onChange(setHeight(document, id, Number(rows)))}
             />
           ) : null}
+          {editing === null ? null : <PlaceField editing={editing} />}
         </Section>
         {control === undefined ? null : (
           <>
@@ -256,6 +267,44 @@ export function WidgetPanel({
         )}
       </div>
     </SidePanel>
+  );
+}
+
+/** On the page or in which area of a container: a tab. Only when there is where to choose from. */
+function PlaceField({
+  editing: { document, id, widget, types, local, change },
+}: {
+  editing: Editing;
+}) {
+  const t = useTranslations("pages.panel");
+  const areas = areasFor(document, id, types);
+  const now = areaOf(widget);
+  if (areas.length === 0) return null;
+  const key = ({ widget: container, area }: Area) => `${container} ${area}`;
+  const several = new Set(areas.map((one) => one.widget)).size > 1;
+  return (
+    <PanelSelect
+      label={t("place")}
+      value={now === null ? "" : key(now)}
+      options={[
+        { value: "", label: t("placePage") },
+        ...areas.map((one) => {
+          const container = one.title ?? local(one.type);
+          const label =
+            one.label === null
+              ? container
+              : t("placeArea", {
+                  container: several ? container : local(one.type),
+                  area: one.label,
+                });
+          return { value: key(one), label };
+        }),
+      ]}
+      onChange={(value) => {
+        const next = areas.find((one) => key(one) === value) ?? null;
+        change(moveTo(document, id, next, types));
+      }}
+    />
   );
 }
 
@@ -1116,7 +1165,7 @@ function PlacedFields({
 function ItemsField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
   const { document, id, widget, change } = editing;
   if (option.control.kind !== "items") return null;
-  const { fallback } = option.control;
+  const { fallback, identity } = option.control;
   const given = optionOf(widget, option.option) ?? fallback;
   return (
     <ItemsList
@@ -1125,9 +1174,15 @@ function ItemsField({ editing, option }: { editing: Editing; option: EditorPanel
       path={option.option}
       around={worthOfAll(editing)}
       items={Array.isArray(given) ? given.filter(isDict) : []}
-      onStore={(next, about) =>
-        change(setOption(document, id, option.option, next, fallback), about)
-      }
+      onStore={(next, about) => {
+        const items = identity === undefined ? next : identified(next, identity, option.option);
+        change(
+          option.areas
+            ? setAreas(document, id, items, editing.types)
+            : setOption(document, id, option.option, items, fallback),
+          about,
+        );
+      }}
     />
   );
 }
@@ -1230,7 +1285,8 @@ function ItemsList({
         onChange={(next, key) => write(index, next, key)}
         canMove={(step) => settled(index) && settled(index + step)}
         onMove={option.ordered ? (step) => move(index, index + step) : null}
-        onRemove={() => remove(index)}
+        // A container always has an area.
+        onRemove={option.areas && items.length < 2 && index === 0 ? null : () => remove(index)}
       />
     );
   };
@@ -1289,7 +1345,8 @@ function ItemFields({
   canMove: (step: Step) => boolean;
   /** `null`: the order of the list is not seen. */
   onMove: ((step: Step) => void) | null;
-  onRemove: () => void;
+  /** `null`: it cannot be without it. */
+  onRemove: (() => void) | null;
 }) {
   const { local } = editing;
   const t = useTranslations("pages.panel");
@@ -1312,13 +1369,15 @@ function ItemFields({
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 text-caption">
         {onMove === null ? null : <MoveButtons canMove={canMove} onMove={onMove} />}
-        <button
-          type="button"
-          className="min-h-control font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
-          onClick={onRemove}
-        >
-          {t("remove")}
-        </button>
+        {onRemove === null ? null : (
+          <button
+            type="button"
+            className="min-h-control font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
+            onClick={onRemove}
+          >
+            {t("remove")}
+          </button>
+        )}
       </div>
     </fieldset>
   );
