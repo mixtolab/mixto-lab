@@ -93,6 +93,28 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
   await unfold("Tabla");
   await panel.getByLabel("Mostrar la tabla", { exact: true }).click();
   await expect(parts).toHaveCount(0);
+  // Without it each part is in the hoop itself: it is heard whole, and the keyboard chooses it.
+  const hoop = donut.getByRole("group", { name: es.widgets.donut.label });
+  await expect(hoop.getByRole("button")).toHaveCount(3);
+  const center = hoop.getByRole("button", { name: /^Centro, 48\.000, 36,0\s%$/ });
+  // A hand that chooses one is not framed. Going on with the keyboard, it is: with the shape of the part
+  // and over the rest, and not by the browser.
+  const frame = donut.locator('[data-outline="focus"]');
+  const { width, height } = (await hoop.boundingBox()) ?? { width: 0, height: 0 };
+  await hoop.click({ position: { x: width * 0.84, y: height * 0.3 } });
+  await expect(center).toHaveAttribute("aria-current", "true");
+  await expect(center).toBeFocused();
+  await expect(frame).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect(donut.getByText("Ventas", { exact: true })).toBeVisible();
+  await expect(frame).toBeVisible();
+  await expect(center).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Enter");
+  await expect(center).toHaveAttribute("aria-current", "true");
+  await expect(donut.getByText("Ventas", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("donut-keyboard.png") });
+  await page.keyboard.press("Enter");
+  await expect(donut.getByText("Ventas", { exact: true })).toBeVisible();
 
   const treemap = chart("Areas");
   panel = await configure("Areas", "Árbol de rectángulos");

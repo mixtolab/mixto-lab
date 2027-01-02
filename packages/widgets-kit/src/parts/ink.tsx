@@ -1,8 +1,9 @@
 /**
- * What is written over a piece whose color changes under it, the outline of what is pointed at and what
- * went away.
+ * What is written over a piece whose color changes under it, the outline of what is pointed at or has
+ * the keyboard, and what went away.
  */
 import { type ChartTheme, contrastRatio } from "@mixto/core";
+import { type FocusEvent, useState } from "react";
 import { coordinate } from "../outline";
 import type { FigureTone } from "../plot-columns";
 import { inkOver } from "./paint";
@@ -113,12 +114,51 @@ export function Ink({
   );
 }
 
-export const Outline = ({ d, surface }: { d: string; surface: string }) => (
-  <g data-outline="" fill="none" strokeLinejoin="round" className="pointer-events-none">
+const LINES = {
+  pointed: { shown: "", line: "stroke-foreground stroke-(length:--mx-stroke-line)" },
+  // Only with the keyboard, as the browser says it: also if a hand put the focus there before.
+  focus: {
+    shown: "hidden in-[svg:has(:focus-visible)]:inline",
+    line: "stroke-ring stroke-(length:--mx-border-focus-width)",
+  },
+} as const;
+
+export const Outline = ({
+  d,
+  surface,
+  says = "pointed",
+}: {
+  d: string;
+  surface: string;
+  says?: keyof typeof LINES;
+}) => (
+  <g
+    data-outline={says}
+    fill="none"
+    strokeLinejoin="round"
+    className={`pointer-events-none ${LINES[says].shown}`}
+  >
     <path d={d} stroke={surface} className="stroke-(length:--spacing)" />
-    <path d={d} className="stroke-foreground stroke-(length:--mx-stroke-line)" />
+    <path d={d} className={LINES[says].line} />
   </g>
 );
+
+/**
+ * Which piece has the focus. What the browser frames is a rectangle, and what is drawn after the
+ * piece covers it: a piece goes with `outline-none`, and its own outline over all of them.
+ */
+export function useFocused() {
+  const [held, setHeld] = useState<{ key: string; piece: SVGGElement } | null>(null);
+  return {
+    // One that went away with the focus does not have it when it comes back.
+    key: held?.piece.isConnected ? held.key : null,
+    onFocus:
+      (key: string) =>
+      ({ currentTarget }: FocusEvent<SVGGElement>) =>
+        setHeld({ key, piece: currentTarget }),
+    onBlur: () => setHeld(null),
+  };
+}
 
 const DASHES = "3 2.5";
 /** What was there before and is not now: an empty stretch. */

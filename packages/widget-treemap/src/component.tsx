@@ -1,5 +1,6 @@
 import type { WidgetViewProps } from "@mixto/widgets";
 import { type Fact, factsOf, wholeFact } from "@mixto/widgets-kit/parts/facts";
+import { coverOf } from "@mixto/widgets-kit/parts/paint";
 import { type Room, useRoom } from "@mixto/widgets-kit/parts/room";
 import {
   type HeldParts,
@@ -107,12 +108,8 @@ function Drawn({
   const isFull = chosen.says === "none" && chosen.strength === "full";
   /** What is inside a part has its color. */
   const colorOf = ({ of, one }: Item) => shadesOf(of ?? one);
-  const coverOf = ({ item, strong }: Tile): string => {
-    const shades = colorOf(item);
-    if (isFull) return shades.full;
-    if (isChosen(item)) return shades.strong;
-    return halves ? (strong ? shades.strong : shades.pale) : shades.soft;
-  };
+  const colorIn = ({ item, strong }: Tile): string =>
+    coverOf(colorOf(item), { full: isFull, halves, strong, chosen: isChosen(item) });
   const spoken = ({ of, one, name }: Item): string =>
     [
       of ? say.t("inPart", { name, part: say.name(of) }) : name,
@@ -154,7 +151,7 @@ function Drawn({
               down={tall}
               theme={theme}
               label={own(reading.adds ? "label" : "labelApart")}
-              coverOf={coverOf}
+              coverOf={colorIn}
               shadesOf={colorOf}
               told={told}
               isChosen={isChosen}

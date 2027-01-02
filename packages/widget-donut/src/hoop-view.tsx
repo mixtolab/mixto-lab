@@ -1,10 +1,11 @@
 /** The hoop on the page, and the mark of each part beside its name. */
 import { ENTRANCE_EASING, EntranceContext } from "@mixto/widgets-kit/entrance";
 import { coordinate, stretch } from "@mixto/widgets-kit/outline";
+import { Outline, useFocused } from "@mixto/widgets-kit/parts/ink";
 import type { Mark } from "@mixto/widgets-kit/parts/options";
-import type { Shades } from "@mixto/widgets-kit/parts/paint";
+import { coverOf, type Shades } from "@mixto/widgets-kit/parts/paint";
 import type { Part } from "@mixto/widgets-kit/parts/reading";
-import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Hoop, type Piece, slice } from "./hoop";
 
 const DASHES = "3 2.5";
@@ -59,14 +60,14 @@ function Painted({
   full: boolean;
   chosen: boolean;
 }) {
-  const { part, had, added, lost } = piece;
-  const soft = coverOf(piece, shades, { halves, full, chosen });
+  const { part, had, added, lost, strong } = piece;
+  const cover = coverOf(shades, { halves, full, strong, chosen });
   const paint = (d: string, color: string, what: string) =>
     d === "" ? null : <path data-stretch={what} d={d} fill={color} />;
   return (
     <>
       {paint(added, shades.full, "added")}
-      {paint(had, part.kind === "gone" ? "none" : soft, "had")}
+      {paint(had, part.kind === "gone" ? "none" : cover, "had")}
       {lost === "" ? null : (
         <path
           data-stretch="lost"
@@ -78,17 +79,6 @@ function Painted({
       )}
     </>
   );
-}
-
-/** The color of what was already there, which is what is seen the most of a part. */
-function coverOf(
-  { strong }: Piece,
-  shades: Shades,
-  { halves, full, chosen }: { halves: boolean; full: boolean; chosen: boolean },
-): string {
-  if (chosen) return shades.strong;
-  if (halves) return strong ? shades.strong : shades.pale;
-  return full ? shades.full : shades.soft;
 }
 
 /** The middle, which is the whole: half of it when there is half a hoop. */
@@ -106,6 +96,7 @@ export function HoopView({
   full,
   told,
   chosen,
+  nameOf,
   onPick,
 }: {
   hoop: Hoop;
@@ -121,15 +112,19 @@ export function HoopView({
   full: boolean;
   told: ReadonlySet<string>;
   chosen: string | null;
+  /** What each part says when there is no list to say it: then it is a button itself. */
+  nameOf: ((part: Part) => string) | null;
   onPick: (part: Part) => void;
 }) {
   const id = useId();
   const { width, height, box, hole, pieces, line, sweep, form } = hoop;
   const { line: opens, opening } = useSweep(sweep.length);
+  const focused = useFocused();
+  const held = pieces.find(({ part }) => part.key === focused.key);
   const isTold = (piece: Piece) => told.has(piece.part.key) || chosen === piece.part.key;
   return (
     <svg
-      role="img"
+      role={nameOf ? "group" : "img"}
       aria-label={label}
       data-hoop={form}
       viewBox={`${-width / 2} ${-width / 2} ${width} ${height}`}
@@ -158,25 +153,41 @@ export function HoopView({
             fill="transparent"
           />
         ) : null}
-        {pieces.map((piece) => (
-          // With the keyboard it is chosen in the table, where each part is a button.
-          // biome-ignore lint/a11y/noStaticElementInteractions: see above
-          <g
-            key={piece.part.key}
-            data-part={piece.part.key}
-            onClick={() => onPick(piece.part)}
-            className="cursor-pointer"
-          >
-            <Painted
-              piece={piece}
-              shades={shadesOf(piece.part)}
-              halves={halves}
-              full={full}
-              chosen={chosen === piece.part.key}
-            />
-            <path d={piece.touch} fill="transparent" />
-          </g>
-        ))}
+        {pieces.map((piece) => {
+          const { part } = piece;
+          const isButton = nameOf !== null && part.kind !== "gone";
+          const press = (event: KeyboardEvent) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            onPick(part);
+          };
+          return (
+            // With a table it is chosen there with the keyboard: each part is a button of it.
+            // biome-ignore lint/a11y/noStaticElementInteractions: see above
+            <g
+              key={part.key}
+              data-part={part.key}
+              role={nameOf ? (isButton ? "button" : "img") : undefined}
+              tabIndex={isButton ? 0 : undefined}
+              aria-label={nameOf?.(part)}
+              aria-current={isButton && chosen === part.key ? true : undefined}
+              onKeyDown={isButton ? press : undefined}
+              onFocus={focused.onFocus(part.key)}
+              onBlur={focused.onBlur}
+              onClick={() => onPick(part)}
+              className="cursor-pointer outline-none"
+            >
+              <Painted
+                piece={piece}
+                shades={shadesOf(part)}
+                halves={halves}
+                full={full}
+                chosen={chosen === part.key}
+              />
+              <path d={piece.touch} fill="transparent" />
+            </g>
+          );
+        })}
         {line === null ? null : (
           <path
             data-line=""
@@ -187,17 +198,17 @@ export function HoopView({
           />
         )}
       </g>
-      <g className="pointer-events-none">
+      <g className="pointer-events-none" aria-hidden={nameOf ? true : undefined}>
         {writes
           ? pieces.map((piece) => {
-              const { part, label: at, had } = piece;
+              const { part, label: at, had, strong } = piece;
               if (at === null) return null;
               const shades = shadesOf(part);
               const isChosen = chosen === part.key;
               const under =
                 had === ""
                   ? shades.full
-                  : coverOf(piece, shades, { halves, full, chosen: isChosen });
+                  : coverOf(shades, { halves, full, strong, chosen: isChosen });
               return (
                 <text
                   key={part.key}
@@ -214,14 +225,9 @@ export function HoopView({
             })
           : null}
         {pieces.filter(isTold).map((piece) => (
-          <g key={piece.part.key} data-outline="" fill="none" strokeLinejoin="round">
-            <path d={piece.outline} stroke={surface} className="stroke-(length:--spacing)" />
-            <path
-              d={piece.outline}
-              className="stroke-foreground stroke-(length:--mx-stroke-line)"
-            />
-          </g>
+          <Outline key={piece.part.key} d={piece.outline} surface={surface} />
         ))}
+        {held ? <Outline d={held.outline} surface={surface} says="focus" /> : null}
       </g>
     </svg>
   );

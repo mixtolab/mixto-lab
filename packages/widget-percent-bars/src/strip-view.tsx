@@ -1,9 +1,9 @@
 /** The single bar on the page, and the mark of each part beside its name. */
 import type { ChartTheme } from "@mixto/core";
 import { coordinate, stretch } from "@mixto/widgets-kit/outline";
-import { Ink, inksOver, Lost, Outline } from "@mixto/widgets-kit/parts/ink";
+import { Ink, inksOver, Lost, Outline, useFocused } from "@mixto/widgets-kit/parts/ink";
 import type { Mark } from "@mixto/widgets-kit/parts/options";
-import type { Shades } from "@mixto/widgets-kit/parts/paint";
+import { coverOf, type Shades } from "@mixto/widgets-kit/parts/paint";
 import type { Part } from "@mixto/widgets-kit/parts/reading";
 import { type KeyboardEvent, useId } from "react";
 import type { Sized } from "./heights";
@@ -47,13 +47,9 @@ export function StripView({
 }) {
   const id = useId();
   const names = new Map(strip.map(({ part }) => [part.key, nameOf(part)]));
+  const focused = useFocused();
+  const held = strip.find(({ part }) => part.key === focused.key);
   const isAlone = [...names.values()].some((name) => name !== null);
-  const coverOf = ({ part, strong }: Stretch): string => {
-    const shades = shadesOf(part);
-    if (chosen === part.key) return full ? shades.full : shades.strong;
-    if (halves) return strong ? shades.strong : shades.pale;
-    return full ? shades.full : shades.soft;
-  };
   return (
     <svg
       role={isAlone ? "group" : "img"}
@@ -65,10 +61,12 @@ export function StripView({
       className={`block w-full shrink-0 touch-manipulation overflow-visible ${size.box}`}
     >
       {strip.map((one, at) => {
-        const { part, had, added, lost, from } = one;
+        const { part, had, added, lost, from, strong } = one;
         const shades = shadesOf(part);
-        const cover = coverOf(one);
+        const cover = coverOf(shades, { full, halves, strong, chosen: chosen === part.key });
         const name = names.get(part.key) ?? null;
+        // What is not there any more has nothing to choose, but it is heard with the rest.
+        const isButton = name !== null && part.kind !== "gone";
         const press = (event: KeyboardEvent) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
@@ -80,13 +78,15 @@ export function StripView({
           <g
             key={part.key}
             data-part={part.key}
-            role={name === null ? undefined : "button"}
-            tabIndex={name === null ? undefined : 0}
+            role={name === null ? undefined : isButton ? "button" : "img"}
+            tabIndex={isButton ? 0 : undefined}
             aria-label={name ?? undefined}
-            aria-current={name !== null && chosen === part.key ? true : undefined}
-            onKeyDown={name === null ? undefined : press}
+            aria-current={isButton && chosen === part.key ? true : undefined}
+            onKeyDown={isButton ? press : undefined}
+            onFocus={focused.onFocus(part.key)}
+            onBlur={focused.onBlur}
             onClick={() => onPick(part)}
-            className={part.kind === "gone" ? undefined : "cursor-pointer"}
+            className={part.kind === "gone" ? undefined : "cursor-pointer outline-none"}
           >
             {had === "" ? null : <path data-stretch="had" d={had} fill={cover} />}
             {added === "" ? null : <path data-stretch="added" d={added} fill={shades.full} />}
@@ -108,6 +108,7 @@ export function StripView({
         .map(({ part, outline }) => (
           <Outline key={part.key} d={outline} surface={theme.background} />
         ))}
+      {held ? <Outline d={held.outline} surface={theme.background} says="focus" /> : null}
     </svg>
   );
 }

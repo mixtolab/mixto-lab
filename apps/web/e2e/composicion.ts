@@ -17,6 +17,7 @@ import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente, type Fuente } from "./fuente";
 import { seTocan, type Caja as Tinta } from "./graficos-textos";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { paintedStretches } from "./painted-parts";
 import { celda, crearPagina } from "./visor";
 
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -561,6 +562,8 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await expect(dona).toContainText("1200");
     await expect(dona).toContainText("Total");
     await expect(dona).toContainText("66,7 %");
+    const aro = dona.getByRole("img", { name: COMPOSICION.dona.figura });
+    await expect.poll(() => paintedStretches(aro)).toEqual({ drawn: 2, painted: 2 });
 
     // The tree says the share of the total in each rectangle, not the value (ADR 0204).
     const arbol = celda(page, COMPOSICION.arbol.titulo);
@@ -570,11 +573,13 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     await expect(mapa).toContainText("Norte");
     await expect(mapa).toContainText(/50,0\s%/);
     await expect(mapa).not.toContainText("600");
+    await expect.poll(() => paintedStretches(mapa)).toEqual({ drawn: 4, painted: 4 });
     // A title goes closer to what is inside it, and back to where it was, also with the keyboard.
     const norte = mapa.getByRole("button", { name: "Dentro de Norte" });
     await norte.press("Enter");
     const volver = mapa.getByRole("button", { name: es.widgets.treemap.back });
     await expect(volver).toBeFocused();
+    await expect(mapa.locator('[data-outline="focus"]')).toBeVisible();
     await expect(mapa.getByRole("button", { name: /^Tienda, Norte/ })).toBeVisible();
     await expect(mapa.getByRole("button", { name: /Sur/ })).toHaveCount(0);
     await volver.press("Enter");

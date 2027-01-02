@@ -78,6 +78,10 @@ describe("a single bar", () => {
     expect(alone).toMatch(
       /<g[^>]*role="button"[^>]*tabindex="0"[^>]*aria-label="Bags, 100, 10.0%/i,
     );
+    // What is not there any more is heard too, and there is nothing to choose in it.
+    const closed = drawn({ ...ONE, whole: [[1000, 1100]] }, LOW, { showList: false });
+    const gone = /<g[^>]*data-part="gone"[^>]*>/.exec(closed)?.[0];
+    expect(gone).toMatch(/role="img" aria-label="No longer there, 0, -130"/);
     const listed = drawn(ONE, TALL);
     expect(listed).not.toMatch(/<g[^>]*role="button"/);
     expect(count(listed, "<button")).toBeGreaterThan(2);

@@ -182,16 +182,16 @@ widgets is drawn or says what state it is in.
   on a name goes to the last one.
 
 - **Composition and relationship.** The page of `e2e/composicion.ts` (the dataset of sales by zone,
-  channel and store, and the five widgets), created through the API. The donut is an image with its
-  table, both with the same name, and the scatter is part of the page too. The rest are drawn on
-  canvas: what is read is the figure, the cell's text and the screenshot.
-  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=figure nombre=@widgets.treemap.label + ver rol=button "nombre=<horizontal> y <vertical>: 4 puntos" + captura nombre-de-archivo=composicion`.
+  channel and store, and the five widgets), created through the API. None of them is
+  drawn on canvas: all of it is in the page, and `leer` gives it. The donut is an image with its table,
+  both with the same name; without its list it is a group, and each part a button. The treemap is a
+  group with a button for each rectangle and for each title, and the 100 % bars a table.
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=group nombre=@widgets.treemap.label + ver rol=button "nombre=<horizontal> y <vertical>: 4 puntos" + captura nombre-de-archivo=composicion`.
   The scatter is one button that the keyboard goes over dot by dot (the arrows, and Enter to choose). A
   quadrant says its count beside its name, in its corner: `ver "texto=Estrellas 2"`, if the page names
   the top right one that way. With fewer than 30 dots it does not mark what is usual, and it says so.
-  With `--telefono`, each one full width. That the treemap says the share of the total and not the value (`labels: "share"`) is
-  only seen in the screenshot: `composicion.spec.ts` checks it, noting down what is painted on the
-  canvas.
+  With `--telefono`, each one full width. A color is
+  not seen in `leer`: `composicion.spec.ts` reads the pixels of each part (`e2e/painted-parts.ts`).
 
 - **A filter from the gallery.** With an indicator already on the page:
   `... + clic rol=button "nombre=@pages.gallery.add{name=Selector}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + elegir rol=combobox "nombre=Valor de cada opción: Columna" opcion=<column> + clic rol=button nombre=@pages.gallery.confirm`.

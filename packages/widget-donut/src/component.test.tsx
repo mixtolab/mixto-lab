@@ -103,6 +103,32 @@ describe("the donut", () => {
     expect(draw({ ...LOANS, inProgress: true }, judged).html).toContain("text-trend-up");
   });
 
+  it("without its list each part is heard and chosen in the hoop itself", () => {
+    const { html } = draw(LOANS, { showList: false });
+    expect(linesOf(html)).toEqual([]);
+    expect(html).toMatch(/<svg[^>]*role="group"[^>]*aria-label="The parts of a whole"/);
+    const parts = [...html.matchAll(/<g[^>]*data-part=[^>]*>/g)].map(([tag]) => tag);
+    const heard = parts.map((tag) => /aria-label="([^"]*)"/.exec(tag)?.[1]);
+    expect(heard).toEqual([
+      "Central, 600, 60.0%, -100, -14.3%",
+      "Harbour, 300, 30.0%, +50, +20.0%",
+      "Mobile, 100, 10.0%, +100",
+      "No longer there, 0, -50",
+    ]);
+    // What is not there any more is heard, and there is nothing to choose in it.
+    expect(parts.map((tag) => /role="(\w+)"/.exec(tag)?.[1])).toEqual([
+      "button",
+      "button",
+      "button",
+      "img",
+    ]);
+    expect(parts.filter((tag) => /tabindex="0"/i.test(tag))).toHaveLength(3);
+    // With it, it is its lines that are buttons, and nothing is heard twice.
+    const listed = draw(LOANS).html;
+    expect(listed).toMatch(/<svg[^>]*role="img"[^>]*aria-label="The parts of a whole"/);
+    expect(listed).not.toMatch(/<g[^>]*role="button"/);
+  });
+
   it("takes half a hoop in a low cell, and keeps every line inside", () => {
     size = [460, 110];
     for (const given of [LOANS, PLAIN]) {
@@ -272,6 +298,13 @@ describe("the donut", () => {
     const middle = /<svg[^>]*data-hoop.*?<\/svg>(.*?)<table/.exec(html)?.[1] ?? "";
     expect(textOf(middle)).toBe("Harbour 300 30.0%");
     expect(html).toContain("data-outline");
+    // Where each part has the whole of its color, the chosen one is not left paler than the rest.
+    const full = { says: "none", strength: "full" };
+    const colorsOf = (drawn: string) =>
+      [...drawn.matchAll(/data-stretch="had"[^>]*fill="([^"]+)"/g)].map(([, color]) => color);
+    const plain = colorsOf(draw(LOANS, full).html);
+    expect(plain.length).toBeGreaterThan(2);
+    expect(colorsOf(draw(LOANS, full, { interactions }).html)).toEqual(plain);
   });
 });
 
