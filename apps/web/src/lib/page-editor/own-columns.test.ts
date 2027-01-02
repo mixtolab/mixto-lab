@@ -24,11 +24,13 @@ import {
 } from "./place-field";
 import {
   catalogOf,
+  dataset,
   LIBRARY,
   problems,
   STOCK,
   SUBJECTS,
   type Subject,
+  subject,
   TYPES,
   typeOf,
   WEATHER,
@@ -260,6 +262,54 @@ describe("what goes together", () => {
     const { document, id } = start(WEATHER, "bar-chart", loose(WEATHER, "visits", "day"));
     const { columns } = dataOf(document, id) as { columns: Record<string, { table: string }> };
     expect(new Set(Object.values(columns).map((one) => one.table))).toEqual(new Set(["visits"]));
+  });
+
+  it("what is told apart by its name starts with what describes the rows, not with their number", () => {
+    const tables = (described: boolean) => ({
+      tables: {
+        visits: { kind: "rows", datasetId: "0190f0c4-0000-7000-8000-000000000001" },
+        ...(described && {
+          wards: { kind: "rows", datasetId: "0190f0c4-0000-7000-8000-000000000002", key: ["code"] },
+        }),
+      },
+      ...(described && {
+        relations: {
+          ward: {
+            from: "visits",
+            to: "wards",
+            on: [{ from: "ward", to: "code" }],
+            cardinality: "many_to_one",
+            default: true,
+          },
+        },
+      }),
+    });
+    const visits = dataset(1, "Visits", [
+      ["day", "date"],
+      ["record", "text"],
+      ["ward", "integer"],
+      ["minutes", "integer"],
+    ]);
+    const wards = dataset(2, "Wards", [
+      ["code", "integer"],
+      ["opened", "date"],
+      ["floor", "text"],
+    ]);
+    const described = subject("Hospital", [visits, wards], tables(true));
+    const alone = subject("Hospital", [visits], tables(false));
+    const cutBy = (given: Subject, type: string) => {
+      const { document, id } = start(given, type, loose(given, "visits", "minutes"));
+      expect(problems(given, document), type).toEqual([]);
+      const { query } = dataOf(document, id) as { query?: unknown };
+      return JSON.stringify(query ?? dataOf(document, id));
+    };
+    for (const type of ["ranking-list", "donut", "treemap", "bar-chart"]) {
+      expect(cutBy(described, type), type).toContain("floor");
+      // With nothing that describes them, their own name is better than their date.
+      expect(cutBy(alone, type), type).toContain("record");
+    }
+    // What goes over time still starts with the date of what is measured.
+    expect(cutBy(described, "line-chart")).toContain("day");
   });
 
   it("a row says where the chart shows it, however it is calculated", () => {

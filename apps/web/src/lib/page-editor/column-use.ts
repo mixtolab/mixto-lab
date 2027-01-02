@@ -69,7 +69,7 @@ export const usualCalculation = (column: EditorColumn): Aggregation =>
 
 /** What is told apart by its name starts with one, and with a date only if there is nothing else. */
 export const namesFirst = <T>(
-  slot: Pick<EditorSlot, "named">,
+  slot: { readonly named?: boolean | undefined },
   fields: readonly T[],
   isDated: (field: T) => boolean,
 ): readonly T[] =>

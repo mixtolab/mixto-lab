@@ -1,146 +1,200 @@
 /**
- * Every control the panel offers changes what is drawn where it is offered, and none breaks it, also
- * without rows and with one (ADR 0362).
+ * Every control the panel offers does something, and none breaks the drawing (ADR 0413). The scatter
+ * is drawn with several data, before and after changing each control, in each way of saying what is
+ * usual.
  */
-import { readFileSync } from "node:fs";
-import { checkChartOption } from "@mixto/charts";
-import { factoryTheme } from "@mixto/core";
-import {
-  conditionHolds,
-  conditionsOf,
-  type WidgetResult,
-  type WidgetViewProps,
-} from "@mixto/widgets";
-import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
-import { NextIntlClientProvider } from "next-intl";
-import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { conditionHolds, conditionsOf, type WidgetResult } from "@mixto/widgets";
 import { describe, expect, it, vi } from "vitest";
 import Scatter from "./component";
 import { widget } from "./index";
+import { dice, drawWith, following, measure, pointsOf, roomOf } from "./testing";
 
-// What the chart is asked for, once the layer took it for good.
-vi.mock("@mixto/widgets-kit/chart", async (original) => ({
-  ...(await original<typeof import("@mixto/widgets-kit/chart")>()),
-  WidgetChart: ({ option }: { option: unknown }) => {
-    checkChartOption(option as Parameters<typeof checkChartOption>[0]);
-    return <pre>{JSON.stringify(option)}</pre>;
-  },
+/** From here on everything has its room. */
+const ROOMY = 1000;
+let across = 1100;
+// There is no page to measure here: the room is given.
+vi.mock("@mixto/widgets-kit/plot-columns", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/plot-columns")>()),
+  usePlotRoom: () => roomOf(across),
 }));
 
-const texts = JSON.parse(
-  readFileSync(new URL("../../../apps/web/messages/en.json", import.meta.url), "utf8"),
-);
+const money = measure("spent", {
+  label: "Spent",
+  type: "decimal",
+  format: "currency",
+  currency: "EUR",
+});
+/** They go in two heaps, and one of them is a thousand times the others. */
+const wide = (() => {
+  const next = dice(3);
+  return Array.from({ length: 60 }, (_, at) => [
+    `Crew ${at}`,
+    at % 2 ? "Night" : "Day",
+    at === 5 ? 4_000_000 : Math.round(900 + next() * 5200),
+    at === 9 ? 3100.5 : 20.25 + next() * 40,
+  ]);
+})();
 
-const draw = (main: WidgetResult, options: Record<string, unknown>) => {
-  const props: WidgetViewProps<ReactNode> = {
-    id: "a",
-    type: "scatter",
-    options,
-    data: { main, extra: {} },
-    locale: "en",
-    format: {
-      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
-      reasonText: (reason) => `(${reason})`,
-    },
-    areas: {},
-  };
-  return renderToStaticMarkup(
-    <NextIntlClientProvider
-      locale="en"
-      messages={texts}
-      timeZone="UTC"
-      onError={(error) => {
-        throw error;
-      }}
-    >
-      <ChartThemeProvider tokens={factoryTheme}>
-        <Scatter {...props} />
-      </ChartThemeProvider>
-    </NextIntlClientProvider>,
-  );
+/** One kind has more than the others, and there are more out of the usual than one. */
+const MORE = new Map([
+  [11, 42],
+  [20, -38],
+  [31, 35],
+]);
+const many = following(60).map(([who, kind, x, y], at) => [
+  who,
+  at % 3 === 1 ? "Campus" : kind,
+  x,
+  Number(y) + (MORE.get(at) ?? 0),
+]);
+
+/** All of them in a heap, and six away from it: as far to each side. */
+const heap = (() => {
+  const next = dice(11);
+  const away = [-34, 34, -30, 30, -27, 27];
+  return Array.from({ length: 50 }, (_, at) => [
+    `Sensor ${at}`,
+    null,
+    Math.round(500 + next() * 90),
+    Math.round(60 + next() * 24 + (away[at] ?? 0)),
+  ]);
+})();
+
+/** Data of every kind a scatter takes: what a control does is seen in at least one. */
+const DATA: Readonly<Record<string, WidgetResult>> = {
+  "many that go together": pointsOf(many),
+  "two groups, one very far": pointsOf(wide, money),
+  "a heap": pointsOf(heap),
+  "below zero": pointsOf(
+    following(36, 2).map(([who, kind, x, y]) => [who, kind, Number(x) - 2000, -Number(y)]),
+  ),
+  "a few": pointsOf(following(8)),
+  "a single one": pointsOf([["Alone", "Town", 3, 4]]),
+  none: pointsOf([]),
 };
 
-const panel = widget.versions[1]?.panel;
-const controls = panel?.sections.flatMap((section) => section.options) ?? [];
-const factory = widget.versions[1]?.options.parse({}) as Record<string, unknown>;
-const shown = (option: string, options: Record<string, unknown>) =>
-  conditionsOf(panel?.when?.[option]).every((condition) =>
-    conditionHolds(condition, (name) => ({ ...factory, ...options })[name]),
-  );
+/**
+ * What is usual, in each way. Each control is tried in each one, and where it is not offered it is
+ * idle.
+ */
+const FORMS: Readonly<Record<string, { width?: number; options: Record<string, unknown> }>> = {
+  "what one makes expect of the other": { options: {} },
+  "where most of them are": { options: { normal: "center" } },
+  "its quadrants": { options: { normal: "corners" } },
+  "quadrants with nobody that matters": { options: { normal: "corners", star: "none" } },
+  "a single line": { options: { normal: "corners", yLine: "none" } },
+  nothing: { options: { normal: "none" } },
+  "without card or table": { options: { showCard: false, groups: "row", list: "none" } },
+  "on a phone": { width: 340, options: {} },
+};
 
-/** For each control, values to move it to. */
-const OTHERS: Record<string, readonly unknown[]> = {
-  xLine: ["average", "median", "value", "none"],
-  yLine: ["average", "median", "value", "none"],
-  xValue: [7],
-  yValue: [700],
+const TRIED: Readonly<Record<string, readonly unknown[]>> = {
+  normal: ["follow", "center", "corners", "none"],
+  shape: ["line", "curve"],
+  whose: ["group"],
+  band: ["narrow", "wide"],
+  least: [5, 500],
+  showLine: [false],
+  normalColor: ["chart2"],
+  xLine: ["median", "none"],
+  yLine: ["median", "none", "average"],
+  xValue: [100],
+  yValue: [100],
   topRight: ["Stars"],
-  topLeft: ["Rising"],
-  bottomLeft: ["Quiet"],
-  bottomRight: ["Steady"],
-  showCounts: [false, true],
-  showLegend: [false, true],
-  maxPoints: [10, 2000],
-  maxGroups: [2, 12],
-  xDecimals: [0, 3],
-  yDecimals: [0, 3],
+  topLeft: ["Promises"],
+  bottomLeft: ["Doubts"],
+  bottomRight: ["Cows"],
+  showCounts: [false],
+  star: ["bottomLeft", "none", "topRight"],
+  starColor: ["chart2"],
+  labels: ["name", "none"],
+  maxLabels: [1, 40],
+  showStems: [false],
+  overColor: ["chart2"],
+  underColor: ["chart2"],
+  facts: [[], [{ says: "count", name: "All of them" }]],
+  list: ["none", "under", "beside"],
+  showBoth: [false],
+  showRanks: [false],
+  showSearch: [false],
+  pointsName: ["Libraries"],
+  size: ["large"],
+  maxPoints: [10],
+  tint: ["always", "never"],
+  groups: ["row", "none", "table"],
+  groupFigures: [[], [{ says: "count", name: "How many" }]],
+  groupOrder: ["given", "count"],
+  showAll: [false],
+  maxGroups: [2],
+  xName: ["Across"],
+  yName: ["Up"],
+  xScale: ["times"],
+  yScale: ["times"],
+  far: ["stretch"],
+  showGrid: [false],
+  xFormat: ["number", "percent"],
+  xDecimals: [3],
+  xAbbreviate: ["always"],
+  yFormat: ["percent"],
+  yDecimals: [3],
+  yAbbreviate: ["always"],
+  showCard: [false, true],
+  showUsual: [false],
+  showPlace: [false],
+  showExpected: [false],
 };
+/** They are only seen on pointing: `component.test.tsx` tries them, and the page walk. */
+const ON_POINTING = ["showCard", "showUsual", "showPlace", "showExpected"];
+/** On a phone, the search is where the whole list is opened, and the places need more width. */
+const WITH_ROOM = ["showSearch", "showRanks"];
 
-const result = (rows: unknown[][]): WidgetResult => ({
-  columns: [
-    { name: "zone", type: "text", role: "dimension" },
-    { name: "visits", type: "decimal", role: "measure" },
-    { name: "sold", type: "decimal", role: "measure" },
-  ],
-  rows,
-  slots: { x: ["visits"], y: ["sold"], group: ["zone"] },
-  restRow: null,
-  rowsBeforeLimit: rows.length,
-  truncated: false,
+const version = widget.versions[2];
+const panel = version?.panel;
+if (!version || !panel) throw new Error("no panel");
+const defaults = version.options.parse({}) as Record<string, unknown>;
+const offered = (option: string, options: Readonly<Record<string, unknown>>): boolean =>
+  conditionsOf(panel.when?.[option]).every((condition) =>
+    conditionHolds(condition, (name) => ({ ...defaults, ...options })[name]),
+  );
+
+function draw(name: string, options: Readonly<Record<string, unknown>>): string {
+  const given = DATA[name];
+  if (!given) throw new Error(`no data called ${name}`);
+  const { html } = drawWith(
+    (props) => <Scatter {...props} />,
+    given,
+    version?.options.parse(options),
+  );
+  const broken = /.{0,60}(NaN|Infinity|undefined).{0,60}/.exec(html);
+  if (broken) throw new Error(`${name}: a drawing without a figure: ${broken[0]}`);
+  return html;
+}
+const controls = panel.sections.flatMap(({ options }) => options);
+
+it("every control of the panel is tried here, and none is left for the code", () => {
+  expect(Object.keys(TRIED).sort()).toEqual([...controls].sort());
+  expect([...controls].sort()).toEqual(Object.keys(defaults).sort());
+  expect(panel.code).toBeUndefined();
 });
 
-// Skewed, so that the average and the median split in different places.
-const many = result(
-  Array.from({ length: 12 }, (_, at) => [`z${at % 4}`, `${at * at}.25`, `${at * at * at}.25`]),
-);
-const few = { maxPoints: 11, maxGroups: 3 };
-/** A form, its data and options, and the controls that have nothing to change in it. */
-const FORMS: [string, WidgetResult, Record<string, unknown>, readonly string[]][] = [
-  ["split by the average", many, few, []],
-  ["split by hand", many, { ...few, xLine: "value", xValue: 30, yLine: "value", yValue: 200 }, []],
-  ["without a horizontal split", many, { ...few, xLine: "none" }, []],
-];
-const BARE: [string, WidgetResult][] = [
-  ["without rows", result([])],
-  ["with one row", result([["a", "1", "1"]])],
-];
+describe.each(Object.entries(FORMS))("the panel of a scatter, %s", (_, form) => {
+  const { width = 1100, options } = form;
+  const known = new Map<string, string>();
+  /** The drawing before the change, made once. */
+  const asItWas = (name: string) => {
+    const drawn = known.get(name) ?? draw(name, options);
+    known.set(name, drawn);
+    return drawn;
+  };
 
-describe("the controls of the panel", () => {
-  it("have something to try each", () => {
-    expect(controls.length).toBeGreaterThan(0);
-    expect(Object.keys(OTHERS).sort()).toEqual([...controls].sort());
-  });
-
-  it.each(FORMS)("each one offered changes what is drawn: %s", (_, main, base, idle) => {
-    expect(controls).not.toEqual([]);
-    for (const option of controls.filter((one) => shown(one, base))) {
-      if (idle.includes(option)) continue;
-      const before = draw(main, base);
-      // One value at least: two of them may write the same (abbreviating a million or more).
-      const changes = (OTHERS[option] ?? []).some(
-        (value) => draw(main, { ...base, [option]: value }) !== before,
-      );
-      expect(changes, option).toBe(true);
-    }
-  });
-
-  it.each(BARE)("none breaks it %s", (_, main) => {
-    expect(controls).not.toEqual([]);
-    for (const option of controls) {
-      for (const value of OTHERS[option] ?? []) {
-        expect(draw(main, { [option]: value }), `${option} ${value}`).not.toBe("");
-      }
-    }
+  it.each(Object.entries(TRIED))("%s is offered if it does something", (option, to) => {
+    across = width;
+    const changes = Object.keys(DATA).some((name) =>
+      to.some((value) => draw(name, { ...options, [option]: value }) !== asItWas(name)),
+    );
+    const isOffered = offered(option, options);
+    const isElsewhere =
+      ON_POINTING.includes(option) || (width < ROOMY && WITH_ROOM.includes(option));
+    expect(changes || (isElsewhere && isOffered)).toBe(isOffered);
   });
 });

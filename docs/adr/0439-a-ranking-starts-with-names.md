@@ -15,6 +15,9 @@ time») already chose the column.
 
 - **A slot says that what goes in it is told apart by its name** (`named`, in its declaration). A new widget is proposed with a
   column that is not a date, and with a date only when there is nothing else. It is the same over a table and over a model.
+- **Over a model, what describes the rows goes before what numbers them.** The tables that the measured one reaches are its
+  descriptions: a shop, a brand. Its own text is often the number of each ticket, and a ranking of that asks for as many
+  groups as there are rows. Without any description, its own columns are proposed as before.
 - **It only proposes.** A ranking of days is still made by choosing the date: the slot accepts the same columns.
 - It is said by the ranking, the donut, the treemap and the bars. A line, a combined chart and a table start as before.
 

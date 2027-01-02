@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Dispersión con cuadrantes: dos medidas por punto (ADR 0193)",
+  "description": "Dispersión: dos medidas por punto, qué es lo normal entre ellos y cuáles se salen (ADR 0193 y 0413)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -14,8 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mixto/charts": "workspace:*",
     "@mixto/core": "workspace:*",
+    "@mixto/ui": "workspace:*",
     "@mixto/widgets": "workspace:*",
     "@mixto/widgets-kit": "workspace:*",
     "next-intl": "4.15.1",
