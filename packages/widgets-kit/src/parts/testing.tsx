@@ -1,4 +1,7 @@
-/** What the tests of the donut share: its data, its room and how it is drawn without a page. */
+/**
+ * What the tests of the widgets of parts share: their data, their room and how they are drawn
+ * without a page, with the texts and the theme of the app.
+ */
 import { readFileSync } from "node:fs";
 import { factoryTheme } from "@mixto/core";
 import type {
@@ -8,15 +11,15 @@ import type {
   WidgetResult,
   WidgetViewProps,
 } from "@mixto/widgets";
-import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { type DonutOptions, readOptions } from "./options";
-import { type Reading, readParts } from "./parts/reading";
-import type { Letter, Room } from "./parts/room";
-import { type Sayer, sayerOf } from "./parts/say";
-import { partsWriters } from "./parts/writers";
+import { ChartThemeProvider } from "../chart-tokens";
+import { type PartsOptions, readPartsOptions } from "./options";
+import { type Reading, readParts } from "./reading";
+import type { Letter, Room } from "./room";
+import { type PartsWords, type Sayer, sayerOf } from "./say";
+import { partsWriters } from "./writers";
 
 const letter = (size: number, line: number): Letter => ({
   size,
@@ -163,7 +166,10 @@ export const read = (given: Given): Reading => readParts(dataOf(given), write.co
 
 const texts = (language: Language): Record<string, unknown> =>
   JSON.parse(
-    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
+    readFileSync(
+      new URL(`../../../../apps/web/messages/${language}.json`, import.meta.url),
+      "utf8",
+    ),
   );
 const MESSAGES = { en: texts("en"), es: texts("es") };
 
@@ -183,11 +189,26 @@ export function markup(children: ReactNode, language: Language = "en"): string {
   );
 }
 
-/** How everything of some parts is said, with the texts of the app. */
+export interface Saying<Options> {
+  readonly reading: Reading;
+  readonly chosen: Options;
+  readonly say: Sayer;
+}
+/**
+ * How everything of some parts is said, with the texts of the app. `readOptions`: that of the widget,
+ * when it has more of them.
+ */
+export function saying(given: Given, options?: object): Saying<PartsOptions>;
+export function saying<Options extends PartsOptions>(
+  given: Given,
+  options: object,
+  readOptions: (options: unknown) => Options,
+): Saying<Options>;
 export function saying(
   given: Given,
-  options: Readonly<Record<string, unknown>> = {},
-): { readonly reading: Reading; readonly chosen: DonutOptions; readonly say: Sayer } {
+  options: object = {},
+  readOptions: (options: unknown) => PartsOptions = readPartsOptions,
+): Saying<PartsOptions> {
   const reading = read(given);
   const chosen = readOptions(options);
   const heard: Sayer[] = [];
@@ -197,8 +218,7 @@ export function saying(
   return { reading, chosen, say };
 }
 
-type Words = Pick<Parameters<typeof sayerOf>[0], "t" | "figures" | "shared">;
-function Listen({ hear }: { hear: (words: Words) => void }) {
+function Listen({ hear }: { hear: (words: PartsWords) => void }) {
   const t = useTranslations("widgets.parts");
   const figures = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
@@ -226,7 +246,7 @@ export function propsOf(
 ): WidgetViewProps<ReactNode> {
   return {
     id: "a",
-    type: "donut",
+    type: "parts",
     options,
     data: dataOf(given),
     locale: language,

@@ -1,7 +1,7 @@
 /** The writers of the product, with its periods said as short as they can be. */
 import { calendarDate, periodWriter } from "@mixto/core/format";
 import type { WidgetFormat } from "@mixto/widgets";
-import { type Writers, writers } from "@mixto/widgets-kit/numbers";
+import { type Writers, writers } from "../numbers";
 
 const isFirst = (day: Date) => day.getUTCDate() === 1;
 const isLast = (day: Date) => {

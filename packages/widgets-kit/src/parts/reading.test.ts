@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dimension, type Given, measure, read } from "../testing";
 import { arrange, changeOf, halfOf, insideOf, type Part } from "./reading";
+import { dimension, type Given, measure, read } from "./testing";
 
 const told = (part: Part | null) =>
   part && [part.name ?? part.key, part.now.value, part.before.value];

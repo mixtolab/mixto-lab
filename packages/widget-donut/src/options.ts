@@ -1,10 +1,20 @@
 /**
- * The donut options, read in the browser without Zod: those of its parts and those of its hoop. The
- * lists are the same ones the schema of `index.ts` uses; `options.test.ts` checks that both give the
- * same.
+ * The donut options, read in the browser without Zod: those of its parts and their list, those of its
+ * hoop and those of what is inside each part. The lists are the same ones the schema of `index.ts`
+ * uses; `options.test.ts` checks that both give the same.
  */
 import { choice, flag, option } from "@mixto/widgets-kit/choices";
-import { PARTS_DEFAULTS, type PartsOptions, readPartsOptions } from "./parts/options";
+import {
+  countOf,
+  LIST_DEFAULTS,
+  type ListOptions,
+  PARTS_DEFAULTS,
+  type PartsOptions,
+  readListOptions,
+  readPartsOptions,
+  wordOf,
+} from "@mixto/widgets-kit/parts/options";
+import { INNER_ORDERS, type InnerOrder } from "@mixto/widgets-kit/parts/reading";
 
 /** What version 1 had (ADR 0193). */
 export const SHAPES_BEFORE = ["donut", "pie"] as const;
@@ -33,7 +43,10 @@ export type Says = (typeof SAYS)[number];
 export const STRENGTHS = ["soft", "full"] as const;
 export type Strength = (typeof STRENGTHS)[number];
 
-export interface DonutOptions extends PartsOptions {
+/** How many of what is inside the parts. */
+export const MAX_INNER = 24;
+
+export interface DonutOptions extends PartsOptions, ListOptions {
   readonly shape: Shape;
   readonly thickness: Thickness;
   readonly size: Size;
@@ -41,16 +54,28 @@ export interface DonutOptions extends PartsOptions {
   readonly strength: Strength;
   /** The share of each part, written in the hoop. */
   readonly showShares: boolean;
+  /** What is inside each part, when there is a second dimension. */
+  readonly showWithin: boolean;
+  /** Empty, «Mayores cambios» or «Los mayores». */
+  readonly withinName: string;
+  readonly withinOrder: InnerOrder;
+  /** Without a number, as many as fit. */
+  readonly withinRows: number | null;
 }
 
 export const DEFAULT_OPTIONS: DonutOptions = {
   ...PARTS_DEFAULTS,
+  ...LIST_DEFAULTS,
   shape: "auto",
   thickness: "medium",
   size: "auto",
   says: "change",
   strength: "soft",
   showShares: false,
+  showWithin: true,
+  withinName: "",
+  withinOrder: "change",
+  withinRows: null,
 };
 
 /** The options the viewer delivers already validated, with their own value if one is missing. */
@@ -58,11 +83,16 @@ export function readOptions(options: unknown): DonutOptions {
   const of = DEFAULT_OPTIONS;
   return {
     ...readPartsOptions(options),
+    ...readListOptions(options),
     shape: choice(SHAPES, option(options, "shape"), of.shape),
     thickness: choice(THICKNESS, option(options, "thickness"), of.thickness),
     size: choice(SIZES, option(options, "size"), of.size),
     says: choice(SAYS, option(options, "says"), of.says),
     strength: choice(STRENGTHS, option(options, "strength"), of.strength),
     showShares: flag(option(options, "showShares"), of.showShares),
+    showWithin: flag(option(options, "showWithin"), of.showWithin),
+    withinName: wordOf(option(options, "withinName")),
+    withinOrder: choice(INNER_ORDERS, option(options, "withinOrder"), of.withinOrder),
+    withinRows: countOf(option(options, "withinRows"), 1, MAX_INNER),
   };
 }

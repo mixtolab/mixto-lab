@@ -1,8 +1,8 @@
+import { arrange } from "@mixto/widgets-kit/parts/reading";
+import { type Given, measure, read } from "@mixto/widgets-kit/parts/testing";
 import { describe, expect, it } from "vitest";
 import { type Form, holeOf, hoopOf, slice } from "./hoop";
-import { arrange } from "./parts/reading";
 import { sizeFor } from "./sizes";
-import { type Given, measure, read } from "./testing";
 
 const LOANS: Given = {
   compared: true,

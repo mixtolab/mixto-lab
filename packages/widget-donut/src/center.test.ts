@@ -1,6 +1,6 @@
+import { roomOf } from "@mixto/widgets-kit/parts/testing";
 import { describe, expect, it } from "vitest";
 import { centerOf } from "./center";
-import { roomOf } from "./testing";
 
 const { letters } = roomOf(400, 200);
 const TOLD = { label: "Total", figure: "$1.240.000", foot: "+12,4 %" };

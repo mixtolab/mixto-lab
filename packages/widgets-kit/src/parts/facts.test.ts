@@ -1,7 +1,7 @@
 /** What is said in the line of the title, as it gets narrow. */
 import { expect, it } from "vitest";
-import { type Given, saying } from "../testing";
 import { factsOf, fitFacts, type Told, wholeFact } from "./facts";
+import { type Given, saying } from "./testing";
 
 const GIVEN: Given = {
   compared: true,

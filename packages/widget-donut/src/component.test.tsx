@@ -1,9 +1,7 @@
 /** What a person reads of a donut (ADR 0193, 0403 and 0405). */
 import type { WidgetInteractions } from "@mixto/widgets";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import Donut from "./component";
-import { PartCard, type Pointed } from "./parts/card";
-import type { Part } from "./parts/reading";
+import { PartCard, type Pointed } from "@mixto/widgets-kit/parts/card";
+import type { Part } from "@mixto/widgets-kit/parts/reading";
 import {
   type Drawn,
   dimension,
@@ -14,13 +12,15 @@ import {
   roomOf,
   saying,
   textOf,
-} from "./testing";
+} from "@mixto/widgets-kit/parts/testing";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Donut from "./component";
 
 let size: readonly [number, number] = [620, 220];
 let line = 900;
 // There is no page to measure here: the room is given.
-vi.mock("./parts/room", async (original) => ({
-  ...(await original<typeof import("./parts/room")>()),
+vi.mock("@mixto/widgets-kit/parts/room", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/parts/room")>()),
   useRoom: () => roomOf(...size),
   useLineRoom: () => line,
 }));

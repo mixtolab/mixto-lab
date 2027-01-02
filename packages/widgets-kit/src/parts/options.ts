@@ -1,8 +1,8 @@
 /**
  * What a person chooses of some parts, whatever they are drawn as: what is compared, what is said
- * over them, the columns of their table, what is inside each one, their colors and their card. Read
- * in the browser without Zod: the lists and limits are the same ones `schema.ts` uses, and a test
- * checks that both give the same.
+ * over them, their colors and their card; and, when they have a list, its columns and its order. Read
+ * in the browser without Zod: the lists and limits are the same ones `schema.ts` uses, and the test
+ * of each widget checks that both give the same.
  */
 import {
   ACCENTS,
@@ -17,10 +17,10 @@ import {
   MAX_WORD,
   option,
   type ValueForm,
-} from "@mixto/widgets-kit/choices";
-import { type NameLook, readLooks } from "@mixto/widgets-kit/names";
-import { intOf, textOf } from "@mixto/widgets-kit/parts";
-import { INNER_ORDERS, type InnerOrder, ORDERS, type Order } from "./reading";
+} from "../choices";
+import { type NameLook, readLooks } from "../names";
+import { intOf, textOf } from "../parts";
+import { ORDERS, type Order } from "./reading";
 
 /** How a change is said beside the whole. */
 export const CHANGES = ["percent", "amount", "both", "none"] as const;
@@ -65,9 +65,7 @@ export type Paint = (typeof PAINTS)[number];
 export const MIN_PARTS = 2;
 export const MAX_PARTS = 24;
 
-/** How many of what is inside them. */
-export const MAX_INNER = 24;
-
+/** What is chosen of all of them: how they are said, over them, in their colors and on pointing. */
 export interface PartsOptions extends ValueForm {
   /** How the figure of now is called; empty, its dates or the name of the measure. */
   readonly nowName: string;
@@ -83,23 +81,10 @@ export interface PartsOptions extends ValueForm {
   readonly totalLabel: string;
   readonly totalChange: ChangeSaid;
   readonly facts: readonly FactChoice[];
-  readonly showList: boolean;
-  readonly columns: readonly ColumnChoice[];
-  readonly rows: RowHeight;
-  readonly order: Order;
-  readonly maxParts: number | null;
   /** What several parts together are called; empty, «Otras». */
   readonly restName: string;
   /** And those there were before and are not there now; empty, «Ya no están». */
   readonly goneName: string;
-  readonly mark: Mark;
-  /** What is inside each part, when there is a second dimension. */
-  readonly showWithin: boolean;
-  /** Empty, «Mayores cambios» or «Los mayores». */
-  readonly withinName: string;
-  readonly withinOrder: InnerOrder;
-  /** Without a number, as many as fit. */
-  readonly withinRows: number | null;
   readonly paint: Paint;
   readonly accent: Accent;
   readonly names: readonly NameLook[];
@@ -109,6 +94,16 @@ export interface PartsOptions extends ValueForm {
   readonly cardShare: boolean;
   /** How much of what the whole changed is of the part. */
   readonly cardPart: boolean;
+}
+
+/** What is chosen of their list, when the drawing has one beside it or under it. */
+export interface ListOptions {
+  readonly showList: boolean;
+  readonly columns: readonly ColumnChoice[];
+  readonly rows: RowHeight;
+  readonly order: Order;
+  readonly maxParts: number | null;
+  readonly mark: Mark;
 }
 
 const fact = (says: FactKey): FactChoice => ({ says, name: "", detail: true });
@@ -127,18 +122,8 @@ export const PARTS_DEFAULTS: PartsOptions = {
   totalLabel: "",
   totalChange: "percent",
   facts: [fact("up"), fact("down"), fact("half"), fact("over"), fact("under")],
-  showList: true,
-  columns: [column("value"), column("share"), column("change"), column("percent")],
-  rows: "tight",
-  order: "largest",
-  maxParts: null,
   restName: "",
   goneName: "",
-  mark: "piece",
-  showWithin: true,
-  withinName: "",
-  withinOrder: "change",
-  withinRows: null,
   paint: "one",
   accent: "chart1",
   names: [],
@@ -149,62 +134,83 @@ export const PARTS_DEFAULTS: PartsOptions = {
   cardPart: true,
 };
 
-const itemsOf = (value: unknown, max: number): readonly unknown[] | null =>
+export const LIST_DEFAULTS: ListOptions = {
+  showList: true,
+  columns: [column("value"), column("share"), column("change"), column("percent")],
+  rows: "tight",
+  order: "largest",
+  maxParts: null,
+  mark: "piece",
+};
+
+/** A list a person may have touched: as many as it takes, or its own one. */
+export const itemsOf = (value: unknown, max: number): readonly unknown[] | null =>
   Array.isArray(value) && value.length <= max ? value : null;
-const word = (value: unknown): string => textOf(value, MAX_WORD)?.trim() ?? "";
+/** What somebody called something; empty, nobody did. */
+export const wordOf = (value: unknown): string => textOf(value, MAX_WORD)?.trim() ?? "";
 /** A whole number, or none. */
-const countOf = (value: unknown, min: number, max: number): number | null => {
+export const countOf = (value: unknown, min: number, max: number): number | null => {
   const found = intOf(value, min, max, -1);
   return found < 0 ? null : found;
 };
 
+const reader = (options: unknown) => ({
+  pick: <T extends string>(list: readonly T[], name: string, fallback: T): T =>
+    choice(list, option(options, name), fallback),
+  yes: (name: string, fallback: boolean) => flag(option(options, name), fallback),
+  word: (name: string) => wordOf(option(options, name)),
+  count: (name: string, min: number, max: number) => countOf(option(options, name), min, max),
+  items: (name: string, max: number) => itemsOf(option(options, name), max),
+});
+
 /** What the viewer delivers already validated, with its own value if one is missing. */
 export function readPartsOptions(options: unknown): PartsOptions {
   const of = PARTS_DEFAULTS;
-  const given = (name: keyof PartsOptions) => option(options, name);
-  const pick = <T extends string>(list: readonly T[], name: keyof PartsOptions, fallback: T): T =>
-    choice(list, given(name), fallback);
-  const yes = (name: keyof PartsOptions, fallback: boolean) => flag(given(name), fallback);
+  const { pick, yes, word, count, items } = reader(options);
   return {
     ...formOf(options),
-    nowName: word(given("nowName")),
-    comparedName: word(given("comparedName")),
+    nowName: word("nowName"),
+    comparedName: word("comparedName"),
     showPeriods: yes("showPeriods", of.showPeriods),
     goodWhen: pick(GOOD_WHEN, "goodWhen", of.goodWhen),
     judgeOpenPeriod: yes("judgeOpenPeriod", of.judgeOpenPeriod),
-    changeDecimals: countOf(given("changeDecimals"), 0, MAX_DECIMALS),
+    changeDecimals: count("changeDecimals", 0, MAX_DECIMALS),
     showTotal: yes("showTotal", of.showTotal),
-    totalLabel: word(given("totalLabel")),
+    totalLabel: word("totalLabel"),
     totalChange: pick(CHANGES, "totalChange", of.totalChange),
     facts:
-      itemsOf(given("facts"), MAX_FACTS)?.map((item) => ({
+      items("facts", MAX_FACTS)?.map((item) => ({
         says: choice(FACTS, option(item, "says"), NEW_FACT),
-        name: word(option(item, "name")),
+        name: wordOf(option(item, "name")),
         detail: flag(option(item, "detail"), true),
       })) ?? of.facts,
-    showList: yes("showList", of.showList),
-    columns:
-      itemsOf(given("columns"), MAX_COLUMNS)?.map((item) => ({
-        says: choice(COLUMNS, option(item, "says"), NEW_COLUMN),
-        name: word(option(item, "name")),
-      })) ?? of.columns,
-    rows: pick(HEIGHTS, "rows", of.rows),
-    order: pick(ORDERS, "order", of.order),
-    maxParts: countOf(given("maxParts"), MIN_PARTS, MAX_PARTS),
-    restName: word(given("restName")),
-    goneName: word(given("goneName")),
-    mark: pick(MARKS, "mark", of.mark),
-    showWithin: yes("showWithin", of.showWithin),
-    withinName: word(given("withinName")),
-    withinOrder: pick(INNER_ORDERS, "withinOrder", of.withinOrder),
-    withinRows: countOf(given("withinRows"), 1, MAX_INNER),
+    restName: word("restName"),
+    goneName: word("goneName"),
     paint: pick(PAINTS, "paint", of.paint),
     accent: pick(ACCENTS, "accent", of.accent),
-    names: readLooks(given("names")),
+    names: readLooks(option(options, "names")),
     showCard: yes("showCard", of.showCard),
     cardBefore: yes("cardBefore", of.cardBefore),
     cardChange: yes("cardChange", of.cardChange),
     cardShare: yes("cardShare", of.cardShare),
     cardPart: yes("cardPart", of.cardPart),
+  };
+}
+
+/** The same with what is chosen of their list. */
+export function readListOptions(options: unknown): ListOptions {
+  const of = LIST_DEFAULTS;
+  const { pick, yes, count, items } = reader(options);
+  return {
+    showList: yes("showList", of.showList),
+    columns:
+      items("columns", MAX_COLUMNS)?.map((item) => ({
+        says: choice(COLUMNS, option(item, "says"), NEW_COLUMN),
+        name: wordOf(option(item, "name")),
+      })) ?? of.columns,
+    rows: pick(HEIGHTS, "rows", of.rows),
+    order: pick(ORDERS, "order", of.order),
+    maxParts: count("maxParts", MIN_PARTS, MAX_PARTS),
+    mark: pick(MARKS, "mark", of.mark),
   };
 }

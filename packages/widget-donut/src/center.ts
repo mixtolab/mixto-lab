@@ -1,5 +1,5 @@
 /** What fits in the middle of the hoop, and how large. */
-import type { Letter, LetterName, Room } from "./parts/room";
+import type { Letter, LetterName, Room } from "@mixto/widgets-kit/parts/room";
 
 /** What the figure can be written with, from the largest. */
 const FIGURES: readonly LetterName[] = ["display", "title", "heading", "subtitle", "small"];

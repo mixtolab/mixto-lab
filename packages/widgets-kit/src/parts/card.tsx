@@ -1,5 +1,5 @@
 /** What is said of what is pointed at: its two figures, and what comes out of comparing them. */
-import { type CardLine, PlotCard } from "@mixto/widgets-kit/plot-columns";
+import { type CardLine, PlotCard } from "../plot-columns";
 import type { PartsOptions } from "./options";
 import { changeOf, type Inner, type Part, type Reading } from "./reading";
 import type { Compared, Sayer } from "./say";

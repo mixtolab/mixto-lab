@@ -7,8 +7,8 @@
  * far out as its figure, and a dashed line is the figure of all of them.
  */
 import { coordinate, placed } from "@mixto/widgets-kit/outline";
+import { halfOf, type Part, type Reading } from "@mixto/widgets-kit/parts/reading";
 import type { Shape, Thickness } from "./options";
-import { halfOf, type Part, type Reading } from "./parts/reading";
 import type { HoopSize } from "./sizes";
 
 export type Form = Exclude<Shape, "auto">;

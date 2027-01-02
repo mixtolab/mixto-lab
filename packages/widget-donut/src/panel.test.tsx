@@ -3,15 +3,22 @@
  * donut is drawn with several data, before and after changing each control, in each of its shapes.
  */
 import { conditionHolds, conditionsOf } from "@mixto/widgets";
+import {
+  dimension,
+  type Given,
+  markup,
+  measure,
+  propsOf,
+  roomOf,
+} from "@mixto/widgets-kit/parts/testing";
 import { describe, expect, it, vi } from "vitest";
 import Donut from "./component";
 import { widget } from "./index";
-import { dimension, type Given, markup, measure, propsOf, roomOf } from "./testing";
 
 let size: readonly [number, number] = [900, 260];
 // There is no page to measure here: the room is given.
-vi.mock("./parts/room", async (original) => ({
-  ...(await original<typeof import("./parts/room")>()),
+vi.mock("@mixto/widgets-kit/parts/room", async (original) => ({
+  ...(await original<typeof import("@mixto/widgets-kit/parts/room")>()),
   useRoom: () => roomOf(...size),
   useLineRoom: () => size[0],
 }));

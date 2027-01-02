@@ -1,7 +1,8 @@
 /** What is known of the parts, said at the end of the line of the title or beside the drawing. */
-import { stretch } from "@mixto/widgets-kit/outline";
-import { FIGURE_TONES } from "@mixto/widgets-kit/plot-columns";
+
 import { useRef } from "react";
+import { stretch } from "../outline";
+import { FIGURE_TONES } from "../plot-columns";
 import { type Fact, fitFacts, type Told } from "./facts";
 import type { Shades } from "./paint";
 import { type Room, useLineRoom } from "./room";

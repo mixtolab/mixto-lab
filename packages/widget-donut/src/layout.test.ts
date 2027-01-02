@@ -1,8 +1,10 @@
 /** How the donut takes its room, and what leaves first when it does not fit (ADR 0405). */
+
+import { planned } from "@mixto/widgets-kit/parts/columns";
+import { dimension, type Given, measure, roomOf, saying } from "@mixto/widgets-kit/parts/testing";
 import { describe, expect, it } from "vitest";
 import { type Layout, layoutOf } from "./layout";
-import { planned } from "./parts/columns";
-import { dimension, type Given, measure, roomOf, saying } from "./testing";
+import { readOptions } from "./options";
 
 interface Seen extends Layout {
   readonly keys: readonly string[];
@@ -13,7 +15,7 @@ function laid(
   options: Readonly<Record<string, unknown>> = {},
   more: { open?: boolean; chosenPart?: string } = {},
 ): Seen {
-  const { reading, chosen, say } = saying(given, options);
+  const { reading, chosen, say } = saying(given, options, readOptions);
   const room = roomOf(width, height);
   const lines = [...reading.parts, ...reading.below, reading.rest, reading.gone].filter(
     (part) => part !== null,

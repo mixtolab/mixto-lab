@@ -1,17 +1,68 @@
 /** How each thing of some parts is said, all of them the same way: names, figures and changes. */
 import type { WidgetColumn } from "@mixto/widgets";
-import { decimalsIn, toDecimals } from "@mixto/widgets-kit/columns";
-import { periodName, periodNames } from "@mixto/widgets-kit/compared-name";
-import { columnLabel } from "@mixto/widgets-kit/name";
-import { oneForm, type Writers } from "@mixto/widgets-kit/numbers";
-import { type FigureTone, toneOf } from "@mixto/widgets-kit/plot-columns";
-import type { useTranslations } from "next-intl";
+import { decimalsIn, toDecimals } from "../columns";
+import { periodName, periodNames, type WriteAgainst } from "../compared-name";
+import type { ComparisonNoteProps } from "../comparison-note";
+import type { SharedTranslate } from "../figures";
+import { columnLabel } from "../name";
+import { oneForm, type Writers } from "../numbers";
+import { type FigureTone, toneOf } from "../plot-columns";
+import type { WholeKind } from "../wholes";
 import type { ChangeSaid, ColumnKey, PartsOptions } from "./options";
 import { type Amount, changeOf, type Inner, type Part, type Reading } from "./reading";
 
-export type Translate = ReturnType<typeof useTranslations<"widgets.parts">>;
-type FigureTranslate = ReturnType<typeof useTranslations<"widgets.figures">>;
-type SharedTranslate = ReturnType<typeof useTranslations<"widgets.shared">>;
+type Values = Readonly<Record<string, string | number>>;
+/** Writes what is said of some parts (`widgets.parts`): the kit does not know the language. */
+export type PartsTranslate = (
+  key:
+    | "name"
+    | "others"
+    | "rest"
+    | "gone"
+    | "nothing"
+    | "up"
+    | "down"
+    | "largest"
+    | "half"
+    | "over"
+    | "under"
+    | "of"
+    | "rose"
+    | "fell"
+    | "same"
+    | "both"
+    | "was"
+    | "ofPart"
+    | "inPart"
+    | "ofRise"
+    | "ofFall"
+    | "overIt"
+    | "underIt"
+    | "parts"
+    | "skipped"
+    | "inside"
+    | "changesBy"
+    | "changes"
+    | "largestBy"
+    | "largestOnes"
+    | "belowZero"
+    | "sortBy"
+    | "fewer",
+  values?: Values,
+) => string;
+/** What every widget says (`widgets.figures` and `widgets.shared`) and these do too. */
+export type PartsFigures = WriteAgainst & ((key: "now" | "share" | "open") => string);
+export type PartsShared = SharedTranslate &
+  ComparisonNoteProps["t"] &
+  ((key: "value" | "versus", values?: Values) => string) &
+  ((key: "whole", values: { readonly kind: WholeKind }) => string);
+
+/** The texts of a widget of parts, in the language of whoever looks. */
+export interface PartsWords {
+  readonly t: PartsTranslate;
+  readonly figures: PartsFigures;
+  readonly shared: PartsShared;
+}
 
 /** A change, in its two ways. */
 export interface Said {
@@ -31,7 +82,7 @@ export interface Written {
 }
 
 export interface Sayer {
-  readonly t: Translate;
+  readonly t: PartsTranslate;
   readonly name: (part: Part) => string;
   readonly inner: (one: Inner) => string;
   readonly value: (amount: Amount) => string;
@@ -73,10 +124,7 @@ export function sayerOf({
   reading: Reading;
   chosen: PartsOptions;
   write: Writers;
-  t: Translate;
-  figures: FigureTranslate;
-  shared: SharedTranslate;
-}): Sayer {
+} & PartsWords): Sayer {
   const { main, measure, category, within, compares, pending, adds, shares, whole } = reading;
   const every = [...reading.parts, ...reading.below, ...(reading.rest ? [reading.rest] : [])];
   const form = oneForm(
