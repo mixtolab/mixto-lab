@@ -1480,7 +1480,8 @@ function assertAgentOutput(
 }
 
 /**
- * An already built statement, with the shape of a prepared query: without variables or parameters.
+ * An already built statement, with the shape of a prepared query: without variables or parameters. Its
+ * text and its values are all that tells it apart, so its fingerprint carries both whole.
  */
 function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): PreparedQuery {
   return {
@@ -1488,7 +1489,7 @@ function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): Pre
     values: new Map(),
     sql: statement.sql,
     params: statement.params,
-    normalized: [statement.sql, statement.params.map(String)],
+    normalized: [statement.sql, statement.params.map(({ type, value }) => [type, value])],
     context: {},
     skeleton: statement.sql,
     applied: new Set(),

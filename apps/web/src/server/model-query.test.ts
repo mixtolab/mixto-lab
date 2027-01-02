@@ -548,6 +548,27 @@ describe("keeping what a model answers (ADR 0476)", () => {
     expect((await reading(ana, { measures: ["venta"] })).asked).toBeGreaterThan(0);
   });
 
+  it("tells apart two questions that only differ in a value", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const [row] = await oracle(
+      `select count(*) filter (where linea >= 1)::int, count(*) filter (where linea >= 2)::int
+       from ref.venta_lineas`,
+    );
+    const counted = async (measure: string) =>
+      figures((await reading(ana, { measures: [measure] })).answer)[0]?.[0];
+    for (const _ of [1, 2]) {
+      expect([await counted("primeras"), await counted("segundas")]).toEqual(row);
+    }
+    const sold = async (name: unknown) => {
+      const filters = [{ field: "region", op: "eq", value: name }];
+      return (await ask(ana, { ...BY_REGION, filters })).rows;
+    };
+    const regions = (await oracle("select distinct region from ref.tiendas order by 1")).flat();
+    for (const _ of [1, 2]) {
+      for (const name of regions) expect((await sold(name)).map(([one]) => one)).toEqual([name]);
+    }
+  });
+
   it("never gives one person what another one sees, and shares it among those who see the same", async () => {
     await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
     const all = await reading(ana, BY_REGION);
