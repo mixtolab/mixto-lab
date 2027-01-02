@@ -180,7 +180,7 @@ test("without room for the list beside them, the rows take what is left of the s
     return Math.round(list.y - (rows.y + rows.height));
   };
   for (const width of [945, 820, 390]) {
-    for (const height of [807, 1180]) {
+    for (const height of [620, 807, 1180]) {
       await page.setViewportSize({ width, height });
       await expect.poll(unused, `${width} × ${height}`).toBe(0);
     }
