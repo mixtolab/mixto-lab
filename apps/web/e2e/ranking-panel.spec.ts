@@ -10,7 +10,7 @@ import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
 import { openTool } from "./page-editor";
 import { prepararSeries } from "./series";
-import { crearPagina } from "./visor";
+import { crearPagina, rutaDe } from "./visor";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -146,4 +146,68 @@ test("one made before keeps its lines and the order of its data, and takes the n
     .getByRole("combobox", { name: "Cada nombre", exact: true })
     .selectOption({ label: "En una línea, con columnas" });
   await expect(names(list)).toHaveCount(3);
+});
+
+test("in a narrow place no name is broken in two and no figure goes past the edge", async ({
+  page,
+}) => {
+  const dataset = await prepararSeries(page, ["ACCESORIOS", "VESTUARIO", "CALZADO DEPORTIVO"]);
+  const box = { x: 0, y: 0, w: 4, h: 4 };
+  await crearPagina(page, dataset, "narrow", [
+    {
+      id: "places",
+      type: "ranking-list",
+      typeVersion: 4,
+      title: "By place",
+      layout: { phone: { ...box, w: 12 }, tablet: { ...box, w: 4 }, desktop: box },
+      options: { showSummary: false, showTotal: true },
+      data: {
+        dataset: "ventas",
+        params: {},
+        shape: {
+          groupBy: ["region"],
+          measures: [
+            { name: "costo", agg: "sum", field: "costo" },
+            { name: "margen", agg: "sum", field: "margen" },
+          ],
+        },
+        slots: { label: ["region"], value: ["costo"], against: ["margen"] },
+      },
+    },
+  ]);
+  await page.goto(rutaDe("narrow"));
+  const list = page.getByRole("region", { name: "By place" });
+  await expect(names(list)).toHaveCount(3);
+
+  const placed = new Set<string>();
+  for (const width of [1440, 1280, 1100, 1030, 900, 780, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(async () => {
+      const seen = await list.evaluate((cell) => {
+        const edge = cell.getBoundingClientRect();
+        const rows = [...cell.querySelectorAll("tbody tr")];
+        const broken = rows.flatMap((row) => {
+          const text = row.querySelector("th span:last-child")?.firstChild;
+          if (!text) return [];
+          return [...(text.textContent ?? "").matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + word.length);
+            return range.getClientRects().length === 1 ? [] : [word];
+          });
+        });
+        const past = [...cell.querySelectorAll("tr > *")].filter(
+          (one) => one.getBoundingClientRect().right > edge.right + 1,
+        ).length;
+        const [value, change] = [...(rows[0]?.querySelectorAll("td:not([aria-hidden])") ?? [])]
+          .slice(-2)
+          .map((one) => one.getBoundingClientRect());
+        return { broken, past, under: (change?.top ?? 0) >= (value?.bottom ?? 0) - 1 };
+      });
+      expect(seen, `at ${width}`).toMatchObject({ broken: [], past: 0 });
+      placed.add(seen.under ? "under" : "beside");
+    }).toPass({ timeout: 5000 });
+  }
+  // Where it fits it goes beside, and only where it does not, under.
+  expect([...placed].toSorted()).toEqual(["beside", "under"]);
 });

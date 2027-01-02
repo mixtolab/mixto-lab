@@ -230,7 +230,9 @@ export function WidgetCell(props: WidgetCellProps) {
   const heading = useId();
   const near = useNearViewport(ref);
   const container = widget.areas !== null;
-  const draws = widget.status === "ready" && editing?.instead === undefined;
+  // Nothing in its place is also said with `null`, as with everything that is drawn.
+  const instead = editing?.instead ?? null;
+  const draws = widget.status === "ready" && instead === null;
   // A container does not wait to be near: it weighs little, and until it is drawn nobody knows what it
   // holds is seen. Each one of those waits on its own.
   const component = useWidgetComponent(loader, widget.type, draws && (near || container));
@@ -286,7 +288,7 @@ export function WidgetCell(props: WidgetCellProps) {
       )}
       <CellHeadProvider value={head}>
         <ChartSurfaceProvider surface={frame.surface ?? behind}>
-          {editing?.instead ?? <WidgetBody {...props} {...component} cell={ref} />}
+          {instead ?? <WidgetBody {...props} {...component} cell={ref} />}
         </ChartSurfaceProvider>
       </CellHeadProvider>
     </section>

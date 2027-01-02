@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "description": "El contrato de widget: manifiesto, registro, revisión de la página contra los tipos y suite de contrato (ADR 0157)",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./panel": "./src/panel.ts",
