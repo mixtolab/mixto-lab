@@ -242,7 +242,7 @@ test("what each time is, and what is told, are chosen on the page, and stay", as
   await expect(piece).toContainText("Con 3 trimestres todavía no se sabe qué es lo común");
   await expect(piece).not.toContainText(/\d+ meses/);
   await open("Gráfico");
-  await panel.getByRole("checkbox", { name: "Líneas de fondo", exact: true }).setChecked(false);
+  await panel.getByRole("switch", { name: "Líneas de fondo", exact: true }).click();
   await open("Total");
   await panel.getByRole("textbox", { name: "Nombre", exact: true }).fill("Toda la red");
   await expect(piece.getByText("Toda la red").first()).toBeVisible();
@@ -252,6 +252,111 @@ test("what each time is, and what is told, are chosen on the page, and stay", as
   await page.reload();
   await expect(piece.getByText("Toda la red").first()).toBeVisible();
   await expect(piece).toContainText("Con 3 trimestres");
+});
+
+/** The same over a model, with a month chosen above: there is nothing before it in what is asked. */
+async function prepareModel(page: Page, dataset: string): Promise<string> {
+  const created = await page.request.post(`${API}/models`, { data: { name: "Red" } });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  const open = await page.request.get(`${API}/models/${id}/draft`);
+  const { revision } = (await open.json()) as { revision: number };
+  const document = {
+    schemaVersion: 3,
+    tables: {
+      salas: { datasetId: dataset, kind: "rows", date: { column: "mes", kind: "local", grain: "month" } },
+    },
+    relations: {},
+    dimensions: { sala: { table: "salas", column: "sala", label: "Sala" } },
+    hierarchies: {},
+    measures: {
+      prestamos: {
+        table: "salas",
+        label: "Préstamos",
+        value: { kind: "aggregate", agg: "sum", column: "prestamos" },
+      },
+    },
+    time: {
+      dimension: "fecha",
+      label: "Fecha",
+      zone: "UTC",
+      weekStart: 1,
+      yearStartMonth: 1,
+    },
+    openTables: [],
+  };
+  const draft = await page.request.put(`${API}/models/${id}/draft`, {
+    data: { document, expectedRevision: revision },
+  });
+  expect(draft.status(), await draft.text()).toBe(200);
+  const version = await page.request.post(`${API}/models/${id}/versions`, {
+    data: { publish: true },
+  });
+  expect(version.status(), await version.text()).toBe(201);
+  return id;
+}
+
+test("with a month chosen it still says since when, and tells only what is of that month", async ({
+  page,
+}) => {
+  const model = await prepareModel(page, await prepare(page));
+  const period = { kind: "variable", name: "periodo" };
+  const created = await page.request.post(`${API}/pages`, {
+    data: {
+      name: "Red",
+      slug: "red",
+      document: {
+        schemaVersion: 9,
+        title: "Red",
+        datasets: {},
+        models: { red: { id: model } },
+        measures: {},
+        variables: {
+          periodo: {
+            type: "date_range",
+            label: "Periodo",
+            default: { kind: "fixed", from: "2026-04-01", to: "2026-04-30" },
+          },
+        },
+        widgets: [
+          {
+            id: "findings",
+            type: "findings",
+            typeVersion: 2,
+            title: "Novedades",
+            layout: box(0, 5),
+            options: {},
+            modelData: {
+              model: "red",
+              measures: ["prestamos"],
+              by: [{ dimension: "sala" }, { dimension: "fecha", level: "month" }],
+              filters: [{ field: "fecha", op: "between", value: period }],
+              before: { amount: 11 },
+              slots: { member: ["sala"], axis: ["fecha"], value: ["prestamos"] },
+            },
+          },
+        ],
+      },
+    },
+  });
+  const body = (await created.json()) as {
+    page: { id: string };
+    version: { id: string };
+    check: { problems: unknown[] };
+  };
+  expect(created.status(), JSON.stringify(body)).toBe(201);
+  expect(body.check.problems).toEqual([]);
+  const published = await page.request.post(
+    `${API}/pages/${body.page.id}/versions/${body.version.id}/publish`,
+    { data: {} },
+  );
+  expect(published.status(), await published.text()).toBe(200);
+  await page.goto(`/w/${ESPACIO.direccion}/p/red`);
+  const piece = celda(page, "Novedades");
+  await expect(piece).toContainText("abril de 2026");
+  await rowOf(piece, "Sala 1").click();
+  await expect(front(piece)).toContainText("Lo más alto de estos 12 meses");
+  await expect(front(piece)).toContainText("frente a marzo");
 });
 
 test("one made before keeps a line for each one, about its goal", async ({ page }) => {

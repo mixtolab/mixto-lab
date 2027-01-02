@@ -27,6 +27,8 @@ const PLOTS = { small: 69, middle: 78, full: 84 } as const;
 export const LEAST_PLOT = 44;
 /** The names of the groups in a line. */
 export const GROUP_LINE = { units: 9, row: "h-9" } as const;
+/** What is left of the list when there is no room for it: how many more there are, to open it. */
+export const LIST_LINE = { units: 9, row: "h-9" } as const;
 const GROUP_ROW = ROW.units;
 export const GROUPS_PAD = 1.5;
 /** With a table this short it is better to read their names in a line. */
@@ -80,6 +82,8 @@ export interface Layout {
   readonly aside: boolean;
   /** There is a list: somebody asked for it and there is room. */
   readonly listed: boolean;
+  /** There is no room for it, and its line stays: without it nobody could get to the others. */
+  readonly folded: boolean;
   readonly listWidth: (typeof LIST_WIDTHS)[number];
   readonly columns: Columns;
   /** How the name of a measure goes over its figures, in the list and in the table. */
@@ -206,8 +210,9 @@ export function layoutOf({
   const leastGroups = Math.min(LEAST_GROUPS, groups.length);
   let as: Groups = canGroup ? chosen.groups : "none";
   let lines = asked && !aside ? Math.min(MOST_ROWS, points.length) : 0;
+  let folded = false;
   let groupRows = groups.length;
-  const listUnits = () => (lines > 0 ? listOf(lines) + hairline : 0);
+  const listUnits = () => (lines > 0 ? listOf(lines) + hairline : folded ? LIST_LINE.units : 0);
   const groupUnits = () =>
     as === "table" ? tableOf(groupRows) + hairline : as === "row" ? GROUP_LINE.units : 0;
   const given = height === null ? Number.POSITIVE_INFINITY : height / space - plot;
@@ -220,8 +225,10 @@ export function layoutOf({
       // Their names in a line leave room again for what the list had already given.
       as = "row";
       lines = asked && !aside ? Math.min(MOST_ROWS, points.length) : 0;
-    } else if (lines > 0) lines = 0;
-    else break;
+    } else if (lines > 0) {
+      lines = 0;
+      folded = true;
+    } else break;
   }
   const listRoom = listUnits();
   const closed = groupUnits();
@@ -234,6 +241,7 @@ export function layoutOf({
     size,
     aside,
     listed: aside || lines > 0,
+    folded,
     listWidth,
     columns: way,
     isLong: ({ name }) => body(name) > left,
@@ -247,6 +255,8 @@ export function layoutOf({
     groupUnits: groupUnits(),
     plot: taken - listRoom - closed,
     grown,
-    least: grown ? taken + groupUnits() - closed : LEAST_PLOT + (canGroup ? GROUP_LINE.units : 0),
+    least: grown
+      ? taken + groupUnits() - closed
+      : LEAST_PLOT + (canGroup ? GROUP_LINE.units : 0) + (folded ? LIST_LINE.units : 0),
   };
 }

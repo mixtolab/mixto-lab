@@ -29,6 +29,8 @@ const GRIDS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3"] as const;
 
 export interface ListProps {
   readonly list: Columns;
+  /** What all those of a group share of since when. */
+  readonly since: ReadonlyMap<GroupKey, string>;
   readonly shown: Shown;
   readonly say: Sayer;
   readonly chosen: FindingsOptions;
@@ -46,7 +48,7 @@ export interface ListProps {
 function Head({
   section: { key, part, isFirst, rows },
   columns,
-  of: { say, few },
+  of: { say, few, since: shared },
 }: {
   section: Section;
   columns: readonly FigureColumn[];
@@ -77,6 +79,9 @@ function Head({
           <span title={name} className="min-w-0 truncate">
             {name}
           </span>
+          {since && part === 0 && shared.has(key) ? (
+            <span className="shrink-0 font-regular text-muted-foreground">{shared.get(key)}</span>
+          ) : null}
         </span>
       </th>
       {columns
@@ -94,7 +99,18 @@ function Head({
   );
 }
 
-function Line({ row, count, of }: { row: Row; count: number; of: ListProps }) {
+function Line({
+  row,
+  count,
+  isSaid,
+  of,
+}: {
+  row: Row;
+  count: number;
+  /** Since when is already over it. */
+  isSaid: boolean;
+  of: ListProps;
+}) {
   const { shown, say, chosen, top, onPick } = of;
   const { one } = row;
   const [news] = row.news;
@@ -135,7 +151,7 @@ function Line({ row, count, of }: { row: Row; count: number; of: ListProps }) {
       </th>
       {shown.columnsIn(count).map((column) => (
         <td key={column} className={`${FIGURE} ${classOf(column)}`}>
-          {column === "since" && !chosen.together && news ? (
+          {column === "since" && isSaid ? null : column === "since" && !chosen.together && news ? (
             <span className="inline-flex items-center gap-1.5 align-middle">
               <Sign kind={news.kind} />
               {cellOf(column, row, say)}
@@ -153,7 +169,7 @@ const TELL_MORE =
   "flex w-full cursor-pointer items-center border-0 bg-transparent px-card text-left text-caption text-muted-foreground hover:text-foreground";
 
 export function List(props: ListProps) {
-  const { list, shown, say, most, onOpen, onMore } = props;
+  const { list, since, shown, say, most, onOpen, onMore } = props;
   const { t } = say;
   const count = list.columns.length;
   if (count === 0) return null;
@@ -178,7 +194,13 @@ export function List(props: ListProps) {
                 <tbody key={`${section.key}:${section.part}`} data-findings-group={section.key}>
                   <Head section={section} columns={columns} of={props} />
                   {section.rows.map((row) => (
-                    <Line key={row.one.at} row={row} count={count} of={props} />
+                    <Line
+                      key={row.one.at}
+                      row={row}
+                      count={count}
+                      isSaid={since.has(section.key)}
+                      of={props}
+                    />
                   ))}
                   {section.hidden > 0 ? (
                     <tr>

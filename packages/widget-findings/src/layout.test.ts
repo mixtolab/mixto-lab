@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { sharedSince } from "./columns";
 import { columnsIn, layoutOf } from "./layout";
 import type { Series } from "./news";
+import { readOptions } from "./options";
 import {
+  eachOf,
   fitGroups,
   type Group,
   type GroupKey,
@@ -51,6 +54,17 @@ describe("the columns of the list", () => {
     expect(told(placeGroups(placing([group("up", 2)])))).toEqual([["up 2"]]);
   });
 
+  it("show as many as fit while nothing can be told yet, whatever number was chosen", () => {
+    const chosen = readOptions({ each: 2, limit: 3 });
+    expect([eachOf(chosen, false), eachOf({ ...chosen, together: false }, false)]).toEqual([2, 3]);
+    const list = (units: number) =>
+      told(
+        fitGroups(placing([group("quiet", 12)], { columns: 1, each: eachOf(chosen, true) }), units),
+      );
+    expect(list(200)).toEqual([["quiet 12"]]);
+    expect(list(60)[0]?.[0]).toMatch(/^quiet [4-9] \+/);
+  });
+
   it("show whole the one somebody opens", () => {
     const groups = [group("rise", 20), group("up", 3)];
     const open = placeGroups(placing(groups, { isOpen: (key) => key === "rise" }));
@@ -80,7 +94,20 @@ describe("what goes together", () => {
     "Up too": [...calm, 5, 6, 7, 8].map((value) => value * 10),
     Calm: [...calm, 5, 4, 5, 4],
   });
-  const { edition } = knownOf(main, { news: [{ says: "up", name: "" }] });
+  const { edition, say } = knownOf(main, { news: [{ says: "up", name: "" }] });
+
+  it("says since when once if all of them share it, and each one says its own if not", () => {
+    const of = (given: typeof edition, together: boolean) => [
+      ...sharedSince(groupsOf(given, { together, found: null, isCalm: true }), say),
+    ];
+    expect(of(edition, true)).toEqual([["up", "4 months"]]);
+    // In a list where each one says what happened there is nothing over them.
+    expect(of(edition, false)).toEqual([]);
+    const other = resultOf({ Up: [...calm, 5, 6, 7, 8], Later: [...calm, 4, 5, 6, 8] });
+    const mixed = knownOf(other, { news: [{ says: "up", name: "" }] }).edition;
+    expect(mixed.told.length).toBeGreaterThan(1);
+    expect(of(mixed, true)).toEqual([]);
+  });
 
   it("is what the same thing happened to, with all of them together first", () => {
     const [up, ...rest] = groupsOf(edition, { together: true, found: null, isCalm: false });

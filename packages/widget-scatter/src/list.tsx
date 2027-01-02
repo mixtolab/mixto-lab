@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef } from "react";
 import { HeadText } from "./head-text";
-import type { Layout } from "./layout";
+import { type Layout, LIST_LINE } from "./layout";
 import type { ScatterOptions } from "./options";
 import type { Paint } from "./paint";
 import { quietOf, quietSaid } from "./quiet";
@@ -32,6 +32,41 @@ export interface ListProps {
   readonly onOpen: (open: boolean) => void;
   readonly onSpot: (point: Point | null, row: Element | null) => void;
   readonly onPick: (point: Point) => void;
+}
+
+/** The list where it does not fit: how many more there are, and with it all of them are seen. */
+export function ListLine({
+  items,
+  reading,
+  chosen,
+  say,
+  paint,
+  onOpen,
+}: Pick<ListProps, "items" | "reading" | "chosen" | "say" | "paint" | "onOpen">) {
+  const rest =
+    items.find((item) => item.is === "usual") ?? items.find((item) => item.is === "more");
+  if (!rest) return null;
+  const isUsual = rest.is === "usual";
+  return (
+    <div
+      data-scatter-list="line"
+      className={`relative flex items-center px-card text-body ${LIST_LINE.row}`}
+    >
+      {isUsual && reading.kind !== "corners" ? <Usual color={paint.normal} /> : null}
+      <button type="button" aria-expanded={false} onClick={() => onOpen(true)} className={PICK}>
+        <span className="relative flex min-w-0 items-baseline justify-between gap-3">
+          <span className="min-w-0 truncate">
+            {isUsual ? quietSaid(reading, say, rest.count) : say.points(rest.count)}
+          </span>
+          {isUsual ? (
+            <span className="numeric whitespace-nowrap text-muted-foreground">
+              {quietOf(reading, chosen, say).figure}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    </div>
+  );
 }
 
 function Heads({ of: { layout, say, reading } }: { of: ListProps }) {

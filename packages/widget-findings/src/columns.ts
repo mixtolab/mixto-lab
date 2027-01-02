@@ -1,7 +1,7 @@
 /** Which figures go beside each name, and how much room they leave for it (ADR 0411). */
 import type { Series } from "./news";
 import type { FindingsOptions } from "./options";
-import { MARKED, ROW, type Row, TALL } from "./rows";
+import { type Group, type GroupKey, MARKED, ROW, type Row, TALL } from "./rows";
 import type { Sayer } from "./say";
 
 export type FigureColumn = "since" | "figure" | "share" | "rank" | "change";
@@ -15,6 +15,18 @@ export function cellOf(column: FigureColumn, { one, news: [first] }: Row, say: S
   if (column === "share") return say.shareOf(one, last) ?? t("none");
   if (column === "change") return say.change(one, last) ?? t("none");
   return one.rank === null || one.at < 0 ? "" : t("ordinal", { place: one.rank });
+}
+
+/** Since when, where it is the same for all those of a group: it is said once over them. */
+export function sharedSince(groups: readonly Group[], say: Sayer): ReadonlyMap<GroupKey, string> {
+  const shared = new Map<GroupKey, string>();
+  for (const { key, rows } of groups) {
+    // Without what happened over them, each one says its own.
+    if (key === "all" || key === "quiet" || rows.length < 2) continue;
+    const [since, ...others] = new Set(rows.map((row) => cellOf("since", row, say)));
+    if (since && others.length === 0) shared.set(key, since);
+  }
+  return shared;
 }
 
 export function headOf(column: FigureColumn, say: Sayer): string {
