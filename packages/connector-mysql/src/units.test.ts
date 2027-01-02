@@ -3,7 +3,12 @@
  * classes.
  */
 
-import { shortestFloat32 } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  NOT_ENCRYPTED_HELP,
+  shortestFloat32,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import { sessionSqlMode } from "./connection";
 import { timedOut, toSourceError } from "./errors";
@@ -220,5 +225,16 @@ describe("las clases de error", () => {
     const converted = toSourceError(error);
     expect(converted.errorClass).toBe(errorClass);
     expect(converted.message).not.toContain("secreto");
+  });
+
+  it("says what to change when the encryption of both does not match", () => {
+    const client = (code: string) => toSourceError(Object.assign(new Error("x"), { code })).help;
+    expect(client("HANDSHAKE_NO_SSL_SUPPORT")).toBe(NOT_ENCRYPTED_HELP);
+    expect(client("HANDSHAKE_SSL_ERROR")).toBe(UNVERIFIED_CERTIFICATE_HELP);
+    expect(toSourceError(server(3159, "HY000"))).toMatchObject({
+      errorClass: "configuration",
+      help: ENCRYPTION_REQUIRED_HELP,
+    });
+    expect(toSourceError(server(1045, "28000")).help).toBeUndefined();
   });
 });

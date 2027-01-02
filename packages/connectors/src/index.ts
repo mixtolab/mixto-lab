@@ -7,6 +7,7 @@ export * from "./bytes";
 export * from "./column-sql";
 export * from "./connector";
 export * from "./cursor";
+export * from "./encryption-help";
 export * from "./errors";
 export * from "./fields";
 export * from "./formula-postgres";

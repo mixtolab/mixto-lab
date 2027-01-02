@@ -5,7 +5,15 @@
  * names, not values. The original message of the source goes apart (`sourceMessage`) and only
  * whoever administers the connection sees it.
  */
-import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  isSourceError,
+  NOT_ENCRYPTED_HELP,
+  SourceError,
+  type SourceErrorClass,
+  type SourceErrorHelp,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 
 /** An error the server brings, with its five-character code (SQLSTATE). */
 export function sqlStateOf(error: unknown): string | undefined {
@@ -40,9 +48,19 @@ const CERTIFICATE_CODES = new Set([
 interface Classified {
   readonly errorClass: SourceErrorClass;
   readonly message: string;
+  readonly help?: SourceErrorHelp;
 }
 
-function byStateCode(code: string): Classified {
+function byStateCode(code: string, text: string): Classified {
+  // No rule of the server lets this account in without encrypting. It says so in the only place where
+  // the two cases differ, and it is always in English (`errmsg` of its log of entries).
+  if (code === "28000" && /\b(no encryption|SSL off)\b/.test(text)) {
+    return {
+      errorClass: "configuration",
+      message: "The server only accepts encrypted connections",
+      help: ENCRYPTION_REQUIRED_HELP,
+    };
+  }
   if (code === "28P01" || code === "28000") {
     return { errorClass: "authentication", message: "The server rejected the credential" };
   }
@@ -82,10 +100,15 @@ function byNetworkError(error: unknown, text: string): Classified | undefined {
     return {
       errorClass: "configuration",
       message: "The certificate of the server could not be verified",
+      help: UNVERIFIED_CERTIFICATE_HELP,
     };
   }
   if (/does not support SSL/i.test(text)) {
-    return { errorClass: "configuration", message: "The server does not support encryption" };
+    return {
+      errorClass: "configuration",
+      message: "The server does not support encryption",
+      help: NOT_ENCRYPTED_HELP,
+    };
   }
   if (/timeout expired|timed out/i.test(text) || code === "ETIMEDOUT") {
     return { errorClass: "timeout", message: "The server did not answer in time" };
@@ -115,14 +138,17 @@ export function toSourceError(error: unknown): SourceError {
   if (isSourceError(error) && error instanceof SourceError) return error;
   const text = error instanceof Error ? error.message : "The source failed";
   const state = sqlStateOf(error);
-  const found = state !== undefined ? byStateCode(state) : byNetworkError(error, text);
-  const { errorClass, message } = found ?? {
-    errorClass: "unavailable" as const,
+  const found = state !== undefined ? byStateCode(state, text) : byNetworkError(error, text);
+  const { errorClass, message, help }: Classified = found ?? {
+    errorClass: "unavailable",
     message: "The source failed",
   };
   // The original error is not kept as cause: a server error brings fields with data of the source
   // (the detail of a row, the internal query) that no one should drag around in the log.
-  const converted = new SourceError(errorClass, message, { sourceMessage: text });
+  const converted = new SourceError(errorClass, message, {
+    sourceMessage: text,
+    ...(help === undefined ? {} : { help }),
+  });
   if (state !== undefined) FROM_SERVER.add(converted);
   return converted;
 }

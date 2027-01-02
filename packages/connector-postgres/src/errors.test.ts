@@ -1,4 +1,11 @@
-import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  isSourceError,
+  NOT_ENCRYPTED_HELP,
+  SourceError,
+  type SourceErrorClass,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import { answeredByServer, toSourceError } from "./errors";
 
@@ -60,6 +67,31 @@ describe("toSourceError", () => {
     expect(class_("timeout expired")).toBe("timeout");
     expect(class_("Connection terminated unexpectedly")).toBe("unavailable");
     expect(class_("algo que nadie vio venir")).toBe("unavailable");
+  });
+
+  it("says what to change when the encryption of both does not match", () => {
+    const refused = (ending: string) =>
+      toSourceError(
+        serverError("28000", `no pg_hba.conf entry for host "10.0.0.7", user "u", ${ending}`),
+      );
+    expect(toSourceError(new Error("The server does not support SSL connections")).help).toBe(
+      NOT_ENCRYPTED_HELP,
+    );
+    expect(toSourceError(networkError("CERT_HAS_EXPIRED", "certificate has expired")).help).toBe(
+      UNVERIFIED_CERTIFICATE_HELP,
+    );
+    // From version 14 on, and before.
+    for (const ending of ['database "d", no encryption', 'database "d", SSL off']) {
+      expect(refused(ending)).toMatchObject({
+        errorClass: "configuration",
+        help: ENCRYPTION_REQUIRED_HELP,
+      });
+    }
+    // With encryption it was not let in either: it is not about encrypting.
+    expect(refused('database "d", SSL encryption')).toMatchObject({
+      errorClass: "authentication",
+      help: undefined,
+    });
   });
 
   it("el mensaje fijo no repite el de la fuente y este queda aparte", () => {

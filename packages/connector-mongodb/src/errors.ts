@@ -4,7 +4,13 @@
  * The fixed message is ours and repeats nothing of what was sent to the source. The original goes
  * apart (`sourceMessage`) and only whoever administers the connection sees it.
  */
-import { SourceError, type SourceErrorClass } from "@mixto/connectors";
+import {
+  NOT_ENCRYPTED_HELP,
+  SourceError,
+  type SourceErrorClass,
+  type SourceErrorHelp,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 import {
   MongoCompatibilityError,
   MongoNetworkTimeoutError,
@@ -15,6 +21,7 @@ import {
 interface Classified {
   readonly errorClass: SourceErrorClass;
   readonly message: string;
+  readonly help?: SourceErrorHelp;
 }
 
 const REJECTED: Classified = {
@@ -41,10 +48,12 @@ const INTERRUPTED: Classified = {
 const BAD_CERTIFICATE: Classified = {
   errorClass: "configuration",
   message: "The certificate of the server could not be verified",
+  help: UNVERIFIED_CERTIFICATE_HELP,
 };
 const NOT_ENCRYPTED: Classified = {
   errorClass: "configuration",
   message: "The server does not support encryption",
+  help: NOT_ENCRYPTED_HELP,
 };
 const UNREACHABLE: Classified = {
   errorClass: "unavailable",
@@ -159,9 +168,10 @@ function underlying(error: unknown): unknown {
 export function toSourceError(error: unknown): SourceError {
   if (error instanceof SourceError) return error;
   const real = underlying(error);
-  const { errorClass, message } = classify(real);
+  const { errorClass, message, help } = classify(real);
   // The original error is not kept as cause: it brings what was asked and data of the source.
   return new SourceError(errorClass, message, {
     sourceMessage: real instanceof Error ? real.message : "The source failed",
+    ...(help === undefined ? {} : { help }),
   });
 }
