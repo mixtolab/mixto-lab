@@ -11,7 +11,10 @@ import { type Actor, AppError, type Logger } from "@mixto/core";
 import type { Database, QueryOrigin } from "@mixto/db";
 import { cancelledError, type QueryLimits, type QueryResult } from "@mixto/query";
 import {
+  type CacheContext,
+  type CachedReading,
   cacheContextOf,
+  type Epochs,
   expiryOf,
   fromStored,
   type QueryCacheDeps,
@@ -106,8 +109,11 @@ export async function planCache(
   workspaceId: string,
   run: {
     connectionId: string;
-    datasetId: string;
-    version: number;
+    /**
+     * What it reads: the published version of a dataset, or every dataset a statement of a model goes
+     * through (ADR 0476).
+     */
+    of: CachedReading;
     /** The fingerprint of the query, with the access decision of whoever asks inside. */
     fingerprint: string;
     limits: QueryLimits;
@@ -131,20 +137,34 @@ export async function planCache(
 ): Promise<CachePlan | null> {
   const cache = deps.queryCache;
   if (cache === undefined) return null;
-  const context = await cacheContextOf(
-    deps.db,
-    cache.installation,
-    { workspaceId, datasetId: run.datasetId },
-    run.secretsStamp,
-  );
-  if (context === null || context.policy.kind === "none") return null;
-  let epochs: Awaited<ReturnType<typeof readEpochs>>;
+  const datasetIds = run.of.kind === "dataset" ? [run.of.id] : run.of.ids;
+  // The credential is of the connection, and they all come from it: it is asked for once.
+  let secrets: Promise<string | null> | undefined;
+  const secretsOnce = () => {
+    secrets ??= run.secretsStamp();
+    return secrets;
+  };
+  const contexts: CacheContext[] = [];
+  for (const datasetId of datasetIds) {
+    const context = await cacheContextOf(
+      deps.db,
+      cache.installation,
+      { workspaceId, datasetId },
+      secretsOnce,
+    );
+    // One that is always asked live is enough for the whole not to be kept.
+    if (context === null || context.policy.kind === "none") return null;
+    contexts.push(context);
+  }
+  const [context] = contexts;
+  if (context === undefined) return null;
+  let epochs: Epochs[];
   try {
-    epochs = await readEpochs(cache.cache, {
-      workspaceId,
-      connectionId: run.connectionId,
-      datasetId: run.datasetId,
-    });
+    epochs = await Promise.all(
+      datasetIds.map((datasetId) =>
+        readEpochs(cache.cache, { workspaceId, connectionId: run.connectionId, datasetId }),
+      ),
+    );
   } catch (error) {
     // Without knowing the generation the key cannot be built: the cache is not used, the query is.
     deps.logger.warn("query.cache.unavailable", { error });
@@ -184,8 +204,7 @@ export async function planCache(
     workspaceId,
     connectionId: run.connectionId,
     connectionStamp: context.connectionStamp,
-    datasetId: run.datasetId,
-    version: run.version,
+    of: run.of,
     fingerprint: run.fingerprint,
     limits: run.limits,
     epochs,
@@ -194,7 +213,7 @@ export async function planCache(
   return {
     deps: cache,
     key: { workspaceId, digest },
-    expiresOf: expiryOf(context),
+    expiresOf: soonestOf(contexts.map(expiryOf)),
     // Without someone to refresh, or with a source whose refresh would not save, the expired is not
     // delivered.
     staleMs: deps.refresh !== undefined && run.staleAllowed ? context.staleMs : 0,
@@ -206,6 +225,16 @@ export async function planCache(
     keep,
   };
 }
+
+/** When the first of several expires: what joins them holds while all of them do. */
+const soonestOf =
+  (expiries: readonly ((storedAt: Date) => Date | null)[]) =>
+  (storedAt: Date): Date | null =>
+    expiries.reduce<Date | null>((soonest, expiry) => {
+      const one = expiry(storedAt);
+      if (one === null) return soonest;
+      return soonest === null || one < soonest ? one : soonest;
+    }, null);
 
 export interface ServedQuery {
   result: QueryResult;

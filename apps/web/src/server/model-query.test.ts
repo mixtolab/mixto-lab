@@ -16,6 +16,7 @@ import {
   type Actor,
   type AppConfig,
   AppError,
+  type CachePolicy,
   createLogger,
   createSecretBox,
   type DatasetColumn,
@@ -41,9 +42,10 @@ import { loadIntoPostgres, TABLES, type TableName } from "@mixto/reference-data"
 import { SHORT_CONFIG } from "@mixto/reference-data/testing";
 import type { WidgetResult } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
-import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { and, eq, gte } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
+import { setConnectionCachePolicy, setDatasetCachePolicy } from "./cache-settings";
 import { createComparisonRule } from "./comparison-rules";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
@@ -61,6 +63,7 @@ import { modelColumn, modelResult, pageDataProvider } from "./page-data";
 import { pagesByModel, pagesOfModel } from "./page-models";
 import { servePageData } from "./page-viewer";
 import { createPage, deletePage, publishPageVersion, restorePage } from "./pages";
+import { invalidateQueryCache } from "./query-cache";
 import { fingerprintKey, pagePublishesModel, type QueryRunDeps } from "./query-run";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
@@ -503,6 +506,110 @@ describe("preguntarle a un modelo publicado", () => {
     expect(hidden.cause).toBeUndefined();
     const shown = await failure(ask(ana, { measures: ["tiendas"] }, governedModelId));
     expect(shown.details.sourceError).toBeDefined();
+  });
+});
+
+describe("keeping what a model answers (ADR 0476)", () => {
+  const settings = () => ({ db, installation: { kind: "none" } as const });
+  const HOUR = { kind: "duration", seconds: 3600 } as const;
+  const policyOf = (datasetId: string, policy: CachePolicy | null) =>
+    setDatasetCachePolicy(settings(), ana, { workspaceId, datasetId }, policy);
+  /** What asking reads: how many of its statements went to the source, and how many were kept. */
+  const reading = async (actor: Actor, question: Record<string, unknown>, id = modelId) => {
+    const since = new Date();
+    const answer = await ask(actor, question, id);
+    const runs = await db
+      .select({ kept: queryRun.fromCache })
+      .from(queryRun)
+      .where(and(eq(queryRun.userId, actor.userId), gte(queryRun.createdAt, since)));
+    const kept = runs.filter((run) => run.kept).length;
+    return { answer, kept, asked: runs.length - kept };
+  };
+  const BY_REGION = { by: [{ dimension: "region" }], measures: ["venta"] };
+
+  afterEach(async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, null);
+    await policyOf(stores, null);
+  });
+
+  it("asks the source each time if nobody chose to keep it", async () => {
+    await reading(ana, BY_REGION);
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+  });
+
+  it("asks once with what its connection says, and the figures are the same", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const first = await reading(ana, BY_REGION);
+    expect(first).toMatchObject({ kept: 0 });
+    const again = await reading(ana, BY_REGION);
+    expect(again).toMatchObject({ asked: 0, kept: first.asked });
+    expect(again.answer.rows).toEqual(first.answer.rows);
+    // Another question is another statement.
+    expect((await reading(ana, { measures: ["venta"] })).asked).toBeGreaterThan(0);
+  });
+
+  it("tells apart two questions that only differ in a value", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const [row] = await oracle(
+      `select count(*) filter (where linea >= 1)::int, count(*) filter (where linea >= 2)::int
+       from ref.venta_lineas`,
+    );
+    const counted = async (measure: string) =>
+      figures((await reading(ana, { measures: [measure] })).answer)[0]?.[0];
+    for (const _ of [1, 2]) {
+      expect([await counted("primeras"), await counted("segundas")]).toEqual(row);
+    }
+    const sold = async (name: unknown) => {
+      const filters = [{ field: "region", op: "eq", value: name }];
+      return (await ask(ana, { ...BY_REGION, filters })).rows;
+    };
+    const regions = (await oracle("select distinct region from ref.tiendas order by 1")).flat();
+    for (const _ of [1, 2]) {
+      for (const name of regions) expect((await sold(name)).map(([one]) => one)).toEqual([name]);
+    }
+  });
+
+  it("never gives one person what another one sees, and shares it among those who see the same", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    const all = await reading(ana, BY_REGION);
+    const own = await reading(beto, BY_REGION);
+    expect(own.answer.rows.length).toBeLessThan(all.answer.rows.length);
+    expect(own.asked).toBeGreaterThan(0);
+    expect(own.answer.rows).toEqual((await ask(beto, BY_REGION)).rows);
+    expect(await reading(elena, BY_REGION)).toMatchObject({ asked: 0 });
+  });
+
+  it("reads it again as soon as one of its tables is asked to", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    await reading(ana, BY_REGION);
+    expect(await reading(ana, BY_REGION)).toMatchObject({ asked: 0 });
+    const { cache } = makeDeps().queryCache ?? {};
+    if (cache === undefined) throw new Error("There is no cache");
+    await invalidateQueryCache({ cache, maxAgeMs: 3_600_000 }, workspaceId, {
+      kind: "dataset",
+      datasetId: stores,
+    });
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+    await invalidateQueryCache({ cache, maxAgeMs: 3_600_000 }, workspaceId, {
+      kind: "connection",
+      connectionId,
+    });
+    expect(await reading(ana, BY_REGION)).toMatchObject({ kept: 0 });
+  });
+
+  it("holds for as long as the table that holds the least", async () => {
+    await setConnectionCachePolicy(settings(), ana, { workspaceId, connectionId }, HOUR);
+    await policyOf(stores, { kind: "none" });
+    await reading(ana, BY_REGION);
+    // The stores are always asked live: what joins them is too, and what does not go through them is not.
+    expect((await reading(ana, BY_REGION)).asked).toBeGreaterThan(0);
+    await reading(ana, { measures: ["venta"] });
+    expect(await reading(ana, { measures: ["venta"] })).toMatchObject({ asked: 0 });
+
+    await policyOf(stores, { kind: "duration", seconds: 1 });
+    await reading(ana, BY_REGION);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect((await reading(ana, BY_REGION)).asked).toBeGreaterThan(0);
   });
 });
 

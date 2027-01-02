@@ -12,8 +12,8 @@
  * 4. Key: the fingerprint of the values, of the context variables the query uses and of the access
  *    of whoever asks, signed with a server key. It goes to the history; the cache (task 10) reuses
  *    it.
- * 5. Cache (task 10, ADR 0041): only the published version of a dataset, with the ruling policy. A
- *    current result is delivered without touching the source; if there is none, a single instance
+ * 5. Cache (task 10, ADR 0041): only the published version of a dataset, or a statement of a model
+ *    over several (ADR 0476), with the ruling policy. A current result is delivered without touching the source; if there is none, a single instance
  *    calculates it and the rest wait (`query-run-cache.ts`). Everything else runs as before. 6-8.
  *    Estimate, run with limits and normalize (`executeQuery` of `@mixto/query`), over a session the
  *    vault opens (`openConnectionSession`) with the wrapped connector.
@@ -156,7 +156,7 @@ import { runWithDateReview } from "./dataset-dates";
 import { observeResultSchema } from "./dataset-schema";
 import { resolveDataset } from "./datasets";
 import { versionDeclaresModel } from "./page-models";
-import { type QueryCacheDeps, readEpochs, storeStamp } from "./query-cache";
+import { type CachedReading, type QueryCacheDeps, readEpochs, storeStamp } from "./query-cache";
 import { currentConnectionStamp, queryContextOf } from "./query-context";
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 import {
@@ -232,7 +232,8 @@ export { currentConnectionStamp, QueryRefreshSkipped, queryContextOf };
  * datasets it reads (ADR 0272), which may be of different connections.
  */
 export type ModelPlaceTarget =
-  | { kind: "connection"; connectionId: string }
+  /** `datasets`: those the statement reads, which say how long its answer is kept (ADR 0476). */
+  | { kind: "connection"; connectionId: string; datasets: readonly string[] }
   | { kind: "copies"; copies: readonly { id: string; connectionId: string }[] };
 
 /** What is run: a dataset, or a loose query over a connection. */
@@ -1479,7 +1480,8 @@ function assertAgentOutput(
 }
 
 /**
- * An already built statement, with the shape of a prepared query: without variables or parameters.
+ * An already built statement, with the shape of a prepared query: without variables or parameters. Its
+ * text and its values are all that tells it apart, so its fingerprint carries both whole.
  */
 function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): PreparedQuery {
   return {
@@ -1487,7 +1489,7 @@ function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): Pre
     values: new Map(),
     sql: statement.sql,
     params: statement.params,
-    normalized: [statement.sql, statement.params.map(String)],
+    normalized: [statement.sql, statement.params.map(({ type, value }) => [type, value])],
     context: {},
     skeleton: statement.sql,
     applied: new Set(),
@@ -2112,24 +2114,37 @@ async function runOnCopies(
 }
 
 /**
- * How a run goes through the cache (ADR 0041), or `null` if it does not: only the published version
- * of a dataset, with a policy that saves.
+ * What a run reads that can be kept, or `null`: the published version of a dataset, or the statement
+ * of a model, which only goes over published versions. A draft and free SQL are always asked.
+ */
+function keptReadingOf(target: QueryRunTarget, { dataset }: Resolved): CachedReading | null {
+  if (target.kind === "model") {
+    const { place } = target;
+    return place.kind === "connection" ? { kind: "model", ids: [...place.datasets].sort() } : null;
+  }
+  if (dataset === null || dataset.source !== "published" || dataset.version === null) return null;
+  return { kind: "dataset", id: dataset.id, version: dataset.version };
+}
+
+/**
+ * How a run goes through the cache (ADR 0041), or `null` if it does not: what can be kept, with a
+ * policy that saves.
  */
 async function cachePlanOf(
   deps: QueryRunDeps,
   workspaceId: string,
+  target: QueryRunTarget,
   { resolved, querySource, copy }: Pick<Prepared, "resolved" | "querySource" | "copy">,
   run: { fingerprint: string; limits: QueryLimits; staleAllowed: boolean },
 ): Promise<CachePlan | null> {
-  const { connectionId, dataset: target } = resolved;
+  const { connectionId } = resolved;
+  const of = keptReadingOf(target, resolved);
   // A chained dataset does not save in the cache: what it reads changes with each copy of its
   // origins.
-  if (connectionId === null || target === null) return null;
-  if (target.source !== "published" || target.version === null) return null;
+  if (connectionId === null || of === null) return null;
   return planCache(deps, workspaceId, {
     ...run,
-    datasetId: target.id,
-    version: target.version,
+    of,
     connectionId,
     // The source that launches jobs and runs in serverless does not save what the queue refreshes
     // (ADR 0041): the expired is not delivered there. Nor that of a saved copy: reading it again
@@ -2413,14 +2428,14 @@ async function runOnce(
       }
     };
 
-    // Step 5: the cache (ADR 0041). Only the published version of a dataset, with a policy that
-    // saves. The access decision is already taken (`prepareRun`) and enters the key through the
+    // Step 5: the cache (ADR 0041). Only the published version of a dataset, or a statement of a
+    // model over several (ADR 0476), with a policy that saves. The access decision is already taken (`prepareRun`) and enters the key through the
     // fingerprint. It goes the same for what runs directly and for what runs through the queue,
     // which decides again on running.
     const plan =
       request.cache === "off"
         ? null
-        : await cachePlanOf(deps, workspaceId, ready, {
+        : await cachePlanOf(deps, workspaceId, target, ready, {
             // Another query over the same values is another key.
             fingerprint:
               pushdown !== undefined
@@ -2432,7 +2447,7 @@ async function runOnce(
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
             // The grouped is not delivered expired: the background refresh runs the dataset query
             // again, not this one.
-            staleAllowed: pushdown === undefined && looks === undefined,
+            staleAllowed: target.kind !== "model" && pushdown === undefined && looks === undefined,
           });
     if (
       request.unasked === true &&
@@ -2759,7 +2774,7 @@ async function readCopyOnce<T>(
         ),
       ),
       /** `null`: what is read from this dataset is not saved. */
-      cache: await cachePlanOf(deps, workspaceId, ready, {
+      cache: await cachePlanOf(deps, workspaceId, target, ready, {
         fingerprint: hash,
         limits,
         staleAllowed: false,
@@ -2876,7 +2891,7 @@ async function readCopyOnce<T>(
         const plan =
           opened.cache === null
             ? null
-            : await cachePlanOf(deps, workspaceId, opened, {
+            : await cachePlanOf(deps, workspaceId, target, opened, {
                 fingerprint: pushdownFingerprint(deps.fingerprintKey, hash, pushdown, columns),
                 limits,
                 staleAllowed: false,

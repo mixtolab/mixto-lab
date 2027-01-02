@@ -168,7 +168,8 @@ function useRoom() {
       needed.querySelector<HTMLElement>(`[data-part="${part}"]`)?.offsetWidth ?? 0;
     const measure = () => {
       const left = cell.clientWidth - needed.offsetWidth;
-      // Under the value, only what is wider of the two takes room.
+      // Under the value, only what is wider of the two takes room. Without room for that either, the
+      // number of its place goes, and the air between the name and the figures, which have their own.
       const under = left + Math.min(wide("value"), wide("change"));
       setRoom(left >= 0 ? "beside" : under >= 0 ? "under" : "bare");
     };
@@ -586,7 +587,7 @@ export function Lines({
                     ) : null}
                     <th
                       scope="row"
-                      className={`relative z-1 flex min-w-0 items-center gap-2 py-1 pr-3 text-left font-regular ${named}`}
+                      className={`relative z-1 flex min-w-0 items-center gap-2 py-1 text-left font-regular ${room === "bare" ? "pr-0" : "pr-3"} ${named}`}
                     >
                       {mark(entry)}
                       <span className="min-w-0 break-words">{nameOf(entry)}</span>

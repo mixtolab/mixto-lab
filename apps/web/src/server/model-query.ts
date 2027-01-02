@@ -310,7 +310,7 @@ async function askOnce(
       // The engine left the copies because a table was not there and started again in the
       // connection.
       read.clear();
-      return { kind: "connection", connectionId: location };
+      return { kind: "connection", connectionId: location, datasets: ids };
     }
     // A copy counts once for each connection its data comes from: that way the limits and what
     // agents receive of all of them hold.

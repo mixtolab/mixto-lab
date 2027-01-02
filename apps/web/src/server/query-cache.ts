@@ -379,13 +379,21 @@ export async function invalidateQueryCache(
 
 // ── The key ───────────────────────────────────────────────────────────────────────────────────
 
+/** What is kept: the rows of a dataset, or what a statement of a model worked out of several. */
+export type CachedReading =
+  /** `version`: the number of the published version that runs. */
+  | { readonly kind: "dataset"; readonly id: string; readonly version: number }
+  /**
+   * The datasets whose published text is already inside the statement: another version is another
+   * statement, and so another fingerprint.
+   */
+  | { readonly kind: "model"; readonly ids: readonly string[] };
+
 export interface CacheKeyParts {
   workspaceId: string;
   connectionId: string;
   connectionStamp: string;
-  datasetId: string;
-  /** The number of the published version that runs. */
-  version: number;
+  of: CachedReading;
   /**
    * The fingerprint of the query (`queryFingerprint`): values, context used and access decision. It
    * enters whole.
@@ -393,7 +401,8 @@ export interface CacheKeyParts {
   fingerprint: string;
   /** The limits it runs with: a result cut to fewer rows does not serve whoever asks for more. */
   limits: QueryLimits;
-  epochs: Epochs;
+  /** One for each dataset it reads, in the order of `of`. */
+  epochs: readonly Epochs[];
   /**
    * Only if the connection runs over the materialization store (files): what is loaded in the
    * workspace (`storeStamp`). `null` in the rest.
@@ -405,7 +414,7 @@ export interface CacheKeyParts {
  * SHA-256 of everything that makes a result different. Two requests share if, and only if, it is equal.
  */
 export function queryCacheDigest(parts: CacheKeyParts): string {
-  const { limits } = parts;
+  const { limits, of } = parts;
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -413,11 +422,12 @@ export function queryCacheDigest(parts: CacheKeyParts): string {
         workspace: parts.workspaceId,
         connection: parts.connectionId,
         connectionStamp: parts.connectionStamp,
-        dataset: parts.datasetId,
-        version: parts.version,
+        ...(of.kind === "dataset"
+          ? { dataset: of.id, version: of.version }
+          : { datasets: [...of.ids] }),
         fingerprint: parts.fingerprint,
         limits: [limits.maxRows, limits.timeoutMs, limits.maxResultBytes, limits.maxBytesRead],
-        epochs: [parts.epochs.all, parts.epochs.connection, parts.epochs.dataset],
+        epochs: parts.epochs.flatMap((one) => [one.all, one.connection, one.dataset]),
         store: parts.store,
       }),
       "utf8",
