@@ -871,29 +871,32 @@ describe("qué cambia la llave", () => {
       workspaceId,
       connectionId,
       connectionStamp: "a",
-      datasetId: sales,
-      version: 1,
+      of: { kind: "dataset", id: sales, version: 1 },
       fingerprint: "f".repeat(64),
       limits: CEILING,
-      epochs: { all: "0", connection: "0", dataset: "0" },
+      epochs: [{ all: "0", connection: "0", dataset: "0" }],
       store: null,
-    };
+    } as const;
+    const [epoch] = base.epochs;
     const digest = queryCacheDigest(base);
     expect(queryCacheDigest({ ...base })).toBe(digest);
     const changes = [
       { workspaceId: uuidv7() },
       { connectionId: uuidv7() },
       { connectionStamp: "b" },
-      { datasetId: uuidv7() },
-      { version: 2 },
+      { of: { ...base.of, id: uuidv7() } },
+      { of: { ...base.of, version: 2 } },
+      { of: { kind: "model", ids: [sales] } as const },
+      { of: { kind: "model", ids: [sales, connectionId] } as const },
       { fingerprint: "e".repeat(64) },
       { limits: { ...CEILING, maxRows: 10 } },
       { limits: { ...CEILING, maxResultBytes: 10 } },
       { limits: { ...CEILING, timeoutMs: 10 } },
       { limits: { ...CEILING, maxBytesRead: 10 } },
-      { epochs: { ...base.epochs, all: "x" } },
-      { epochs: { ...base.epochs, connection: "x" } },
-      { epochs: { ...base.epochs, dataset: "x" } },
+      { epochs: [{ ...epoch, all: "x" }] },
+      { epochs: [{ ...epoch, connection: "x" }] },
+      { epochs: [{ ...epoch, dataset: "x" }] },
+      { epochs: [epoch, epoch] },
       { store: "x" },
     ];
     const digests = new Set([digest, ...changes.map((c) => queryCacheDigest({ ...base, ...c }))]);
