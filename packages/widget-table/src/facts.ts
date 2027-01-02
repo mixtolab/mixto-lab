@@ -26,6 +26,22 @@ export function figureAt(col: TableColumn, row: readonly unknown[], index: numbe
 export const changeAt = (col: TableColumn, row: readonly unknown[], index: number): number | null =>
   col.moved?.figure(row[col.at], col.previous?.(index)) ?? null;
 
+/** The rows with the widest changes of a column: what goes up the most, down the most, and one without. */
+export function widestChanges(col: TableColumn, rows: Rows): readonly number[] {
+  let [up, down, none] = [-1, -1, -1];
+  let [most, least] = [0, 0];
+  rows.forEach((row, index) => {
+    const change = changeAt(col, row, index);
+    if (change === null) {
+      if (none < 0) none = index;
+      return;
+    }
+    if (up < 0 || change > most) [up, most] = [index, change];
+    if (down < 0 || change < least) [down, least] = [index, change];
+  });
+  return [...new Set([up, down, none])].filter((index) => index >= 0);
+}
+
 export function factsOf(
   rows: Rows,
   of: (row: readonly unknown[], index: number) => number | null,

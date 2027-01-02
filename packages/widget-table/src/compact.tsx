@@ -31,6 +31,7 @@ import {
   type Selection,
   sumTexts,
   type TableColumn,
+  UnderBar,
   Value,
 } from "./cell";
 import {
@@ -70,7 +71,7 @@ import {
   type TotalRow,
   type Totals,
 } from "./grid";
-import { type Letter, measured, shownText } from "./measure";
+import { type Letter, leftBeside, measured, shownText } from "./measure";
 import type { FactChoice, RowSpace, SortOf } from "./options";
 import { FIRST_PAINT_ROWS, rowWindow, safeLink } from "./rows";
 import { LETTER, LETTERS, useSeen } from "./seen";
@@ -234,7 +235,7 @@ export function Compact({
           const sum = cells.get(col.id);
           if (sum === undefined) continue;
           const { figure, change } = sumTexts(col, sum);
-          widest = Math.max(widest, ruler(figure, "strong") / scale);
+          widest = Math.max(widest, ruler(figure, "strong") / scale + leftBeside(col));
           if (beside > 0) beside = Math.max(beside, ruler(change?.text ?? "", "head") / scale);
         }
         return { ...column, widest, beside };
@@ -415,7 +416,7 @@ export function Compact({
             col.change !== null && change ? (
               <ChangeText written={change} col={col} context={context} unit />
             ) : (
-              figure
+              <UnderBar col={col}>{figure}</UnderBar>
             )
           }
           change={

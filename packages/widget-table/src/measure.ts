@@ -172,6 +172,9 @@ const DRAWING: Partial<Readonly<Record<Display, number>>> = {
   status: 38,
   bar: 72,
 };
+/** What a total leaves beside its figure, to go under those of its column. */
+export const leftBeside = (col: TableColumn): number =>
+  col.own.display === "bar" ? (DRAWING.bar ?? 0) : 0;
 /** A row over time has no text: it is as wide as it is drawn. */
 const TREND = 80;
 const BALANCE = { short: 96, long: 176, from: 13 } as const;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { comesSorted, factsOf, medianOf, outlineOf, rankOf } from "./facts";
+import type { TableColumn } from "./cell";
+import { comesSorted, factsOf, medianOf, outlineOf, rankOf, widestChanges } from "./facts";
 
 const of = (figures: readonly (number | null)[]) =>
   factsOf(
@@ -56,4 +57,18 @@ it("knows by which column the rows come sorted, either way and with what is miss
   expect(sorted(9, 7, 8)).toBe(false);
   // All the same, one alone or none say no order.
   for (const figures of [[5, 5, 5], [5], [null, null], []]) expect(sorted(...figures)).toBe(false);
+});
+
+it("finds the widest changes wherever they come, and one that is missing", () => {
+  const widest = (...changes: readonly (number | null)[]) =>
+    widestChanges(
+      { at: 0, moved: { figure: (value: unknown) => value } } as unknown as TableColumn,
+      changes.map((change) => [change]),
+    );
+  // The first row is also the one that goes down the most.
+  expect(widest(-90, 5, null, 12, -3, null)).toEqual([3, 0, 2]);
+  expect(widest(-5, -90)).toEqual([0, 1]);
+  expect(widest(7)).toEqual([0]);
+  expect(widest(null)).toEqual([0]);
+  expect(widest()).toEqual([]);
 });

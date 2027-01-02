@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type {
+  WidgetColumn,
   WidgetComparison,
   WidgetInteractions,
   WidgetResult,
@@ -131,6 +132,56 @@ describe("a cut that goes by another column of its table (ADR 0462)", () => {
       expect(names(html)).toEqual(zones);
       expect(drawn(html)).toEqual(rows);
     }
+  });
+});
+
+describe("the figures of a column go with the same decimals (ADR 0455)", () => {
+  const cover = { name: "cover", type: "decimal", role: "measure", divided: true } as const;
+  const said = (more: Partial<WidgetColumn> = {}, own: object = {}, look = "lines") => {
+    const columns = [
+      { name: "shop", type: "text", role: "dimension" } as const,
+      { ...cover, ...more },
+    ];
+    const slots = { columns: ["shop", "cover"] };
+    const rows = [
+      ["A", 1.1],
+      ["B", 0.979],
+      ["C", 1.23],
+    ];
+    const main = result({ columns, rows, slots });
+    const all = { ...totals, columns: [{ ...cover, ...more }], rows: [[1.0956]] };
+    const html = render("en", main, { look, columns: [{}, own] }, { totals: all });
+    // Besides its rows and its total, the widest ones are written out of sight to measure the column.
+    return [...new Set(plain(html).match(/\d+,\d+/g))].sort();
+  };
+
+  it("the rows and their total, in every look", () => {
+    for (const look of ["lines", "plain", "compact"]) {
+      expect(said({}, {}, look), look).toEqual(["0,98", "1,10", "1,23"]);
+    }
+  });
+
+  it("and the shortened ones, with their total", () => {
+    const sale = { name: "sale", type: "integer", role: "measure", agg: "sum" } as const;
+    const columns = [{ name: "shop", type: "text", role: "dimension" } as const, sale];
+    const rows = [
+      ["A", 40_000_000],
+      ["B", 29_900_000],
+    ];
+    const main = result({ columns, rows, slots: { columns: ["shop", "sale"] } });
+    for (const total of [69_900_000, 70_000_000]) {
+      const all = { ...totals, columns: [sale], rows: [[total]] };
+      for (const look of ["lines", "plain", "compact"]) {
+        const text = plain(render("en", main, { look, abbreviate: "always" }, { totals: all }));
+        const found = [...new Set(text.match(/\d+(,\d+)?(?=\s?M)/g))].sort();
+        expect(found, look).toEqual(["29,9", "40,0", total === 70_000_000 ? "70,0" : "69,9"]);
+      }
+    }
+  });
+
+  it("and if somebody chose them, in the data or in the widget, those", () => {
+    expect(said({ decimals: 1 })).toEqual(["1,0", "1,1", "1,2"]);
+    expect(said({ decimals: 1 }, { decimals: 3 })).toEqual(["0,979", "1,096", "1,100", "1,230"]);
   });
 });
 
@@ -399,6 +450,76 @@ describe("la tabla", () => {
     expect(quiet).not.toContain("se compara con");
     const failed = plain(render("es", result({ comparison: { failed: true } })));
     expect(failed).toContain("No se pudo comparar");
+  });
+
+  it("a figure and its change have a cell each, in the rows, the groups and the total", () => {
+    const comparison = (values: unknown[][]) => ({
+      measures: ["venta"],
+      values,
+      against: { kind: "previous_period" as const },
+      periods: {
+        current: { from: "2031-03-01", to: "2031-03-31" },
+        comparison: { from: "2031-02-01", to: "2031-02-28" },
+        inProgress: false,
+      },
+    });
+    const compared = result({ comparison: comparison([["1000"], ["600"], [null]]) });
+    const all = { ...totals, comparison: comparison([["1600"]]) };
+    /** What the cell of each figure says, and the one after it. */
+    const pairs = (html: string, from: string) =>
+      [
+        ...html
+          .slice(html.indexOf(from))
+          .matchAll(/<td data-figure[^>]*>(.*?)<\/td><td[^>]*>(.*?)<\/td>/g),
+      ].map(([, figure, change]) => [plain(figure ?? ""), plain(change ?? "")]);
+    for (const look of ["lines", "plain"]) {
+      const html = render("es", compared, { look }, { totals: all });
+      const [first, second, third, total] = pairs(html, "<tbody");
+      expect(first?.[0], look).toContain("1500 €");
+      expect(first?.[1], look).toContain("+50,0 %");
+      expect(second?.[1], look).toContain("-50,0 %");
+      expect(third?.[1], look).not.toContain("%");
+      expect(total?.[0], look).toContain("1780 €");
+      // What the whole changed, which the total did not say.
+      expect(total?.[1], look).toContain("+11,3 %");
+      // Its name goes over both.
+      expect(html.match(/<th[^>]*colSpan="2"/gi), look).toHaveLength(1);
+      // Without the change there is one cell.
+      expect(render("es", compared, { look, showChange: false }), look).not.toContain(
+        "<td data-figure",
+      );
+    }
+    const grouped = { ...groups, comparison: comparison([["1000"], ["600"]]) };
+    const closed = pairs(render("es", compared, {}, { groups: grouped }), "<tbody");
+    expect(closed.length).toBeGreaterThan(0);
+    expect(
+      closed.every(([figure, change]) => /€/.test(figure ?? "") && /%/.test(change ?? "")),
+    ).toBe(true);
+  });
+
+  it("the widest changes of a column fix its width, whichever rows are drawn", () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ["norte", `T${i}`, "100", "0", ""]);
+    const before = rows.map((_, i) => [
+      i === 400 ? "1" : i === 300 ? "9000" : i === 200 ? null : "99",
+    ]);
+    const compared = result({
+      rows,
+      comparison: {
+        measures: ["venta"],
+        values: before,
+        against: { kind: "previous_period" },
+        periods: {
+          current: { from: "2031-03-01", to: "2031-03-31" },
+          comparison: null,
+          inProgress: false,
+        },
+      },
+    });
+    const html = render("es", compared, { look: "lines" });
+    expect(drawn(html)).not.toContain(300);
+    const sizer = plain(html.slice(html.indexOf("data-sizer"), html.indexOf("</thead>")));
+    expect(sizer).toMatch(/9900,0 %/);
+    expect(sizer).toMatch(/-98,9 %/);
   });
 
   it("solo una dirección http o https se vuelve enlace, y abre sin dar acceso a la página", () => {

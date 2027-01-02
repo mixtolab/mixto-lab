@@ -127,6 +127,24 @@ export const COMPARED_TABLE = {
   typeVersion: 5,
 };
 
+/** The same table in each look: a figure, its bar and its change, of every length, and their total. */
+export const ALIGNED_TABLES = ["lines", "plain", "compact"].map((look, at) => ({
+  ...COMPARED_TABLE,
+  id: `aligned_${look}`,
+  title: look,
+  typeVersion: 9,
+  layout: {
+    desktop: caja(0, at * 6, 6, 6),
+    tablet: caja(0, at * 6, 12, 6),
+    phone: caja(0, at * 6, 12, 6),
+  },
+  options: {
+    look,
+    abbreviate: "never",
+    columns: [{ label: "Día" }, { label: "Venta", display: "bar" }],
+  },
+}));
+
 /**
  * The made-up sale of row `n` of the big table: spread out, without randomness, and different in each
  * row.
@@ -169,6 +187,29 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
         return [fecha(n), 1000 + ((n * 37) % 30) * 100, 40 + n, 50];
       });
       const columnas = [dia, medida("venta"), medida("tickets"), medida("anterior")];
+      // Figures and changes of every length, one of them unknown, and the total of them all.
+      const uneven = (id: string) => {
+        const against = (values: unknown[][]) => ({
+          against: { kind: "previous_period" },
+          measures: ["venta"],
+          values,
+          periods: {
+            current: { from: "2026-03-01", to: "2026-03-05" },
+            comparison: { from: "2026-02-24", to: "2026-02-28" },
+            inProgress: false,
+          },
+        });
+        const sales = [1_234_567, 98_765, 4, 0, 52_000];
+        const before = [1_230_000, 1_000, 5, 900, null];
+        const rows = sales.map((sale, i) => [fecha(i + 1), sale]);
+        const main = forma([dia, medida("venta")], rows, { columns: ["dia", "venta"] });
+        const total = forma([medida("venta")], [[1_385_336]], { values: ["venta"] });
+        return ok(
+          id,
+          { ...main, comparison: against(before.map((one) => [one])) },
+          { totals: { ...total, comparison: against([[1_231_905]]) } },
+        );
+      };
       const partes: Record<string, () => object> = {
         tabla: () =>
           ok(
@@ -220,7 +261,7 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           for (const id of pedido.widgets) {
-            const parte = partes[id]?.();
+            const parte = id.startsWith("aligned_") ? uneven(id) : partes[id]?.();
             if (parte) controller.enqueue(encoder.encode(`${JSON.stringify(parte)}\n`));
           }
           controller.close();

@@ -204,7 +204,8 @@ interface Tried {
 const OF_A_COLUMN: Readonly<Record<string, Tried>> = {
   label: { to: ["Written"] },
   format: { to: ["percent"], with: [{}, { against: 0 }] },
-  decimals: { to: [2], with: [{}, { against: 0 }] },
+  // The column already goes with two, which are those of its figures (ADR 0455).
+  decimals: { to: [0], with: [{}, { against: 0 }] },
   align: { to: ["start", "end"] },
   width: { to: ["wide"] },
   group: { to: ["Written"] },
