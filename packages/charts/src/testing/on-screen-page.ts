@@ -21,16 +21,13 @@ const chart = createChart(element, {
 });
 
 const canvases = () => [...element.querySelectorAll("canvas")];
-let visible: DocumentVisibilityState = "visible";
-Object.defineProperty(document, "visibilityState", { get: () => visible });
 
 export interface OnScreen {
   /** What is on them, pixel by pixel. */
   drawn(): string;
   widths(): number[];
-  /** What a browser does with a canvas nobody is looking at: it lets go of what was drawn. */
+  /** What a browser short of memory does: it lets go of what was drawn. */
   lose(): void;
-  turn(state: DocumentVisibilityState): void;
   restore(): void;
   dispose(): void;
 }
@@ -48,10 +45,6 @@ const page: OnScreen = {
       pen?.clearRect(0, 0, canvas.width, canvas.height);
       pen?.restore();
     }
-  },
-  turn: (state) => {
-    visible = state;
-    document.dispatchEvent(new Event("visibilitychange"));
   },
   restore: () => {
     for (const canvas of canvases()) canvas.dispatchEvent(new Event("contextrestored"));

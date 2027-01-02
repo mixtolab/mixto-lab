@@ -1,7 +1,6 @@
 /**
- * What a canvas needs to still be seen, and a drawing of the page does not: a browser lets go of
- * what was drawn on one that nobody is looking at, and on coming back leaves it blank until it is drawn on again; and it
- * has the pixels of the screen it was made on, not those of the one it is moved to.
+ * What a canvas needs and a drawing of the page does not: it has the pixels of the screen it was made on, not
+ * those of the one it is moved to, and when a browser loses what was drawn on it, it comes back empty.
  */
 
 /** How many pixels of the screen go in one of the page. Less than one each is never drawn. */
@@ -24,17 +23,12 @@ function watchDensity(changed: () => void): () => void {
   return () => query?.removeEventListener("change", again);
 }
 
-/** Calls `repaint` each time what is in the canvases of `element` may not be seen. It returns how to stop. */
+/** Calls `repaint` each time what is in the canvases of `element` has to be drawn again. It returns how to stop. */
 export function keepOnScreen(element: HTMLElement, repaint: () => void): () => void {
-  const turned = () => {
-    if (document.visibilityState === "visible") repaint();
-  };
-  document.addEventListener("visibilitychange", turned);
   // It does not bubble: it is heard on its way down to the canvas.
   element.addEventListener("contextrestored", repaint, { capture: true });
   const forget = watchDensity(repaint);
   return () => {
-    document.removeEventListener("visibilitychange", turned);
     element.removeEventListener("contextrestored", repaint, { capture: true });
     forget();
   };

@@ -1,6 +1,6 @@
 /**
- * In Chromium: what a browser lets go of in a canvas nobody is looking at is drawn again on coming back to it, and
- * with the pixels of the screen it is on.
+ * In Chromium: a chart has the pixels of the screen it is on, also after moving to another, and is drawn again when the
+ * browser gives back an empty canvas.
  */
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -54,25 +54,10 @@ beforeEach(async () => {
   return () => page.close();
 }, BROWSER_MS);
 
-it("al volver a la página, el gráfico se dibuja entero otra vez", async () => {
-  const before = await ask("drawn");
-  await ask("turn", "hidden");
-  await ask("lose");
-  expect(await ask("drawn")).not.toBe(before);
-  await ask("turn", "visible");
-  expect(await ask("drawn")).toBe(before);
-});
-
-it("mientras nadie lo mira no se gasta en dibujarlo", async () => {
-  await ask("lose");
-  const blank = await ask("drawn");
-  await ask("turn", "hidden");
-  expect(await ask("drawn")).toBe(blank);
-});
-
 it("si el navegador devuelve el lienzo vacío, se dibuja otra vez", async () => {
   const before = await ask("drawn");
   await ask("lose");
+  expect(await ask("drawn")).not.toBe(before);
   await ask("restore");
   expect(await ask("drawn")).toBe(before);
 });
@@ -95,15 +80,8 @@ it("al pasar a una pantalla con más píxeles, se dibuja con los de esa", async 
   await expect.poll(async () => new Set(await ask("widths"))).toEqual(new Set([1200]));
 });
 
-it("lo que se abrió fuera de la vista con menos píxeles toma los de la pantalla al verse", async () => {
-  await page.evaluate(() => Reflect.defineProperty(window, "devicePixelRatio", { value: 2 }));
-  await ask("turn", "visible");
-  expect(await ask("widths")).toEqual([800]);
-});
-
 it("un gráfico que ya se quitó no vuelve a aparecer", async () => {
   await ask("dispose");
-  await ask("turn", "hidden");
-  await ask("turn", "visible");
+  await ask("restore");
   expect(await ask("widths")).toEqual([]);
 });
