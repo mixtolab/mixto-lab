@@ -10,6 +10,7 @@ coverage/
 .DS_Store
 playwright-report/
 test-results/
+.vitest/
 next-env.d.ts
 
 # Respaldos de una instalación en modo servidor (deploy/server)
