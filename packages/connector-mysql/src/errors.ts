@@ -5,7 +5,15 @@
  * names, not values. The original message of the source goes apart (`sourceMessage`) and only
  * whoever administers the connection sees it.
  */
-import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  isSourceError,
+  NOT_ENCRYPTED_HELP,
+  SourceError,
+  type SourceErrorClass,
+  type SourceErrorHelp,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 
 function read(error: unknown, key: string): unknown {
   return error !== null && typeof error === "object" ? Reflect.get(error, key) : undefined;
@@ -23,6 +31,7 @@ export function serverErrorOf(error: unknown): { errno: number; sqlState: string
 interface Classified {
   readonly errorClass: SourceErrorClass;
   readonly message: string;
+  readonly help?: SourceErrorHelp;
 }
 
 const REJECTED: Classified = {
@@ -68,6 +77,15 @@ const BY_ERRNO: ReadonlyMap<number, Classified> = new Map([
   [1792, READ_ONLY],
   [1836, READ_ONLY],
   [1049, { errorClass: "configuration", message: "The database does not exist" }],
+  // The server, or that account, only lets in whoever encrypts (`require_secure_transport`).
+  [
+    3159,
+    {
+      errorClass: "configuration",
+      message: "The server only accepts encrypted connections",
+      help: ENCRYPTION_REQUIRED_HELP,
+    },
+  ],
   // Cut off by its deadline (MySQL, MariaDB) or by a cut request.
   [1317, TOO_SLOW],
   [1969, TOO_SLOW],
@@ -99,12 +117,17 @@ function byServerError(errno: number, sqlState: string): Classified {
 function byClientError(error: unknown, text: string): Classified | undefined {
   const code = read(error, "code");
   if (code === "HANDSHAKE_NO_SSL_SUPPORT") {
-    return { errorClass: "configuration", message: "The server does not support encryption" };
+    return {
+      errorClass: "configuration",
+      message: "The server does not support encryption",
+      help: NOT_ENCRYPTED_HELP,
+    };
   }
   if (code === "HANDSHAKE_SSL_ERROR") {
     return {
       errorClass: "configuration",
       message: "The certificate of the server could not be verified",
+      help: UNVERIFIED_CERTIFICATE_HELP,
     };
   }
   if (code === "AUTH_SWITCH_PLUGIN_ERROR" || /mysql_clear_password/.test(text)) {
@@ -140,13 +163,16 @@ export function toSourceError(error: unknown): SourceError {
   const text = error instanceof Error ? error.message : "The source failed";
   const server = serverErrorOf(error);
   const found = server ? byServerError(server.errno, server.sqlState) : byClientError(error, text);
-  const { errorClass, message } = found ?? {
-    errorClass: "unavailable" as const,
+  const { errorClass, message, help }: Classified = found ?? {
+    errorClass: "unavailable",
     message: "The source failed",
   };
   // The original error is not kept as cause: it brings the query and data of the source that no one
   // should drag around in the log.
-  const converted = new SourceError(errorClass, message, { sourceMessage: text });
+  const converted = new SourceError(errorClass, message, {
+    sourceMessage: text,
+    ...(help === undefined ? {} : { help }),
+  });
   if (server) FROM_SERVER.add(converted);
   return converted;
 }

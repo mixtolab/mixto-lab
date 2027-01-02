@@ -1,5 +1,11 @@
 /** The parts of the connector that do not need a server. */
-import { isSourceError, shortestFloat32 } from "@mixto/connectors";
+import {
+  ENCRYPTION_REQUIRED_HELP,
+  isSourceError,
+  NOT_ENCRYPTED_HELP,
+  shortestFloat32,
+  UNVERIFIED_CERTIFICATE_HELP,
+} from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import {
   CHECK_OBJECTS,
@@ -271,6 +277,21 @@ describe("la conexión y los errores", () => {
     expect(isSourceError(converted)).toBe(true);
     expect(converted.errorClass).toBe(errorClass);
     expect(answeredByServer(converted)).toBe(answered);
+  });
+
+  it("says what to change when the encryption of both does not match", () => {
+    const help = (code: string, message: string) => toSourceError(failure(code, message)).help;
+    expect(
+      help(
+        "EENCRYPT",
+        "Server did not negotiate encryption, but the 'encrypt' config option is set",
+      ),
+    ).toBe(NOT_ENCRYPTED_HELP);
+    expect(help("EENCRYPT", "Server requires encryption, set 'encrypt' config option")).toBe(
+      ENCRYPTION_REQUIRED_HELP,
+    );
+    expect(help("EENCRYPT", "Malformed ENCRYPTION option in PRELOGIN response")).toBeUndefined();
+    expect(help("ESOCKET", "self-signed certificate")).toBe(UNVERIFIED_CERTIFICATE_HELP);
   });
 
   it("si el servidor contesta varios errores, los dice todos", () => {

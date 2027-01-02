@@ -1,5 +1,5 @@
 /** The pieces that do not need a server: what is accepted, and what each value becomes. */
-import { SourceError } from "@mixto/connectors";
+import { NOT_ENCRYPTED_HELP, SourceError, UNVERIFIED_CERTIFICATE_HELP } from "@mixto/connectors";
 import { BSON } from "mongodb";
 import { describe, expect, it } from "vitest";
 import {
@@ -435,5 +435,12 @@ describe("los errores", () => {
   ])("%s, aunque venga envuelto, es %s", (code, errorClass) => {
     const cause = Object.assign(new Error("abajo"), { code });
     expect(toSourceError(new Error("arriba", { cause })).errorClass).toBe(errorClass);
+  });
+
+  it("says what to change when the encryption of both does not match", () => {
+    const help = (code: string) => toSourceError(Object.assign(new Error("x"), { code })).help;
+    expect(help("ERR_SSL_WRONG_VERSION_NUMBER")).toBe(NOT_ENCRYPTED_HELP);
+    expect(help("CERT_HAS_EXPIRED")).toBe(UNVERIFIED_CERTIFICATE_HELP);
+    expect(help("ECONNREFUSED")).toBeUndefined();
   });
 });
