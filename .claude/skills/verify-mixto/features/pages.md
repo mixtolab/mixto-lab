@@ -87,6 +87,15 @@ widgets is drawn or says what state it is in.
   `rol=region nombre=@pages.measure.new` over the page. Touching the list writes in
   `@pages.measure.formula`; what is missing goes by hand. `@pages.measure.create` leaves it in the list.
   With `@pages.measure.scopes.model`, `@pages.measure.createAll` publishes a version of the model.
+- **Put the page in order.** With a widget chosen and its settings open (`@pages.strip.look`),
+  `elegir rol=combobox nombre=@pages.panel.place` with `Pestañas: Resumen` puts it in that tab, and with
+  `@pages.panel.placePage` takes it out. What is added goes to the tab that is open. The tabs are named, added and
+  moved in the settings of the tabs themselves. The bin of the bar over the page takes a widget out; of a filter, also what
+  it filtered (ADR 0436).
+- **Touch a figure and a chart draws it** (ADR 0423 and 0438). In the settings of a row of figures, open
+  `@pages.panel.touch.title` and tick the chart. Touch another figure in the preview: the chart changes its values
+  and its name. It is the same over a table and over a model. A chart that is cut by something a figure is not joined to
+  cannot be ticked, and says the figure (`@pages.panel.touch.apart`).
 - **Nothing to choose.** Without published data, adding a widget shows `@pages.dataLinks.newDataset` and
   `@pages.dataLinks.connect`, which open in another tab; on coming back to the editor the new data is
   in the list. With a model without cuts, the slot of a cut offers `@pages.dataLinks.addCuts`.

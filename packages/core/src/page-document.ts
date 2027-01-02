@@ -721,11 +721,22 @@ const modelDataV9Schema = modelDataV8Schema.extend({
    * turn it on and off: with nothing chosen it is not applied.
    */
   sets: z.array(filterValue(nameSchema)).min(1).max(PAGE_MODEL_MAX_SETS).optional(),
+  /**
+   * What goes in each slot. A variable of type `field` says which of its measures (ADR 0438): all the
+   * ones it can choose are in `measures`, and only the chosen one is asked for.
+   */
+  slots: z.record(
+    nameSchema,
+    z
+      .array(z.union([modelNameSchema, variableRefSchema]))
+      .min(1)
+      .max(PAGE_SLOT_MAX_FIELDS),
+  ),
   /** `part`: by what the measure was worth in the other period, or by how much it changed. */
   sort: z
     .array(
       z.strictObject({
-        field: modelNameSchema,
+        field: z.union([modelNameSchema, variableRefSchema]),
         direction: z.enum(["asc", "desc"]),
         part: z.enum(COMPARED_PARTS).optional(),
       }),
@@ -735,6 +746,8 @@ const modelDataV9Schema = modelDataV8Schema.extend({
     .optional(),
 });
 export type PageModelData = z.output<typeof modelDataV9Schema>;
+/** What goes in a slot of a widget over a model: a name of its question, or the variable that says it. */
+export type PageModelField = PageModelData["slots"][string][number];
 
 // ── Layout ─────────────────────────────────────────────────────────────────────────────
 
@@ -2035,8 +2048,18 @@ export function checkPage(page: Page): PageProblem[] {
         FILTER_VARIABLE_TYPES[kind],
       );
     });
-    const use = (name: string, path: PropertyKey[]) => {
-      if (!outputs.has(name)) out.push(problem(path, "unknown_field", { name }));
+    // A name of the question, or a variable whose choices are all in it.
+    const use = (field: PageModelField, path: PropertyKey[]) => {
+      if (typeof field === "string") {
+        if (!outputs.has(field)) out.push(problem(path, "unknown_field", { name: field }));
+        return;
+      }
+      const variable = useVariable(field.name, [...path, "name"], ["field"]);
+      const missing =
+        variable?.type === "field" && variable.choices.find((c) => !outputs.has(c.field));
+      if (missing) {
+        out.push(problem(path, "unknown_field", { name: missing.field, variable: field.name }));
+      }
     };
     const against = data.compare?.against;
     if (against?.kind === "variable") {

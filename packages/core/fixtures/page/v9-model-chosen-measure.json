@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 9,
+  "title": "La medida que se toca es la que se dibuja",
+  "datasets": {},
+  "variables": {
+    "contra": {
+      "type": "comparison",
+      "default": {
+        "kind": "shift",
+        "amount": 52,
+        "unit": "week"
+      }
+    },
+    "universo": {
+      "type": "choice",
+      "label": "Tiendas",
+      "choices": [
+        {
+          "value": "comparables",
+          "label": "Comparables"
+        },
+        {
+          "value": "con_meta"
+        }
+      ],
+      "default": "comparables"
+    },
+    "cifra": {
+      "type": "field",
+      "label": "Cifra elegida",
+      "default": "venta",
+      "choices": [
+        {
+          "field": "venta"
+        },
+        {
+          "field": "unidades",
+          "label": "Cuántas"
+        }
+      ]
+    }
+  },
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "ventas",
+        "measures": [
+          "venta",
+          "unidades"
+        ],
+        "by": [
+          {
+            "dimension": "region"
+          }
+        ],
+        "filters": [
+          {
+            "field": "fecha",
+            "op": "between",
+            "value": {
+              "kind": "value",
+              "value": [
+                "2026-12-01",
+                "2026-12-31"
+              ]
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": {
+              "kind": "variable",
+              "name": "cifra"
+            },
+            "direction": "desc",
+            "part": "change"
+          }
+        ],
+        "limit": {
+          "count": 10,
+          "rest": true
+        },
+        "slots": {
+          "columns": [
+            "region",
+            {
+              "kind": "variable",
+              "name": "cifra"
+            }
+          ]
+        },
+        "compare": {
+          "against": {
+            "kind": "variable",
+            "name": "contra"
+          },
+          "until": "same_point"
+        },
+        "sets": [
+          {
+            "kind": "variable",
+            "name": "universo"
+          },
+          {
+            "kind": "value",
+            "value": "con_meta"
+          }
+        ]
+      }
+    }
+  ],
+  "models": {
+    "ventas": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  },
+  "measures": {}
+}

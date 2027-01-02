@@ -3960,9 +3960,10 @@
       "touch": {
         "title": "Al tocar una cifra",
         "which": "La cifra que se toque se dibuja en:",
-        "none": "Agrega un gráfico de la misma tabla para que dibuje la cifra que se toque.",
+        "none": "Agrega un gráfico de los mismos datos para que dibuje la cifra que se toque.",
         "several": "Dibuja más de una cifra: deja una sola para poder elegirla aquí.",
         "clash": "Usa el mismo nombre para otro cálculo: cámbialo en el código.",
+        "apart": "«{figure}» no se puede separar como este gráfico: nada une sus tablas.",
         "variable": "Cifra elegida",
         "chosen": "La elige quien lee la página"
       }

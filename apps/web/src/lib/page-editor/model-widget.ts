@@ -2,6 +2,7 @@
  * A widget that asks a data model (ADR 0246): what can be chosen in each slot and what is left
  * written. Nothing about how anything is summed is chosen here: the model metric says that.
  */
+import type { PageModelField } from "@mixto/core";
 import type { EditorModel, EditorModelField, EditorSlot, EditorWidgetType } from "./model";
 import { fitsModelSlot, levelOf } from "./model-slots";
 import {
@@ -19,12 +20,29 @@ const MAX_CUTS = 10;
 
 export interface ModelChoice {
   readonly model: EditorModel;
-  /** Per slot, the names of the chosen metrics and cutoffs. */
+  /** Per slot, the names of the chosen metrics and cutoffs, or the key of a variable (`touchedKey`). */
   readonly picks: Readonly<Record<string, readonly string[]>>;
+  /** The metrics each variable of `picks` can choose, by its name (ADR 0438). */
+  readonly touched?: Readonly<Record<string, readonly string[]>>;
   /** Per date cutoff, how often; empty is the date as is. */
   readonly levels: Readonly<Record<string, string>>;
   /** In which currency to see amounts; empty, each in its own. */
   readonly currency: string;
+}
+
+const TOUCHED = "$";
+/** A place whose metric is said by a variable, in `picks`. No name of a model starts like this. */
+export const touchedKey = (variable: string): string => `${TOUCHED}${variable}`;
+const touchedBy = (pick: string): string | null =>
+  pick.startsWith(TOUCHED) ? pick.slice(TOUCHED.length) : null;
+
+/** Everything the question asks for: what its slots name, and what its variables can choose. */
+export const askedNames = ({ picks, touched }: ModelChoice): ReadonlySet<string> =>
+  new Set(Object.values(picks).flatMap((names) => names.flatMap((one) => metricsOf(one, touched))));
+
+function metricsOf(pick: string, touched: ModelChoice["touched"]): readonly string[] {
+  const variable = touchedBy(pick);
+  return variable === null ? [pick] : (touched?.[variable] ?? []);
 }
 
 /** The metrics and cutoffs a slot accepts. */
@@ -41,7 +59,7 @@ export function modelFieldsFor(slot: EditorSlot, model: EditorModel): readonly E
 export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought | null {
   const { model } = choice;
   const own = choice.picks[slot.name] ?? [];
-  const names = new Set(Object.values(choice.picks).flat());
+  const names = askedNames(choice);
   const picked = model.fields.filter((field) => names.has(field.name));
   const cuts = picked.filter((field) => field.role === "dimension").length;
   const serves = (field: EditorModelField) =>
@@ -127,7 +145,7 @@ const measureNames = (model: EditorModel) =>
 /** A question to a model carries at least one metric. */
 export function hasMeasure(choice: ModelChoice): boolean {
   const names = measureNames(choice.model);
-  return Object.values(choice.picks).some((list) => list.some((name) => names.has(name)));
+  return [...askedNames(choice)].some((name) => names.has(name));
 }
 
 /**
@@ -136,21 +154,24 @@ export function hasMeasure(choice: ModelChoice): boolean {
  */
 export function offersCurrency(choice: ModelChoice): boolean {
   if (choice.model.currencies.length === 0) return false;
-  const picked = new Set(Object.values(choice.picks).flat());
+  const picked = askedNames(choice);
   return choice.model.fields.some((field) => field.money && picked.has(field.name));
 }
 
 /** The `modelData` part of a widget, with the alias the page gives the model. */
 export function modelDataFor(type: EditorWidgetType, choice: ModelChoice, alias: string) {
   const fields = new Map(choice.model.fields.map((field) => [field.name, field]));
-  const slots: Record<string, string[]> = {};
+  const slots: Record<string, PageModelField[]> = {};
   const measures: string[] = [];
   const by: { dimension: string; level?: string }[] = [];
   for (const slot of type.data?.slots ?? []) {
     const picks = choice.picks[slot.name] ?? [];
     if (picks.length === 0) continue;
-    slots[slot.name] = [...picks];
-    for (const name of picks) {
+    slots[slot.name] = picks.map((pick) => {
+      const variable = touchedBy(pick);
+      return variable === null ? pick : { kind: "variable", name: variable };
+    });
+    for (const name of picks.flatMap((pick) => metricsOf(pick, choice.touched))) {
       const field = fields.get(name);
       if (field === undefined) continue;
       if (field.role === "measure") {

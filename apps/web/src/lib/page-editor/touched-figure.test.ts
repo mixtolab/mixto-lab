@@ -5,9 +5,11 @@ import { editorWidgetTypes } from "@/server/page-editor";
 import { buildWidgetRegistry } from "@/server/widgets";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import { emptyPageDocument } from "./document";
-import { removeField, setOption } from "./edit-widget";
+import { modelChoiceOf, removeField, setModelField, setOption } from "./edit-widget";
 import { filterControls, filterTargets } from "./filters";
-import type { DocumentObject, EditorDataset } from "./model";
+import type { DocumentObject, EditorDataset, EditorModel, EditorModelField } from "./model";
+import { inTheModel } from "./page-measures";
+import { changeType } from "./place-field";
 import { drawTouched, followTouched, touchTargets } from "./touched-figure";
 
 const registry = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
@@ -28,7 +30,7 @@ const LOANS: EditorDataset = {
   ],
   parameters: [],
 };
-const CATALOG = { types: TYPES, datasets: [LOANS] };
+const CATALOG = { types: TYPES, datasets: [LOANS], models: [] };
 const sum = (name: string) => ({ name, agg: "sum", field: name });
 const rate = { name: "rate", op: "ratio", numerator: "late", denominator: "loans" };
 
@@ -237,5 +239,221 @@ describe("touching a figure draws it", () => {
     if (!found) throw new Error("no control");
     const targets = filterTargets(filtered, found, { datasets: [LOANS], models: [] });
     expect(targets.map((one) => one.id)).toEqual(["row", "line"]);
+  });
+});
+
+describe("touching a figure draws it, over a data model (ADR 0438)", () => {
+  const field = (
+    name: string,
+    role: "measure" | "dimension",
+    tables: readonly string[],
+    label = name,
+  ): EditorModelField => ({
+    name,
+    role,
+    label,
+    description: null,
+    levels: role === "dimension" ? [{ name: "day", label: null, type: "date" }] : [],
+    levelRequired: false,
+    money: false,
+    type: role === "dimension" ? "date" : "decimal",
+    tables,
+    columns: role === "dimension" ? tables.map((table) => ({ table, column: name })) : [],
+    // What the model says each measure can be cut by.
+    ...(role === "measure"
+      ? { cuts: tables.includes("loans") ? { month: [{ datasetId: "l", column: "month" }] } : {} }
+      : {}),
+  });
+  const MODEL: EditorModel = {
+    id: "0197a000-0000-7000-8000-0000000000aa",
+    name: "Library",
+    fields: [
+      field("lent", "measure", ["loans"], "Lent"),
+      field("late", "measure", ["loans"]),
+      field("visits", "measure", ["doors"], "Visits"),
+      field("month", "dimension", ["loans"]),
+    ],
+    currencies: [],
+    tables: [
+      { name: "loans", label: null, description: null, datasetId: "l", reaches: [] },
+      { name: "doors", label: null, description: null, datasetId: "d", reaches: [] },
+    ],
+  };
+  const CATALOG = { types: TYPES, datasets: [], models: [MODEL] };
+  const own = { kind: "measure", table: "loans", column: "fines", agg: "sum" } as const;
+  const figures = (values: readonly string[], more: object = {}) => {
+    const { data: _data, ...rest } = row([]);
+    return {
+      ...rest,
+      modelData: { model: "library", measures: values, slots: { values }, ...more },
+    };
+  };
+  const curve = (id: string, y: number, more: object = {}) => {
+    const { data: _data, ...rest } = line(id, y);
+    return {
+      ...rest,
+      modelData: {
+        model: "library",
+        measures: ["lent"],
+        by: [{ dimension: "month", level: "day" }],
+        sort: [{ field: "lent", direction: "desc" }],
+        slots: { axis: ["month"], values: ["lent"] },
+        ...more,
+      },
+    };
+  };
+  const over = (...widgets: object[]): DocumentObject => ({
+    ...emptyPageDocument("Library"),
+    models: { library: { id: MODEL.id } },
+    widgets,
+  });
+  const draw = (document: DocumentObject, target: string, on = true) =>
+    drawTouched(document, "row", target, on, "Chosen figure", CATALOG);
+  const asked = (document: DocumentObject, id: string) =>
+    (widget(document, id) as unknown as { modelData: Record<string, unknown> }).modelData;
+  const variable = { kind: "variable", name: "chosen_figure" };
+  const start = over(figures(["lent", "late"]), curve("line", 1));
+
+  it("connects a row with what is cut of the same model, and unticking leaves it as it was", () => {
+    expect(problemsOf(start)).toEqual([]);
+    expect(touchTargets(start, "row", CATALOG)).toEqual([
+      { id: "line", title: "How it goes", widgetType: "line-chart", on: false, why: null },
+    ]);
+    const next = draw(start, "line");
+    expect(problemsOf(next)).toEqual([]);
+    expect(next.variables).toEqual({
+      chosen_figure: {
+        type: "field",
+        label: "Chosen figure",
+        default: "lent",
+        choices: [
+          { field: "lent", label: "Lent" },
+          { field: "late", label: "Out of time" },
+        ],
+      },
+    });
+    expect(asked(next, "line")).toEqual({
+      model: "library",
+      measures: ["lent", "late"],
+      by: [{ dimension: "month", level: "day" }],
+      sort: [{ field: variable, direction: "desc" }],
+      slots: { axis: ["month"], values: [variable] },
+    });
+    expect(widget(next, "line").options).toEqual({ colors: ["chart2"], area: "filled" });
+
+    const back = draw(next, "line", false);
+    expect(problemsOf(back)).toEqual([]);
+    expect(asked(back, "line")).toEqual(asked(start, "line"));
+    expect(widget(back, "row")).toEqual(widget(start, "row"));
+    expect(back.variables).toEqual({});
+  });
+
+  it("takes with it a column only the row brings, and follows the row while it changes", () => {
+    const document = over(
+      figures(["lent", "_fines"], { columns: { _fines: own } }),
+      curve("line", 1),
+    );
+    const on = draw(document, "line");
+    expect(problemsOf(on)).toEqual([]);
+    expect(asked(on, "line")).toMatchObject({
+      measures: ["lent", "_fines"],
+      columns: { _fines: own },
+    });
+    const more = structuredClone(on);
+    Object.assign(asked(more, "row"), {
+      measures: ["lent", "_fines", "late"],
+      slots: { values: ["lent", "_fines", "late"] },
+    });
+    const grown = followTouched(on, more, CATALOG);
+    expect(problemsOf(grown)).toEqual([]);
+    expect(asked(grown, "line").measures).toEqual(["lent", "_fines", "late"]);
+    const less = followTouched(
+      grown,
+      removeField(grown, "row", typeOf("kpi-row"), "values", 1),
+      CATALOG,
+    );
+    expect(problemsOf(less)).toEqual([]);
+    expect(asked(less, "line").measures).toEqual(["lent", "late"]);
+    expect(asked(less, "line")).not.toHaveProperty("columns");
+  });
+
+  it("says which figure nothing joins with what the chart is cut by", () => {
+    const document = over(figures(["lent", "visits"]), curve("line", 1));
+    expect(touchTargets(document, "row", CATALOG)?.[0]).toMatchObject({
+      why: "apart",
+      // As the row calls it.
+      figure: "Out of time",
+    });
+    expect(draw(document, "line")).toBe(document);
+    const other = { ...curve("line", 1, { model: "another" }) };
+    expect(touchTargets(over(figures(["lent", "late"]), other), "row", CATALOG)).toEqual([]);
+  });
+
+  it("changing something else of the chart keeps the chosen figure", () => {
+    const on = draw(start, "line");
+    const choice = modelChoiceOf(on, widget(on, "line") as never, MODEL);
+    if (choice === null) throw new Error("no choice");
+    const monthly = setModelField(
+      on,
+      "line",
+      typeOf("line-chart"),
+      choice,
+      "axis",
+      0,
+      "month",
+      "day",
+    );
+    expect(asked(monthly, "line")).toEqual(asked(on, "line"));
+    const source = { kind: "model", model: MODEL } as const;
+    const bars = changeType(on, "line", typeOf("line-chart"), typeOf("bar-chart"), source, "Bars");
+    if (bars === null) throw new Error("no bars");
+    expect(problemsOf(bars)).toEqual([]);
+    expect(asked(bars, "line")).toMatchObject({
+      measures: ["lent", "late"],
+      sort: [{ field: variable, direction: "desc" }],
+    });
+    expect(JSON.stringify(asked(bars, "line").slots)).toContain(JSON.stringify(variable));
+  });
+
+  it("takes out of a place everything its variable could choose", () => {
+    const table = (values: readonly unknown[]) => ({
+      id: "line",
+      type: "table",
+      typeVersion: typeOf("table").version,
+      layout: layout(1, 3),
+      options: {},
+      modelData: {
+        model: "library",
+        measures: ["lent", "late", "visits"],
+        by: [{ dimension: "month" }],
+        sort: [{ field: variable, direction: "desc" }],
+        slots: { columns: values },
+      },
+    });
+    const document = {
+      ...over(figures(["lent", "late"]), table(["month", "visits", variable])),
+      variables: {
+        chosen_figure: {
+          type: "field",
+          label: "Chosen",
+          default: "lent",
+          choices: [{ field: "lent" }, { field: "late" }],
+        },
+      },
+    };
+    expect(problemsOf(document)).toEqual([]);
+    const less = removeField(document, "line", typeOf("table"), "columns", 2);
+    expect(problemsOf(less)).toEqual([]);
+    expect(asked(less, "line").measures).toEqual(["visits"]);
+    expect(asked(less, "line")).not.toHaveProperty("sort");
+  });
+
+  it("a measure of the page that goes to the model is also so among what can be chosen", () => {
+    const on = draw(start, "line");
+    const inside = inTheModel(on, { late: "overdue" });
+    expect(inside.variables).toMatchObject({
+      chosen_figure: { default: "lent", choices: [{ field: "lent" }, { field: "overdue" }] },
+    });
+    expect(problemsOf(inside)).toEqual([]);
   });
 });

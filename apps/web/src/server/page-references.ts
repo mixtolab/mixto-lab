@@ -22,6 +22,7 @@ import {
   jsonPointer,
   type Page,
   type PageModelData,
+  type PageModelField,
   type PageShape,
   type PageWidget,
   questionColumns,
@@ -667,8 +668,7 @@ function checkModelGoals(
   const { currency } = facts.settings;
   const wider = withOwnColumns(model, questionColumns(page, data));
   const column = (field: string) => measureColumn(wider, field, data.currency ?? null, currency);
-  const fields = (slot: string) =>
-    (data.slots[slot] ?? []).map((ref) => (typeof ref === "string" ? ref : ""));
+  const fields = (slot: string) => (data.slots[slot] ?? []).map((ref) => startingField(page, ref));
   for (const [name, { goalOf }] of Object.entries(declared)) {
     if (goalOf === undefined) continue;
     const pairs = goalPairs(goalOf, fields(name), fields(goalOf.slot), widget.options);
@@ -727,6 +727,32 @@ export interface PageOutline {
   readonly head: readonly PageReferenceProblem[];
   /** Per widget: its groups and the pages it opens. */
   readonly widgets: readonly (readonly PageReferenceProblem[])[];
+}
+
+/** What a place shows before anyone chooses anything: what it names, or what its variable starts with. */
+function startingField(page: Page, ref: PageModelField): string {
+  if (typeof ref === "string") return ref;
+  const variable = Object.hasOwn(page.variables, ref.name) ? page.variables[ref.name] : undefined;
+  return variable?.type === "field" ? variable.default : "";
+}
+
+/** The orders of a widget, once per measure a variable can put in them: it has to be able to go by any. */
+function everyOrder(page: Page, { sort = [] }: PageModelData) {
+  const places = sort.map(({ field: ref, ...how }) => {
+    const variable = typeof ref === "string" ? undefined : page.variables[ref.name];
+    const choices = variable?.type === "field" ? variable.choices.map((one) => one.field) : [];
+    return { how, fields: typeof ref === "string" ? [ref] : choices };
+  });
+  const times = Math.max(1, ...places.map(({ fields }) => fields.length));
+  return Array.from({ length: times }, (_, turn) => {
+    const orders = places.flatMap(({ how, fields }) => {
+      const field = fields[Math.min(turn, fields.length - 1)];
+      return field === undefined ? [] : [{ ...how, field }];
+    });
+    // Two may end up going by the same one: the first says it, as when they are asked for.
+    const keyOf = ({ field, part }: (typeof orders)[number]) => `${field} ${part ?? ""}`;
+    return orders.filter((one, i) => orders.findIndex((o) => keyOf(o) === keyOf(one)) === i);
+  });
 }
 
 /**
@@ -788,30 +814,31 @@ function checkModelData(
       add(at, "model_question", { problem: "comparison_required", name: said ?? name });
     }
   }
-  const checked = validateDataModelQuestion(
-    {
-      model: id,
-      columns: columns ?? {},
-      measures: data.measures,
-      by: data.by ?? [],
-      // The value of a variable is not known yet: of that filter only what it names is checked.
-      filters: (data.filters ?? []).map((filter) =>
-        "value" in filter && filter.value.kind === "value"
-          ? { field: filter.field, op: filter.op, value: filter.value.value }
-          : { field: filter.field, op: "is_null" },
-      ),
-      relations: data.relations ?? [],
-      sets: setNames(page, data),
-      currency: data.currency ?? null,
-      // Which one does not matter: every period asks the same of the model.
-      compare: comparesPeriods ? { kind: "previous_period" } : null,
-      sort: data.sort ?? [],
-      limit: data.limit ?? null,
-    },
-    model,
-  );
-  if (checked.ok) return;
-  for (const problem of checked.problems) {
+  const question = {
+    model: id,
+    columns: columns ?? {},
+    measures: data.measures,
+    by: data.by ?? [],
+    // The value of a variable is not known yet: of that filter only what it names is checked.
+    filters: (data.filters ?? []).map((filter) =>
+      "value" in filter && filter.value.kind === "value"
+        ? { field: filter.field, op: filter.op, value: filter.value.value }
+        : { field: filter.field, op: "is_null" },
+    ),
+    relations: data.relations ?? [],
+    sets: setNames(page, data),
+    currency: data.currency ?? null,
+    // Which one does not matter: every period asks the same of the model.
+    compare: comparesPeriods ? { kind: "previous_period" } : null,
+    limit: data.limit ?? null,
+  };
+  const problems = everyOrder(page, data).flatMap((sort) => {
+    const checked = validateDataModelQuestion({ ...question, sort }, model);
+    return checked.ok ? [] : checked.problems;
+  });
+  // What is wrong with the rest of the question is wrong in every order.
+  const said = new Map(problems.map((one) => [JSON.stringify([one.reason, one.params]), one]));
+  for (const problem of said.values()) {
     const { name: named } = problem.params;
     // What the page brings is known by its name on screen, not by the one that starts with `_`.
     const name =

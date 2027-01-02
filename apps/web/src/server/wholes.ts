@@ -8,7 +8,7 @@
  * does not come, and what it was worth is in the whole of then. The whole is asked with its
  * comparison too, also when the parts add up to it (ADR 0404).
  */
-import { type GroupEntry, groupField, type PageWidget } from "@mixto/core";
+import { type GroupEntry, groupField } from "@mixto/core";
 import type { DataModel, DataModelMeasure } from "@mixto/core/data-model";
 import type { ShapeContext, ShapeFieldRef, ShapeRequest } from "@mixto/query";
 import type { WholesDeclaration, WidgetColumn } from "@mixto/widgets";
@@ -17,7 +17,8 @@ import type { WholesDeclaration, WidgetColumn } from "@mixto/widgets";
 export type WidgetWholes = ReadonlyMap<string, WholesDeclaration>;
 
 type Aggregation = NonNullable<WidgetColumn["agg"]>;
-type Slots = Readonly<Record<string, readonly string[]>>;
+/** What goes in each slot, with the field each variable chose. */
+export type Slots = Readonly<Record<string, readonly string[]>>;
 
 /** What gives the same added up by parts as all at once: every row falls in a single part. */
 const ADDS: ReadonlySet<Aggregation> = new Set(["sum", "count", "count_rows"]);
@@ -52,16 +53,20 @@ function fewerCuts<Cut>(
   });
 }
 
+/** The field a place names, or the one its variable chose; `null` if it did not choose any it may. */
+export function chosenField(ref: ShapeFieldRef, fields: ShapeContext["fields"]): string | null {
+  if (typeof ref === "string") return ref;
+  const choice = fields && Object.hasOwn(fields, ref.name) ? fields[ref.name] : undefined;
+  return typeof choice?.value === "string" && choice.choices.includes(choice.value)
+    ? choice.value
+    : null;
+}
+
 /** The slots with the field each variable chose, or `null` if one did not choose any it may. */
 function chosenSlots(slots: ShapeRequest["slots"], fields: ShapeContext["fields"]): Slots | null {
-  const chosen = (ref: ShapeFieldRef): string | null => {
-    if (typeof ref === "string") return ref;
-    const choice = fields && Object.hasOwn(fields, ref.name) ? fields[ref.name] : undefined;
-    return typeof choice?.value === "string" && choice.choices.includes(choice.value)
-      ? choice.value
-      : null;
-  };
-  const found = Object.entries(slots).map(([slot, refs]) => [slot, refs.map(chosen)] as const);
+  const found = Object.entries(slots).map(
+    ([slot, refs]) => [slot, refs.map((ref) => chosenField(ref, fields))] as const,
+  );
   const all = found.flatMap(([slot, names]) => {
     const known = names.filter((name) => name !== null);
     return known.length === names.length ? [[slot, known] as const] : [];
@@ -106,8 +111,6 @@ export function shapeWholes(
   );
 }
 
-type ModelSlots = NonNullable<PageWidget["modelData"]>["slots"];
-
 /** What a question to a model says of its cuts; the rest travels as it is. */
 export interface CutQuestion {
   readonly measures: readonly string[];
@@ -136,9 +139,9 @@ const modelAdds = (model: DataModel, name: string): boolean => {
 export function modelWholes<Question extends CutQuestion>(
   model: DataModel,
   question: Question,
-  slots: ModelSlots,
+  slots: Slots,
   wholes: WholesDeclaration,
-): readonly { readonly name: string; readonly question: Question; readonly slots: ModelSlots }[] {
+): readonly { readonly name: string; readonly question: Question; readonly slots: Slots }[] {
   const whole = question.limit === null || question.limit.rest;
   const adds = whole && question.measures.every((name) => modelAdds(model, name));
   return fewerCuts(slots, wholes, question.by, ({ dimension }) => dimension)

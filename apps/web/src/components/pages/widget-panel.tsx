@@ -193,7 +193,7 @@ export function WidgetPanel({
     types,
     dataset,
     model,
-    choice: modelChoiceOf(widget, model),
+    choice: modelChoiceOf(document, widget, model),
     numbers,
     local,
     change: onChange,
@@ -251,7 +251,13 @@ export function WidgetPanel({
         )}
         {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
         {editing === null ? null : (
-          <TouchSection editing={editing} types={types} datasets={datasets} opened={opened} />
+          <TouchSection
+            editing={editing}
+            types={types}
+            datasets={datasets}
+            models={models}
+            opened={opened}
+          />
         )}
         {type?.panel?.code.length === 0 ? null : (
           <Section>
@@ -369,17 +375,19 @@ function TouchSection({
   editing: { document, id, change },
   types,
   datasets,
+  models,
   opened,
 }: {
   editing: Editing;
   types: readonly EditorWidgetType[];
   datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
   opened: Opened;
 }) {
   const t = useTranslations("pages.panel.touch");
   const name = useControlName(types);
   const hints = useId();
-  const catalog = { types, datasets };
+  const catalog = { types, datasets, models };
   const targets = touchTargets(document, id, catalog);
   if (targets === null) return null;
   return (
@@ -418,7 +426,7 @@ function TouchSection({
                   id={`${hints}-${target.id}`}
                   className="pl-7 text-caption text-muted-foreground"
                 >
-                  {t(target.why)}
+                  {t(target.why, { figure: target.figure ?? "" })}
                 </span>
               )}
             </div>

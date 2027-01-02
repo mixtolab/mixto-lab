@@ -42,6 +42,7 @@ import {
   PAGE_MAX_VARIABLES,
   PAGE_MAX_WIDGETS,
   type Page,
+  type PageModelField,
   type PageVariableValues,
   type PageWidget,
   pageComparisonRuleNames,
@@ -105,7 +106,9 @@ import { turnsOf } from "./turns";
 import {
   aggregationOf,
   type CutQuestion,
+  chosenField,
   modelWholes,
+  type Slots,
   shapeWholes,
   type WidgetWholes,
 } from "./wholes";
@@ -364,7 +367,7 @@ export function dataFingerprint(
 }
 
 /** The fields of the chosen point that the widget interactions use. */
-function pointFields(widget: PageWidget): string[] {
+function pointFields(widget: Pick<PageWidget, "interactions">): string[] {
   const out: string[] = [];
   for (const action of widget.interactions ?? []) {
     if (action.action === "set_variable" && action.from) out.push(action.from.field);
@@ -610,9 +613,19 @@ type ComparedApart =
   | { readonly kind: "measure"; readonly field: string }
   | { readonly kind: "failed"; readonly error: AppError };
 
+/** A binding with what its variables chose: what is asked for, and what goes in each slot. */
+type SettledBinding = Omit<ModelBinding, "slots" | "sort"> & {
+  readonly slots: Slots;
+  readonly sort: readonly (Omit<NonNullable<ModelBinding["sort"]>[number], "field"> & {
+    readonly field: string;
+  })[];
+};
+
 interface ModelAsk {
   readonly widget: string;
-  readonly slots: ModelBinding["slots"];
+  readonly slots: Slots;
+  /** What the page calls the measure a variable has chosen, by its name (ADR 0438). */
+  readonly chosen: ReadonlyMap<string, string>;
   readonly apart?: ComparedApart | undefined;
   /** What its rows may not give added up (ADR 0403): which ones, the published model says. */
   readonly wholes?: WholesDeclaration | undefined;
@@ -632,6 +645,48 @@ interface PageChoices {
   readonly variables: Record<string, unknown>;
   /** The named rules the page names (`pageComparisonRuleNames`). */
   readonly pageRules: ReadonlySet<string>;
+  /** Those of type `field`, with what they can choose. */
+  readonly fields?: ShapeContext["fields"];
+}
+
+/**
+ * The binding of a widget with what its variables chose (ADR 0438). Of the measures one can choose, only
+ * the chosen one is asked for: each of the others would be a figure nobody looks at, asked every time.
+ */
+function settle(
+  { interactions, options }: PageWidget,
+  data: ModelBinding,
+  fields: ShapeContext["fields"],
+): SettledBinding {
+  const chosen = (ref: PageModelField) => chosenField(ref, fields) ?? [];
+  const slots = Object.fromEntries(
+    Object.entries(data.slots).map(([slot, refs]) => [slot, refs.flatMap(chosen)]),
+  );
+  // Two orders may end up going by the same measure, one of them with a variable: the first one says it.
+  const ordered = new Set<string>();
+  const sort = (data.sort ?? []).flatMap(({ field: ref, ...how }) => {
+    const field = chosenField(ref, fields);
+    const key = canonical([field, how.part]);
+    if (field === null || ordered.has(key)) return [];
+    ordered.add(key);
+    return [{ ...how, field }];
+  });
+  const against = data.compare?.against;
+  const named = new Set([
+    ...Object.values(slots).flat(),
+    ...sort.map((one) => one.field),
+    ...(against?.kind === "measure" ? [against.field] : []),
+    ...pointFields({ interactions }),
+    ...optionFields(options),
+  ]);
+  const variables = [...Object.values(data.slots).flat(), ...(data.sort ?? []).map((s) => s.field)];
+  const choices = new Set(
+    variables.flatMap((ref) =>
+      typeof ref === "string" ? [] : (fields?.[ref.name]?.choices ?? []),
+    ),
+  );
+  const measures = data.measures.filter((name) => !choices.has(name) || named.has(name));
+  return { ...data, slots, sort, measures };
 }
 
 /** What a widget over a model is compared with: a period goes in its question, the rest does not. */
@@ -656,7 +711,7 @@ function comparedOf(
  */
 function questionOf(
   page: Pick<Page, "measures">,
-  data: ModelBinding,
+  data: SettledBinding,
   variables: Record<string, unknown>,
   period: ChosenPeriod | null,
 ): ModelWidgetQuestion {
@@ -682,7 +737,7 @@ function questionOf(
     sets: [...new Set(sets)],
     compare: period,
     until: period === null ? null : (data.compare?.until ?? null),
-    sort: data.sort ?? [],
+    sort: data.sort,
     limit: data.limit ?? null,
   };
 }
@@ -690,7 +745,7 @@ function questionOf(
 /** Joins the widgets that ask the same thing to the same model. */
 export function groupModelWidgets(
   widgets: readonly PageWidget[],
-  page: Pick<Page, "models" | "measures">,
+  page: Pick<Page, "models" | "measures" | "variables">,
   choices: PageChoices,
   wholes: WidgetWholes = new Map(),
 ): ModelGroup[] {
@@ -703,14 +758,16 @@ export function groupModelWidgets(
     if (model === undefined) continue;
     const modelId = model.id.toLowerCase();
     const { period, apart } = comparedOf(data, choices);
-    const question = questionOf(page, data, choices.variables, period);
+    const settled = settle(widget, data, choices.fields);
+    const question = questionOf(page, settled, choices.variables, period);
     const key = canonical([modelId, question]);
     const group = groups.get(key) ?? { modelId, question, asks: [] };
     groups.set(key, group);
     const needed = wholes.get(widget.id);
     group.asks.push({
       widget: widget.id,
-      slots: data.slots,
+      slots: settled.slots,
+      chosen: chosenNames([data.slots], page.variables, choices.variables),
       ...(apart === undefined ? {} : { apart }),
       ...(needed === undefined ? {} : { wholes: needed }),
     });
@@ -833,7 +890,7 @@ function modelComparison(
 export function modelResult(
   model: DataModel,
   answer: DataModelAnswer,
-  slots: ModelBinding["slots"],
+  slots: Slots,
   apart?: ComparedApart,
 ): WidgetResult {
   // What comparing adds to each measure travels in `comparison`, as in a dataset.
@@ -867,11 +924,7 @@ export function modelResult(
  * A whole, with how each measure puts its rows together: also one the model declares, which in the
  * rows is only known by its name. With it a widget says «Average» or «Highest» and not «Total».
  */
-function modelWhole(
-  model: DataModel,
-  answer: DataModelAnswer,
-  slots: ModelBinding["slots"],
-): WidgetResult {
+function modelWhole(model: DataModel, answer: DataModelAnswer, slots: Slots): WidgetResult {
   const result = modelResult(model, answer, slots);
   return {
     ...result,
@@ -1104,7 +1157,7 @@ async function* serve(
   const { datasets } = open.page.document;
   const groups = groupWidgets(open.widgets, datasets, values.param, variables, { wholes, fields });
   const pageRules = new Set(pageComparisonRuleNames({ variables, widgets: [...open.widgets] }));
-  const choices = { variables: values.shape, pageRules };
+  const choices = { variables: values.shape, pageRules, fields };
   const modelGroups = groupModelWidgets(open.widgets, open.page.document, choices, wholes);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */
@@ -1330,7 +1383,7 @@ async function* serve(
         try {
           if (!answers.has(key)) answers.set(key, await askModel(group.modelId, question));
           const got = answers.get(key);
-          own[name] = got ? modelWhole(got.model, got.answer, slots) : null;
+          own[name] = got ? withNames(modelWhole(got.model, got.answer, slots), ask.chosen) : null;
         } catch (error) {
           // What nobody asked for and is not kept is calculated when the person asks for it.
           if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
@@ -1366,7 +1419,10 @@ async function* serve(
             widget: ask.widget,
             status: "ok",
             data: {
-              main: modelResult(model, answer, ask.slots, ask.apart ?? failure),
+              main: withNames(
+                modelResult(model, answer, ask.slots, ask.apart ?? failure),
+                ask.chosen,
+              ),
               extra: {},
               ...(own === undefined ? {} : { wholes: own }),
             },
