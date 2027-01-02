@@ -168,20 +168,22 @@ export function measuredWithCalculated(
     queriedColumns(previous),
     measured.filter(({ name }) => !names.has(name)),
   );
-  const columns = [...queried, ...calculated];
+  const expanded = new Map(calculatedColumns(previous).map((one) => [one.name, one.formula]));
   return [
     ...queried,
     ...calculated.map((column): DatasetColumn => {
-      const { name, formula } = column;
+      const { name } = column;
+      // With the others in their place: if what one gives changes, so does what comes out of it.
+      const formula = expanded.get(name);
       if (formula === undefined) return column;
-      const checked = checkColumnFormula(columns, { name, formula }, null);
+      const checked = checkColumnFormula(queried, { name, formula }, null);
       // One that no longer fits stays as it was: whoever edits is told, and fixes it.
       if (!checked.ok) return column;
       const [now] = mergeMeasuredColumns(
         [column],
         [plainColumn(name, calculatedType(checked.type))],
       );
-      return { ...(now ?? column), formula };
+      return { ...(now ?? column), formula: column.formula };
     }),
   ];
 }

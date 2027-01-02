@@ -4,9 +4,13 @@ import { type DatasetColumn, plainColumn } from "../datasets";
 import {
   accessOverCalculated,
   calculatedColumns,
+  calculatesWithToday,
   checkCalculatedColumns,
   checkColumnFormula,
+  hasCalculated,
+  measuredWithCalculated,
   queriedColumns,
+  withCalculatedFrom,
 } from "./columns";
 import type { FormulaNode } from "./nodes";
 import { printFormula } from "./print";
@@ -37,7 +41,9 @@ describe("las columnas calculadas de una tabla", () => {
     ];
     const [first, second] = calculatedColumns(columns);
     expect(first?.uses).toEqual(["pasaron", "visitas"]);
-    expect(printFormula(second?.formula as FormulaNode)).toBe("([pasaron] - [visitas]) / [pasaron]");
+    expect(printFormula(second?.formula as FormulaNode)).toBe(
+      "([pasaron] - [visitas]) / [pasaron]",
+    );
     expect(second?.uses).toEqual(["pasaron", "visitas"]);
     expect(queriedColumns(columns)).toEqual([visitas, pasaron]);
     expect(checkCalculatedColumns(columns)).toEqual([]);
@@ -98,6 +104,69 @@ describe("las columnas calculadas de una tabla", () => {
       problems: [{ reason: "mixed_units" }],
     });
     expect(checkColumnFormula([pesos, dollars], { name: "x", formula }, "USD").ok).toBe(true);
+  });
+});
+
+describe("lo que se pregunta de las columnas de una tabla", () => {
+  const columns = [
+    visitas,
+    pasaron,
+    calculated("no_entraron", "[pasaron] - [visitas]"),
+    calculated("parte", "[no_entraron] / [pasaron]", "float"),
+    calculated("hoy", "TODAY()", "date"),
+    calculated("fijo", "1 + 1"),
+  ];
+
+  it("si tiene calculadas, y si alguna depende del día", () => {
+    expect(hasCalculated([visitas])).toBe(false);
+    expect(hasCalculated(columns)).toBe(true);
+    expect(calculatesWithToday(columns)).toBe(true);
+    expect(calculatesWithToday(columns, new Set(["parte", "visitas"]))).toBe(false);
+    expect(calculatesWithToday(columns, new Set(["hoy"]))).toBe(true);
+  });
+
+  it("una columna y las que salen de ella, también a través de otra", () => {
+    expect([...withCalculatedFrom(["visitas"], columns)]).toEqual([
+      "visitas",
+      "no_entraron",
+      "parte",
+    ]);
+    expect([...withCalculatedFrom([], columns)]).toEqual([]);
+    expect([...withCalculatedFrom(["tienda"], columns)]).toEqual(["tienda"]);
+  });
+});
+
+describe("volver a correr la consulta de una tabla con calculadas", () => {
+  const visible = { ...calculated("no_entraron", "[pasaron] - [visitas]"), label: "No entraron" };
+  const columns = [{ ...visitas, label: "Visitas" }, pasaron, visible];
+
+  it("conserva las calculadas al final, con sus ajustes, vengan o no en lo medido", () => {
+    const bare = [visitas, pasaron, tienda];
+    const expected = [{ ...visitas, label: "Visitas" }, pasaron, tienda, visible];
+    expect(measuredWithCalculated(columns, bare)).toEqual(expected);
+    expect(
+      measuredWithCalculated(columns, [...bare, plainColumn("no_entraron", "decimal")]),
+    ).toEqual(expected);
+  });
+
+  it("si cambia el tipo de una, cambia el de la calculada y el de la que sale de ella", () => {
+    const chained = [
+      pasaron,
+      calculated("doble", "[pasaron] * 2"),
+      calculated("cuatro", "[doble] * 2"),
+    ];
+    const types = measuredWithCalculated(chained, [plainColumn("pasaron", "float")]).map(
+      ({ type }) => type,
+    );
+    expect(types).toEqual(["float", "float", "float"]);
+  });
+
+  it("si falta la columna que usa, la calculada queda como estaba y al guardar se dice", () => {
+    const left = measuredWithCalculated(columns, [visitas]);
+    expect(left).toEqual([{ ...visitas, label: "Visitas" }, visible]);
+    expect(checkCalculatedColumns(left)).toEqual([
+      { path: "columns[1].formula", problem: "unknown_name" },
+    ]);
   });
 });
 

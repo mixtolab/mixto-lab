@@ -252,8 +252,6 @@ export type QueryRunTarget =
       connectionId: string;
       text: string;
       parameters: readonly QueryParameter[];
-      /** The columns whoever writes it has, if some are calculated with a formula (ADR 0520). */
-      columns?: readonly DatasetColumn[] | undefined;
     }
   /**
    * What was already resolved and checked on asking for a long query: it is what the queue runs.
@@ -506,7 +504,7 @@ export interface QueryRunRequest {
   pushdownColumns?: QueryRunResponse["columns"] | undefined;
   /**
    * What the date and time columns of that query bring, seen in the rows it delivered: a calculated column needs
-   * it to be worked out in the source (ADR 0520).
+   * it to be worked out in the source (ADR 0520), also for the rows that are looked for.
    */
   pushdownKinds?: Readonly<Record<string, DatetimeKind>> | undefined;
   /**
@@ -736,9 +734,15 @@ export function isBackgroundRun(origin: string, cache?: string): boolean {
 }
 
 /** The fingerprint of a run that only brings some of its rows: what it chooses them by goes in it. */
-function looksFingerprint(key: Uint8Array, hash: string, looks: readonly RowLook[]): string {
+function looksFingerprint(
+  key: Uint8Array,
+  hash: string,
+  looks: readonly RowLook[],
+  own: QueryRunRequest["pushdownKinds"] | null,
+): string {
+  const kinds = own === null ? "" : `:${JSON.stringify(own ?? {})}`;
   return createHmac("sha256", key)
-    .update(`looks/v1:${hash}:${JSON.stringify(looks)}`, "utf8")
+    .update(`looks/v1:${hash}:${JSON.stringify(looks)}${kinds}`, "utf8")
     .digest("hex");
 }
 
@@ -803,7 +807,7 @@ function pushdownFingerprint(
 ): string {
   const typed =
     pushdown.formulas === undefined && own === null ? "" : `:${JSON.stringify(columns ?? [])}`;
-  const kinds = own === null ? "" : `:${JSON.stringify(own)}`;
+  const kinds = own === null ? "" : `:${JSON.stringify(own ?? {})}`;
   return createHmac("sha256", key)
     .update(`pushdown/v1:${hash}:${JSON.stringify(pushdown)}${typed}${kinds}`, "utf8")
     .digest("hex");
@@ -872,9 +876,6 @@ async function resolve(
     connectionId: target.connectionId,
     text: target.text,
     parameters: target.parameters,
-    ...(target.columns !== undefined && hasCalculated(target.columns)
-      ? { columns: target.columns }
-      : {}),
     dataset: null,
   };
 }
@@ -2563,7 +2564,12 @@ async function runOnce(
                     calculation === null ? null : request.pushdownKinds,
                   )
                 : looks !== undefined
-                  ? looksFingerprint(deps.fingerprintKey, hash, looks)
+                  ? looksFingerprint(
+                      deps.fingerprintKey,
+                      hash,
+                      looks,
+                      calculation === null ? null : request.pushdownKinds,
+                    )
                   : hash,
             // The refresh of what expired saves under the key of whoever received it: their limits.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,

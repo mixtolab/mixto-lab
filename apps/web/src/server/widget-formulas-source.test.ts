@@ -34,12 +34,23 @@ import {
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
 import { serviceSuite } from "@mixto/connectors/testing/services";
 import type { TestService } from "@mixto/connectors/testing/services-env";
-import { type AccessDecision, groupField, isAppError, type PageShape } from "@mixto/core";
 import {
+  type AccessDecision,
+  type DatasetColumn,
+  groupField,
+  isAppError,
+  type PageShape,
+  plainColumn,
+} from "@mixto/core";
+import {
+  calculatedType,
+  calculateRows,
+  checkColumnFormula,
   checkFormula,
   type FormulaNode,
   type FormulaType,
   parseFormula,
+  printFormula,
 } from "@mixto/core/formula";
 import { randomRowFormula, seededRandom } from "@mixto/core/formula/random";
 import { createTestDatabase } from "@mixto/db/testing";
@@ -55,6 +66,7 @@ import {
   type ShapeRequest,
   shapeInSource,
   shapeResult,
+  withCalculatedColumns,
 } from "@mixto/query";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -578,6 +590,86 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
         },
       );
     }
+
+    it("the calculated columns of a table: the source gives what the app does (ADR 0520)", {
+      timeout: 120_000,
+    }, async () => {
+      const random = seededRandom(520);
+      const TYPES: readonly FormulaType[][] = [
+        ["integer", "decimal", "float"],
+        ["text"],
+        ["date"],
+        ["boolean"],
+      ];
+      const queried = real.map(({ name, type }) => plainColumn(name, type));
+      const kinds = datetimeKinds(real, everything);
+      const settings = { timezone: "America/Santiago", weekStart: 3, today: "2031-06-15" };
+      let worked = 0;
+      const different: string[] = [];
+      for (let round = 0; round < 60; round += 1) {
+        const columns: DatasetColumn[] = [...queried];
+        for (const name of ["a", "b", "c"]) {
+          // Each one may name those before it.
+          const usable = columns.flatMap(({ name: one, type }) =>
+            type === "json" || type === "binary" ? [] : [{ name: one, type }],
+          );
+          for (;;) {
+            const types = TYPES[Math.floor(random() * TYPES.length)] ?? ["decimal"];
+            const made = randomRowFormula(types, { random, columns: usable, depth: 3 });
+            const checked = checkColumnFormula(columns, { name, formula: made }, null);
+            if (!checked.ok) continue;
+            columns.push({ ...plainColumn(name, calculatedType(checked.type)), formula: made });
+            break;
+          }
+        }
+        const app = calculateRows(real, { columns, settings });
+        if (app === null) throw new Error("No se calculó nada");
+        const written = columns
+          .slice(queried.length)
+          .map(({ name, formula: made }) => `${name} = ${printFormula(made as FormulaNode)}`);
+        const names = new Set(["id", "a", "b", "c"]);
+        const places = [...names].map((name) => app.columns.findIndex((one) => one.name === name));
+        const wanted = everything.map((row) => {
+          const whole = app.complete(row);
+          return places.map((at) => whole[at] ?? null);
+        });
+        let found: readonly Row[];
+        try {
+          const query = withCalculatedColumns(
+            { sql: source.sql, params: [] },
+            { columns, settings, types: real, datetimes: kinds },
+            names,
+            source.dialect,
+            { keepOrder: false },
+          );
+          const answer = await execute(query, ROWS * 2);
+          expect(answer.columns.map(({ name }) => name)).toEqual([...names]);
+          found = [...answer.rows].sort((x, y) => Number(x[0]) - Number(y[0]));
+        } catch (error) {
+          // It says it cannot, and whoever asks works it out with the rows: it never gives another figure.
+          if (isSourceError(error) || (isAppError(error) && error.status < 500)) continue;
+          throw error;
+        }
+        worked += 1;
+        for (const [at, row] of wanted.entries()) {
+          const off = row.findIndex((value, index) => {
+            const got = found[at]?.[index] ?? null;
+            const type = index === 0 ? "integer" : columns[queried.length + index - 1]?.type;
+            return !(
+              value === got ||
+              (value !== null && got !== null && near[type ?? "text"]?.(value, got) === true)
+            );
+          });
+          if (off < 0) continue;
+          different.push(
+            `${round}, fila ${at}: ${row[off]} y no ${found[at]?.[off]}\n${written[off - 1]}`,
+          );
+          break;
+        }
+      }
+      expect(different.slice(0, 5)).toEqual([]);
+      expect(worked).toBeGreaterThan(30);
+    });
 
     it("con formas al azar", { timeout: 240_000 }, async () => {
       const random = seededRandom(274);
