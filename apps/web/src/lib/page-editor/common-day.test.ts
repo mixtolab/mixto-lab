@@ -21,6 +21,12 @@ const DAYS = dataset(3, "Days", [
   ["holiday", "text"],
 ]);
 
+const FUEL = dataset(4, "Fuel", [
+  ["seen_on", "date"],
+  ["ferry", "text"],
+  ["litres", "decimal"],
+]);
+
 const rows = (one: { id: string }, date: string) => ({
   kind: "rows",
   datasetId: one.id,
@@ -33,13 +39,14 @@ const toDays = (from: string, column: string) => ({
   cardinality: "many_to_one",
   default: false,
 });
-/** Ferries: two tables with a date of their own, both joined to a calendar. */
-const FERRIES = subject("Ferries", [TRIPS, CREWS, DAYS], {
+/** Ferries: two tables with a date of their own, both joined to a calendar, and one that is not. */
+const FERRIES = subject("Ferries", [TRIPS, CREWS, DAYS, FUEL], {
   time: { dimension: "date", label: "Date", zone: "UTC", weekStart: 1, yearStartMonth: 1 },
   tables: {
     trips: rows(TRIPS, "left_on"),
     crews: rows(CREWS, "works_on"),
     days: { kind: "rows", datasetId: DAYS.id },
+    fuel: { ...rows(FUEL, "seen_on"), kind: "snapshot", key: ["ferry"], gaps: "none" },
   },
   relations: { trips_days: toDays("trips", "left_on"), crews_days: toDays("crews", "works_on") },
   measures: {
@@ -48,6 +55,12 @@ const FERRIES = subject("Ferries", [TRIPS, CREWS, DAYS], {
       table: "crews",
       value: { kind: "aggregate", agg: "sum", column: "hours" },
       label: "Hours",
+    },
+    litres: {
+      table: "fuel",
+      value: { kind: "aggregate", agg: "sum", column: "litres" },
+      overTime: "last",
+      label: "Litres",
     },
   },
 });
@@ -61,9 +74,9 @@ const add = (document: DocumentObject, type: string, choice: Partial<WidgetChoic
     TYPES,
     CATALOG,
   );
-const figures = (document: DocumentObject) =>
+const figures = (document: DocumentObject, values: readonly string[] = ["trips", "hours"]) =>
   add(document, "kpi-row", {
-    model: { model: FERRIES.seen, picks: { values: ["trips", "hours"] }, levels: {}, currency: "" },
+    model: { model: FERRIES.seen, picks: { values: [...values] }, levels: {}, currency: "" },
   });
 const askedOf = (document: DocumentObject) =>
   (document.widgets as Record<string, Record<string, unknown>>[]).find((w) => w.modelData)
@@ -81,6 +94,7 @@ describe("a period over a model (ADR 0435)", () => {
       ["trips", [{ table: "days", column: "day" }]],
       ["crews", [{ table: "days", column: "day" }]],
       ["days", undefined],
+      ["fuel", undefined],
     ]);
   });
 
@@ -91,6 +105,17 @@ describe("a period over a model (ADR 0435)", () => {
       expect(asked?.filters).toEqual(byDate);
       expect(asked?.columns).toBeUndefined();
     }
+  });
+
+  it("the day of a calendar is also the date of a table that nobody joined to it", () => {
+    const calendar = { dataset: DAYS, column: "day" };
+    // On its own, beside others that are joined, and the first of them or the last.
+    for (const values of [["litres"], ["litres", "trips"], ["hours", "litres"]]) {
+      expect(askedOf(figures(period(calendar), values))?.filters, String(values)).toEqual(byDate);
+    }
+    // Another date of the calendar is not the one its rows have.
+    const opened = askedOf(figures(period({ dataset: DAYS, column: "opened" }), ["litres"]));
+    expect(opened?.filters).toBeUndefined();
   });
 
   it("filters by another date of the calendar when that is the one it was given", () => {

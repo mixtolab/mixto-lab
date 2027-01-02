@@ -377,8 +377,9 @@ const isColumn = (
 
 /**
  * Whether the day of that column is, for those metrics, the common date: the date of each of their
- * tables, or what that date is joined to. The day of a calendar says the same as the common date, and
- * only with that one can the period be moved to compare it (ADR 0435).
+ * tables, or that of a calendar, which is what the date of any table is joined to. The day of a
+ * calendar says the same as the common date also of a table that is not joined to it, and only with
+ * that one can the period be moved to compare it (ADR 0435).
  */
 function isCommonDay(
   model: EditorModel,
@@ -386,20 +387,19 @@ function isCommonDay(
   datasetId: string,
   column: string,
 ): boolean {
+  const all = model.tables ?? [];
   const tablesOf = (name: unknown): readonly (string | undefined)[] =>
     model.fields.find((f) => f.role === "measure" && f.name === name)?.tables ?? [undefined];
   const tables = measures.flatMap(tablesOf);
+  const isIt = (day: { readonly table: string; readonly column: string }) =>
+    day.column === column && all.find((one) => one.name === day.table)?.datasetId === datasetId;
+  const ofCalendar = all.some(({ sameDate = [] }) => sameDate.some(isIt));
   return (
     tables.length > 0 &&
     tables.every((name) => {
-      const own = model.tables?.find((one) => one.name === name);
+      const own = all.find((one) => one.name === name);
       if (own === undefined || !own.date) return false;
-      const days = [{ table: own.name, column: own.date }, ...(own.sameDate ?? [])];
-      return days.some(
-        (day) =>
-          day.column === column &&
-          model.tables?.find((one) => one.name === day.table)?.datasetId === datasetId,
-      );
+      return ofCalendar || isIt({ table: own.name, column: own.date });
     })
   );
 }
