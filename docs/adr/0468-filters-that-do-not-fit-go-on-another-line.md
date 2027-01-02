@@ -16,6 +16,8 @@ scroll bar until something moves, so nothing says they exist, and with a mouse w
 - **On a phone it still slides.** There each filter takes almost a whole line: seven lines would push the page off the screen, and
   a finger slides it.
 - **It goes by the width of the bar, not by that of the screen**: inside a narrow column it is a phone.
+- **Beside some tabs it goes by the width of their line** ([ADR 0421](0421-one-line-over-the-page.md)). There the bar is as
+  wide as what it holds, and measuring itself it would have no width.
 
 ## Options that were left out
 
