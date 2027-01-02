@@ -19,6 +19,8 @@ Since then the source stops the other period where this one goes ([ADR 0312](031
 
 - **With both periods over, or cut at the same point, all of one is compared with all of the other.** A row without a
   figure on one side counts as zero there, when the measure adds up. The highest and the lowest are those of all the rows.
+- **A side without a figure in any row is not zero.** A brand that is new, or a store without a sale in the whole period, has
+  nothing to be compared with, as the source says of it.
 - **The same under each column of a line, and in a bar that gathers several days**, so that what the columns differ by adds up
   to what the total does. A day it was closed says all it fell.
 - **The comparison says whether it is `complete`**: whether all that the other period had is in some row. It is not when days
