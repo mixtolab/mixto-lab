@@ -74,6 +74,7 @@ import {
   type ShapedResult,
   type ShapeRequest,
 } from "@mixto/query";
+import { atOnce } from "@mixto/query/model";
 import type { NeededWholes, WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -105,7 +106,7 @@ import {
 } from "./query-run";
 import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
-import { turnsOf } from "./turns";
+import { sharedAsks, turnsOf } from "./turns";
 import {
   aggregationOf,
   type CutQuestion,
@@ -1281,19 +1282,21 @@ async function* serve(
   const via = { pageId: open.page.view.id };
 
   const naming = options.naming === true;
+  /** What is published of the model of a group. One the page brings is known by its column or by its name (ADR 0368
+   * and 0390). */
+  const modelOf = async ({ modelId, question }: ModelGroup): Promise<DataModel | undefined> => {
+    const published = (await publishedDataModels(deps.db, workspaceId, [modelId])).get(modelId);
+    return published ? withOwnColumns(published, question.columns) : undefined;
+  };
+
   /** The missing field of a model by the name the person gave it, while the model still says it. */
   const withModelLabels = async (
-    { modelId, question }: ModelGroup,
+    group: ModelGroup,
     parts: WidgetDataPart[],
   ): Promise<WidgetDataPart[]> => {
     if (!parts.some((part) => part.status === "error" && part.field !== undefined)) return parts;
     // The label is a courtesy: if it cannot be read, the widget still says why it failed.
-    const published = await publishedDataModels(deps.db, workspaceId, [modelId]).then(
-      (models) => models.get(modelId),
-      () => undefined,
-    );
-    // One the page brings is known by its column or by its name (ADR 0368 and 0390).
-    const model = published && withOwnColumns(published, question.columns);
+    const model = await modelOf(group).catch(() => undefined);
     const labelOf = (name: string) =>
       [model?.measures, model?.dimensions].flatMap((all) =>
         all !== undefined && Object.hasOwn(all, name) ? [all[name]?.label ?? name] : [],
@@ -1446,6 +1449,7 @@ async function* serve(
   // One question to a model is several to its source, asked at once: all those of the page share the
   // same turns, so a page never has more running than one person can (ADR 0437).
   const turns = turnsOf(options.parallel);
+  const shared = sharedAsks();
   const askModel = (modelId: string, question: ModelWidgetQuestion) =>
     askDataModel(deps, actor, workspaceId, {
       modelId,
@@ -1454,6 +1458,7 @@ async function* serve(
       page: { pageId: open.page.view.id },
       unasked: options.unasked,
       turns,
+      shared,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
 
@@ -1472,37 +1477,70 @@ async function* serve(
     }
   };
 
-  /** The wholes of the widgets of a group, one question after the other: each one takes a turn. */
+  /** The wholes of the widgets of a group, each question once. */
   const wholesOf = async (group: ModelGroup, model: DataModel, comparable: boolean) => {
-    const answers = new Map<string, Awaited<ReturnType<typeof askCompared>> | null>();
-    const found = new Map<ModelAsk, Record<string, WidgetResult | null>>();
-    for (const ask of group.asks) {
-      // It is compared like its parts, as in a dataset (ADR 0404): with what could not be, neither is it.
-      const whole = comparable ? group.question : { ...group.question, compare: null, until: null };
-      const wanted = modelWholes(model, whole, ask.slots, ask.wholes ?? {});
-      const own: Record<string, WidgetResult | null> = {};
-      for (const { name, question, slots } of wanted) {
-        const key = canonical(question);
-        try {
-          if (!answers.has(key)) answers.set(key, await askCompared(group.modelId, question));
-          const got = answers.get(key);
-          own[name] = got
-            ? withNames(
-                modelWhole(got.model, got.answer, slots, ask.apart ?? got.failure),
-                ask.chosen,
-              )
-            : null;
-        } catch (error) {
-          // What nobody asked for and is not kept is calculated when the person asks for it.
-          if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
-          failureOf(error, { modelId: group.modelId });
-          answers.set(key, null);
-          own[name] = null;
-        }
+    // It is compared like its parts, as in a dataset (ADR 0404): with what could not be, neither is it.
+    const whole = comparable ? group.question : { ...group.question, compare: null, until: null };
+    /** What fails leaves its widget without the figure. */
+    const without = (error: unknown): null => {
+      // What nobody asked for and is not kept is calculated when the person asks for it.
+      if (isAppError(error) && error.details.reason === "nothing_kept") throw error;
+      failureOf(error, { modelId: group.modelId });
+      return null;
+    };
+    const answers = new Map<string, Promise<Awaited<ReturnType<typeof askCompared>> | null>>();
+    const answerTo = (question: ModelWidgetQuestion) => {
+      const key = canonical(question);
+      const answer = answers.get(key) ?? askCompared(group.modelId, question).catch(without);
+      answers.set(key, answer);
+      return answer;
+    };
+    const figure = async (
+      ask: ModelAsk,
+      { question, slots }: ReturnType<typeof modelWholes<ModelWidgetQuestion>>[number],
+    ): Promise<WidgetResult | null> => {
+      const got = await answerTo(question);
+      if (got === null) return null;
+      try {
+        const result = modelWhole(got.model, got.answer, slots, ask.apart ?? got.failure);
+        return withNames(result, ask.chosen);
+      } catch (error) {
+        return without(error);
       }
-      if (wanted.length > 0) found.set(ask, own);
+    };
+    const found = await atOnce(
+      group.asks.map((ask) => async () => {
+        const wanted = modelWholes(model, whole, ask.slots, ask.wholes ?? {});
+        const figures = await atOnce(
+          wanted.map((one) => async () => [one.name, await figure(ask, one)] as const),
+        );
+        return figures.length === 0 ? [] : [[ask, Object.fromEntries(figures)] as const];
+      }),
+    );
+    return new Map(found.flat());
+  };
+
+  /**
+   * The answer of a group with the wholes of its widgets. They are other questions and do not need that one, so
+   * they are asked at once (ADR 0481), supposing it can be compared: if it could not, they are asked again
+   * without it. Of several failures the one of the group counts.
+   */
+  const answerOf = async (group: ModelGroup) => {
+    const ask = () => askCompared(group.modelId, group.question);
+    const model = group.asks.some(({ wholes }) => wholes !== undefined)
+      ? await modelOf(group)
+      : undefined;
+    const [own, early] = await Promise.allSettled([
+      ask(),
+      model === undefined ? undefined : wholesOf(group, model, true),
+    ]);
+    if (own.status === "rejected") throw own.reason;
+    const { failure } = own.value;
+    if (failure !== undefined) {
+      return { ...own.value, wholes: await wholesOf(group, own.value.model, false) };
     }
-    return found;
+    if (early.status === "rejected") throw early.reason;
+    return { ...own.value, wholes: early.value };
   };
 
   /** What is said of a notice: that of a set says what happened, and not only that there is no figure. */
@@ -1521,11 +1559,7 @@ async function* serve(
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
       if (group.failed !== undefined) throw group.failed;
-      const { answer, model, saved, asOf, failure } = await askCompared(
-        group.modelId,
-        group.question,
-      );
-      const found = await wholesOf(group, model, failure === undefined);
+      const { answer, model, saved, asOf, failure, wholes } = await answerOf(group);
       // A figure without the one it is compared with is there: each chart says that of its own.
       const own = answer.notices.filter(
         (notice) => notice.code !== "truncated" && !("compared" in notice && notice.compared),
@@ -1536,7 +1570,7 @@ async function* serve(
         ...new Set(own.flatMap((one) => (one.code === "empty_operands" ? [one.measure] : []))),
       ];
       return group.asks.map((ask) => {
-        const own = found.get(ask);
+        const own = wholes?.get(ask);
         try {
           return {
             widget: ask.widget,

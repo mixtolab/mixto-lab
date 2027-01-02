@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
-import { createConnectorRegistry } from "@mixto/connectors";
+import { type AnyConnector, createConnectorRegistry } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
 import {
   type Actor,
@@ -153,9 +153,17 @@ let dario: Actor;
 let elena: Actor;
 let region: string;
 
-function makeDeps(): QueryRunDeps {
+/** `opening`: what is done each time the source is about to be asked. */
+function makeDeps(opening: () => Promise<void> = async () => undefined): QueryRunDeps {
   const registry = createConnectorRegistry();
-  registry.register(createPostgresConnector());
+  const connector: AnyConnector = createPostgresConnector();
+  registry.register({
+    ...connector,
+    open: async (config, context) => {
+      await opening();
+      return connector.open(config, context);
+    },
+  });
   const cache = createPostgresCache(db);
   return {
     db,
@@ -1954,6 +1962,13 @@ describe("un widget de una página que pregunta al modelo", () => {
       const { comparison, before } = read(await open(page));
       expect(comparison.against).toEqual({ kind: "calendar" });
       expect(before).toEqual(await sums(["2026-08-04", "2026-09-02"]));
+      const counted = await publish(
+        asked({
+          measures: ["ventas"],
+          slots: { rows: ["region"], values: ["ventas"] },
+          compare: { against: { kind: "rule", name: "four_weeks" } },
+        }),
+      );
 
       await setDatasetAccess({ db }, ana, {
         workspaceId,
@@ -1966,6 +1981,12 @@ describe("un widget de una página que pregunta al modelo", () => {
       expect(new Map(data.main.rows.map(([name, value]) => [name, Number(value)]))).toEqual(
         await sums(SEPTEMBER, `s.region = '${region}'`),
       );
+      // Its whole was asked for along with it, supposing it was going to be compared (ADR 0481).
+      const withParts = mockRegistry({ table: { all: {} } });
+      const { main, wholes } = await open(counted, {}, beto, withParts);
+      expect(main.comparison).toEqual({ failed: true, cause: "no_access" });
+      expect(wholes?.all?.rows[0]?.[0]).toBe(main.rows[0]?.[1]);
+      expect(wholes?.all).not.toHaveProperty("comparison");
     });
 
     it("orders by what changed and keeps the ones that grew the most", async () => {
@@ -2078,6 +2099,17 @@ describe("un widget de una página que pregunta al modelo", () => {
       actor: Actor = ana,
       model = modelId,
     ) => {
+      const [first] = await answeredAll([modelData], actor, model);
+      if (first === undefined) throw new Error("The widget has no data");
+      return first;
+    };
+    const answeredAll = async (
+      asked: readonly Record<string, unknown>[],
+      actor: Actor = ana,
+      model = modelId,
+      source = makeDeps(),
+    ) => {
+      const widgets = asked.map((modelData, at) => table(`w${at + 1}`, at * 4, modelData));
       const deps = {
         db,
         widgets: mockRegistry({ table: { all: {}, each: { rows: 1 } } }),
@@ -2089,7 +2121,7 @@ describe("un widget de una página que pregunta al modelo", () => {
         slug: `parts-${uuidv7().slice(-12)}`,
         folder: null,
         document: {
-          ...documentOf([table("w1", 0, modelData)], model),
+          ...documentOf(widgets, model),
           schemaVersion: 9,
           measures: {},
         },
@@ -2100,18 +2132,24 @@ describe("un widget de una página que pregunta al modelo", () => {
         deps,
         actor,
         target,
-        { versionId: made.version.id, widgets: ["w1"], variables: {}, strict: true },
-        pageDataProvider(makeDeps(), actor, workspaceId, {
+        {
+          versionId: made.version.id,
+          widgets: widgets.map(({ id }) => id),
+          variables: {},
+          strict: true,
+        },
+        pageDataProvider(source, actor, workspaceId, {
           parallel: 4,
           registerDenied: () => undefined,
           runner,
         }),
       );
+      const all: Extract<WidgetDataPart, { status: "ok" }>[] = [];
       for await (const part of parts) {
-        if (part.status === "ok") return part;
-        throw new Error(JSON.stringify(part));
+        if (part.status !== "ok") throw new Error(JSON.stringify(part));
+        all.push(part);
       }
-      throw new Error("The widget has no data");
+      return all.sort((a, b) => a.widget.localeCompare(b.widget));
     };
     const oneOf = async (expression: string, where = "true") =>
       Number(
@@ -2133,6 +2171,34 @@ describe("un widget de una página que pregunta al modelo", () => {
       const added = data.main.rows.reduce((sum, [, value]) => sum + Number(value), 0);
       expect(added).toBeGreaterThan(Number(all?.rows[0]?.[0]) * 1.5);
       expect(data.wholes).not.toHaveProperty("each");
+    });
+
+    it("the whole is asked for at the same time as its parts, and once for all who need it (ADR 0481)", async () => {
+      let [times, running, most] = [0, 0, 0];
+      const source = makeDeps(async () => {
+        times += 1;
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((done) => setTimeout(done, 60));
+        running -= 1;
+      });
+      const byRegion = { ...own("avg"), ...slots("_figure") };
+      const byStore = {
+        ...byRegion,
+        columns: {
+          ...byRegion.columns,
+          _store: { kind: "dimension", table: "lineas", column: "tienda_id" },
+        },
+        by: [{ dimension: "_store" }],
+        slots: { rows: ["_store"], values: ["_figure"] },
+      };
+      const both = await answeredAll([byRegion, byStore], ana, modelId, source);
+      // The rows of each one and the whole, which is the same for both: neither waits for another.
+      expect([times, most]).toEqual([3, 3]);
+      const average = await oneOf("avg(l.importe_neto)");
+      for (const { data } of both) {
+        expect(Number(data.wholes?.all?.rows[0]?.[0])).toBeCloseTo(average, 6);
+      }
     });
 
     it("the whole is compared like its parts, with what it was for all of them (ADR 0463)", async () => {
