@@ -18,6 +18,8 @@ time») already chose the column.
 - **Over a model, what describes the rows goes before what numbers them.** The tables that the measured one reaches are its
   descriptions: a shop, a brand. Its own text is often the number of each ticket, and a ranking of that asks for as many
   groups as there are rows. Without any description, its own columns are proposed as before.
+- **That order is of every name that is proposed**, also in a slot that starts with a date: a heat map of sales had the date in
+  its columns and the number of each ticket in its rows.
 - **It only proposes.** A ranking of days is still made by choosing the date: the slot accepts the same columns.
 - It is said by the ranking, the donut, the treemap and the bars. A line, a combined chart and a table start as before.
 

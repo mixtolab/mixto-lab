@@ -322,6 +322,13 @@ describe("what goes together", () => {
     }
     // What goes over time still starts with the date of what is measured.
     expect(cutBy(described, "line-chart")).toContain("day");
+    // And a chart with both starts with that date and what describes the rows, not with their number.
+    for (const given of [described, declared]) {
+      const both = cutBy(given, "heatmap");
+      expect(both).toContain("day");
+      expect(both).toContain("floor");
+      expect(both).not.toContain("record");
+    }
   });
 
   it("a row says where the chart shows it, however it is calculated", () => {

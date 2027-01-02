@@ -3,7 +3,7 @@
  * written. Nothing about how anything is summed is chosen here: the model metric says that.
  */
 import type { PageModelField } from "@mixto/core";
-import { namesFirst } from "./column-use";
+import { isDate } from "./column-use";
 import type { EditorModel, EditorModelField, EditorSlot, EditorWidgetType } from "./model";
 import { fitsModelSlot, levelOf } from "./model-slots";
 import {
@@ -12,8 +12,8 @@ import {
   columnsOf,
   goTogether,
   proposals,
+  proposalTurns,
   startLevel,
-  tableTurns,
   usesFor,
 } from "./own-columns";
 
@@ -69,17 +69,17 @@ export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought |
       ? !own.includes(field.name)
       : !names.has(field.name) && cuts < MAX_CUTS) &&
     picked.every((one) => goTogether(model, one, field));
-  const dated = (field: EditorModelField) => field.levels.length > 0;
   const near = new Set(
     picked.flatMap(({ tables = [], columns = [] }) => [...tables, ...columns.map((c) => c.table)]),
   );
   const fields = modelFieldsFor(slot, model);
-  const turn = tableTurns(model, near, true);
-  const turnOf = ({ columns }: EditorModelField) => turn(columns?.[0]?.table);
-  // What the model declares goes in its order, save for what is told apart by its name.
   const named = slot.named === true;
-  const ordered = named ? [...fields].sort((a, b) => turnOf(a) - turnOf(b)) : fields;
-  const declared = namesFirst(slot, ordered, dated).find(serves);
+  const turn = proposalTurns(model, near, named);
+  const turnOf = (field: EditorModelField) =>
+    field.role === "measure"
+      ? -1
+      : turn({ tables: (field.columns ?? []).map((one) => one.table), date: isDate(field) });
+  const declared = fields.toSorted((a, b) => turnOf(a) - turnOf(b)).find(serves);
   if (declared !== undefined) return { model, field: declared };
   for (const role of slot.roles) {
     for (const loose of proposals(model, role, near, named)) {
