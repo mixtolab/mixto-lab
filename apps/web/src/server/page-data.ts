@@ -55,7 +55,6 @@ import {
   type DataModel,
   type DataModelAnswer,
   type DataModelNotice,
-  measureDivides,
   type OwnColumns,
   usesComparison,
   withOwnColumns,
@@ -557,9 +556,14 @@ export function columnAggregations(
 
 /**
  * The output columns whose figure comes from a division (`WidgetColumn.divided`, ADR 0261): an
- * average, a ratio, a share, a formula that divides and whatever is calculated with them.
+ * average, a ratio, a share, a formula that divides and whatever is calculated with them. What is read from a
+ * calculated column that already divides says it in its settings (ADR 0520); here, the formulas that name one.
  */
-export function dividedColumns(request: ShapeRequest): Set<string> {
+export function dividedColumns(
+  request: ShapeRequest,
+  settings: readonly ColumnSettings[] = [],
+): Set<string> {
+  const dividing = new Set(settings.flatMap(({ name, divided }) => (divided ? [name] : [])));
   const shape = request.shape;
   const calculated = shape?.calculated ?? [];
   const out = new Set(
@@ -576,7 +580,11 @@ export function dividedColumns(request: ShapeRequest): Set<string> {
     for (const entry of calculated) {
       const divides =
         entry.op === "formula"
-          ? formulaDivides(entry.formula, (name) => out.has(name))
+          ? formulaDivides(
+              entry.formula,
+              (name) => out.has(name),
+              ({ name }) => dividing.has(name),
+            )
           : entry.op === "cumulative" && out.has(entry.field);
       if (divides) out.add(entry.name);
     }
@@ -598,7 +606,7 @@ function withSettings(
       return {
         ...column,
         ...(agg === undefined ? {} : { agg }),
-        ...(divided.has(column.name) ? { divided: true as const } : {}),
+        ...(divided.has(column.name) || found?.divided ? { divided: true as const } : {}),
         ...(!found || found.label === null ? {} : { label: found.label }),
         ...(!found || found.format === null ? {} : { format: found.format }),
         ...(!found || found.decimals === null ? {} : { decimals: found.decimals }),
@@ -865,9 +873,7 @@ export function modelColumn(
     label: column.label ?? piece?.label ?? column.name,
     ...calculationOf(model, column),
     ...(column.masked === undefined ? {} : { masked: column.masked }),
-    ...(column.role === "measure" && measureDivides(model, column.name)
-      ? { divided: true as const }
-      : {}),
+    ...(column.divided === undefined ? {} : { divided: column.divided }),
     ...(column.format === undefined ? {} : { format: column.format }),
     ...(column.decimals === undefined ? {} : { decimals: column.decimals }),
     ...(column.currency === undefined ? {} : { currency: column.currency }),
@@ -1142,7 +1148,7 @@ function partsOf(
       result,
       columnFormats(request, settings, result.columns),
       columnAggregations(request, names),
-      dividedColumns(request),
+      dividedColumns(request, settings),
     );
     const compared = comparisons.get(key);
     return compared === undefined

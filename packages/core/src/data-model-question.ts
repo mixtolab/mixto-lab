@@ -502,6 +502,8 @@ export interface DataModelAnswerColumn {
    * it comes from says (ADR 0246). Without them the type rules.
    */
   readonly format?: DatasetColumnFormat;
+  /** Its figure comes out of a division (ADR 0261): it has no decimals of its own. */
+  readonly divided?: true;
   readonly decimals?: number;
   /** It arrives empty because the person cannot see that data (ADR 0032). */
   readonly masked?: true;

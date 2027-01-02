@@ -906,6 +906,31 @@ describe("qué cifras salen de una división (ADR 0261)", () => {
       "ticket",
     ]);
     expect(dividedColumns({ slots: {} }).size).toBe(0);
+    // A formula of the widget over a calculated column that already divides.
+    const twice = {
+      kind: "call" as const,
+      fn: "multiply" as const,
+      args: [
+        {
+          kind: "call" as const,
+          fn: "sum" as const,
+          args: [{ kind: "column" as const, name: "ratio" }],
+        },
+        { kind: "value" as const, type: "integer" as const, value: "2" },
+      ],
+    };
+    const request = {
+      shape: {
+        groupBy: ["region"],
+        calculated: [{ op: "formula", name: "doble", formula: twice }],
+      },
+      slots: {},
+    } as Parameters<typeof dividedColumns>[0];
+    const plain = { label: null, format: null, decimals: null, currency: null, unit: null };
+    expect([...dividedColumns(request)]).toEqual([]);
+    expect([...dividedColumns(request, [{ name: "ratio", ...plain, divided: true }])]).toEqual([
+      "doble",
+    ]);
   });
 
   it("una fórmula, si divide o usa algo que divide y nadie fijó sus decimales", () => {

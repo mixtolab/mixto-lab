@@ -586,34 +586,38 @@ describe("otra tabla que lee de ella", () => {
   });
 });
 
-describe("un modelo sobre ella", () => {
-  const modelOver = async (name: string, datasetId: string) => {
-    const deps = { db, dialectOf: () => POSTGRES_MANIFEST.dialect };
-    const created = await createDataModel(deps, ana, { workspaceId, name });
-    const target = { workspaceId, modelId: created.id };
-    const draft = await openDataModelDraft(deps, ana, target);
-    await saveDataModelDraft(deps, ana, {
-      ...target,
-      document: {
-        schemaVersion: 1,
-        tables: { dias: { kind: "rows", datasetId, key: ["id"] } },
-        relations: {},
-        dimensions: { tramo: { table: "dias", column: "tramo" } },
-        hierarchies: {},
-        measures: {
-          afuera: {
-            table: "dias",
-            value: { kind: "aggregate", agg: "sum", column: "no_entraron" },
-          },
+const modelOver = async (name: string, datasetId: string) => {
+  const deps = { db, dialectOf: () => POSTGRES_MANIFEST.dialect };
+  const created = await createDataModel(deps, ana, { workspaceId, name });
+  const target = { workspaceId, modelId: created.id };
+  const draft = await openDataModelDraft(deps, ana, target);
+  await saveDataModelDraft(deps, ana, {
+    ...target,
+    document: {
+      schemaVersion: 1,
+      tables: { dias: { kind: "rows", datasetId, key: ["id"] } },
+      relations: {},
+      dimensions: { tramo: { table: "dias", column: "tramo" } },
+      hierarchies: {},
+      measures: {
+        afuera: {
+          table: "dias",
+          value: { kind: "aggregate", agg: "sum", column: "no_entraron" },
         },
-        openTables: [],
+        mayor_parte: {
+          table: "dias",
+          value: { kind: "aggregate", agg: "max", column: "parte" },
+        },
       },
-      expectedRevision: draft.revision,
-    });
-    await saveDataModelVersion(deps, ana, { ...target, publish: true });
-    return created.id;
-  };
+      openTables: [],
+    },
+    expectedRevision: draft.revision,
+  });
+  await saveDataModelVersion(deps, ana, { ...target, publish: true });
+  return created.id;
+};
 
+describe("un modelo sobre ella", () => {
   it("la usa para separar y para medir, en la fuente y en la copia", async () => {
     const expected = (
       await oracle(
@@ -642,6 +646,22 @@ describe("un modelo sobre ella", () => {
         name,
       ).toEqual(expected);
     }
+  });
+});
+
+describe("una calculada que divide", () => {
+  it("se escribe como lo que es también en una medida del modelo (ADR 0261)", async () => {
+    const modelId = await modelOver("Con una parte", live);
+    const { model: _model, ...question } = dataModelQuestionSchema.parse({
+      model: modelId,
+      measures: ["afuera", "mayor_parte"],
+    });
+    const asked = { modelId, question, origin: "editor" as const };
+    const { answer } = await askDataModel(makeDeps(), ana, workspaceId, asked);
+    expect(answer.columns.map(({ name, divided }) => [name, divided])).toEqual([
+      ["afuera", undefined],
+      ["mayor_parte", true],
+    ]);
   });
 });
 

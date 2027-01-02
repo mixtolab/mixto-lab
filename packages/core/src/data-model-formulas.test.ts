@@ -605,6 +605,31 @@ describe("qué medidas salen de una división", () => {
     expect(measureDivides(built, "no_existe")).toBe(false);
   });
 
+  it("lo que resume o nombra una columna calculada que ya divide, pero no contarla", () => {
+    const built = model({
+      doble: measure("SUM([ventas].[parte]) * 2"),
+      otra: measure("SUM([ventas].[neto]) * 2"),
+    });
+    for (const [name, agg] of Object.entries({
+      suma: "sum",
+      mayor: "max",
+      cuantas: "count",
+    } as const)) {
+      built.measures[name] = {
+        table: "ventas",
+        value: { kind: "aggregate", agg, column: "parte" },
+      };
+    }
+    const calculated = (table: string, column: string) => table === "ventas" && column === "parte";
+    const names = ["suma", "mayor", "cuantas", "doble", "otra"];
+    expect(names.filter((name) => measureDivides(built, name, calculated))).toEqual([
+      "suma",
+      "mayor",
+      "doble",
+    ]);
+    expect(names.filter((name) => measureDivides(built, name))).toEqual([]);
+  });
+
   it("un promedio, de filas o de las fechas de una foto", () => {
     const built = model({});
     built.measures.ticket = {

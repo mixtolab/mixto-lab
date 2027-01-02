@@ -57,6 +57,23 @@ describe("what the screen of a model asks", () => {
     expect(asked.stock?.document.measures.table_rows).toMatchObject({ overTime: "last" });
   });
 
+  it("does not take the sets of the model along: they name fields and measures that do not go", () => {
+    const model: DataModel = {
+      ...MODEL,
+      sets: { wet: { label: "Wet zones", dimension: "zone", has: "rain" } },
+    };
+    const { station } = MODEL.relations;
+    if (station === undefined) throw new Error("no station");
+    expect(valid(model)).toEqual([]);
+    const asked = [
+      ...Object.values(rowCounts(model)),
+      columnAsked(model, "readings", { name: "rain", type: "decimal" }).asked,
+      columnAsked(model, "stations", { name: "zone", type: "text" }).asked,
+      joinAsked(model, "station", station, ["zone"]).total,
+    ];
+    expect(asked.flatMap(({ document }) => valid(document))).toEqual([]);
+  });
+
   it("asks fifty measures at a time and leaves out one that needs a period", () => {
     const measures = Object.fromEntries(
       Array.from({ length: 70 }, (_, at) => [`m_${at}`, MODEL.measures.rain] as const),

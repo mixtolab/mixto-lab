@@ -7,11 +7,10 @@ import {
   checkDataModelDatasets,
   type DataModel,
   type DataModelStep,
-  dataModelColumnTable,
   dataModelPaths,
 } from "./data-model";
 import { type OwnColumns, withOwnColumns } from "./data-model-columns";
-import { isFormulaMeasure, measureSets } from "./data-model-formulas";
+import { dataModelColumnTable, isFormulaMeasure, measureSets } from "./data-model-formulas";
 import type { DataModelQuestion } from "./data-model-question";
 import type { DatasetDefinition } from "./datasets";
 import { namesIn } from "./formula/names";

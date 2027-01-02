@@ -20,7 +20,7 @@ import {
   validateDataModelQuestion,
   withOwnColumns,
 } from "@mixto/core/data-model";
-import { accessOverCalculated } from "@mixto/core/formula";
+import { accessOverCalculated, dividingColumns } from "@mixto/core/formula";
 import { openAccessGate } from "../access";
 import { modelError, questionError } from "./errors";
 import { type LookedBack, lookBack } from "./look-back";
@@ -33,6 +33,8 @@ export interface PreparedTable {
   /** `null` if the dataset did not arrive: nothing that depends on it is delivered. */
   readonly dataset: ModelDataset | null;
   readonly columns: ReadonlyMap<string, DatasetColumn>;
+  /** The calculated ones whose figure comes out of a division (ADR 0520). */
+  readonly dividing: ReadonlySet<string>;
   /** The access decision of whoever asks over its dataset (ADR 0032). */
   readonly decision: AccessDecision | null;
   /** The dataset no longer matches what the model uses of this table. */
@@ -199,6 +201,7 @@ export function prepare(
       definition,
       dataset,
       columns: new Map(dataset?.definition.columns.map((column) => [column.name, column])),
+      dividing: dividingColumns(dataset?.definition.columns ?? []),
       decision: closed
         ? CLOSED
         : policy === undefined
