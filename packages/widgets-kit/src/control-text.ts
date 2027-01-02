@@ -11,6 +11,7 @@ import { periodWriter, rangeWriter } from "@mixto/core/format";
 import { addDays, addMonths, isDay, monthStart, weekNumber, weekStartOf } from "@mixto/ui";
 import type { WidgetColumn, WidgetVariable } from "@mixto/widgets";
 import { sameValue } from "./control";
+import { periodText } from "./period";
 
 /** The shortcuts a date range offers, in the order they are read. */
 export const RANGE_SHORTCUTS = [
@@ -196,7 +197,9 @@ export function periodSummary(
   if (from.endsWith("-01-01") && to === `${from.slice(0, 4)}-12-31`) {
     return { title: named({ year: "numeric" }), detail: null };
   }
-  return { title: dates, detail: null };
+  // Several whole months, or years, by their names: from day to day they take half of a line.
+  const whole = periodText({ from, to }, calendar);
+  return { title: whole.whole ? whole.text : dates, detail: null };
 }
 
 /** A day (`YYYY-MM-DD`) written with the format function, as in a fixed range. */

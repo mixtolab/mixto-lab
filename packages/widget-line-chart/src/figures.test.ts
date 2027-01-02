@@ -14,7 +14,7 @@ import {
   summaryOf,
 } from "@mixto/widgets-kit/figures";
 import { writers } from "@mixto/widgets-kit/numbers";
-import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
+import { type PlotRoom, saidOnce } from "@mixto/widgets-kit/plot-columns";
 import { describe, expect, it } from "vitest";
 import { linePlan } from "./component";
 import { readOptions } from "./options";
@@ -247,31 +247,18 @@ describe("the heads of the columns", () => {
     expect(across).toEqual({
       corner: null,
       heads: [
-        { text: "Dec", under: "2031", full: "December 2031" },
-        { text: "Jan", under: "2032", full: "January 2032" },
+        { text: "Dec", year: "2031", full: "December 2031" },
+        { text: "Jan", year: "2032", full: "January 2032" },
       ],
     });
   });
 
-  it("say each year once, under the month where it starts", () => {
-    const months = Array.from({ length: 5 }, (_, at) =>
-      at < 2 ? `2031-1${at + 1}-01` : `2032-0${at - 1}-01`,
-    );
-    const { heads } = headsOf(
-      { keys: months, axis: DAY },
-      months.map((_, at) => ({ from: at, to: at })),
-      write,
-      { locale: "en" },
-    );
-    expect(heads.map(({ text, under }) => [text, under])).toEqual([
-      ["Nov", "2031"],
-      ["Dec", undefined],
-      ["Jan", "2032"],
-      ["Feb", undefined],
-      ["Mar", undefined],
-    ]);
-    // Whoever hears them still gets the year of each one.
-    expect(heads.map(({ full }) => full)).toContain("March 2032");
+  it("say each year once, over the first of its months that is drawn", () => {
+    const __ = undefined;
+    expect(saidOnce(["2031", "2031", "2032", "2032"])).toEqual(["2031", __, "2032", __]);
+    // With the month it starts left out for lack of room, the next one says it.
+    expect(saidOnce(["2031", __, __, "2032"])).toEqual(["2031", __, __, "2032"]);
+    expect(saidOnce([__, __])).toEqual([__, __]);
   });
 
   it("do not take a day for the month it starts, unless it is said", () => {

@@ -3,7 +3,7 @@ import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
-import { Headline } from "@mixto/widgets-kit/headline";
+import { Headline, partialText, type SaidSummary } from "@mixto/widgets-kit/headline";
 import { seriesFields, seriesOption } from "@mixto/widgets-kit/series";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -399,7 +399,8 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
     } as unknown as WidgetResult;
     const given = { headline: "total", names: ["Sales", "Goal"], styles: ["solid", "target"] };
     const html = plain(render("en", { main: year, extra: {} }, given));
-    expect(html).toContain("Sales, 2 mar 20 15 in 2025 +5 · +33,3");
+    // The figure is of its last day, and so is the other one: 15 is not what all of 2025 came to.
+    expect(html).toContain("Sales, 2 mar 20 15 (2 mar 2025) +5 · +33,3");
     expect(html).toContain("4 Goal");
     // What each stroke is and the dates of the other period are already said there.
     expect(html).not.toContain("Compared");
@@ -422,7 +423,7 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
               amount: null,
               change: null,
               tone: "plain",
-              partial: false,
+              partial: null,
             }}
             t={(_, values) => `${values?.name}, ${values?.when}`}
             shared={(key) => key}
@@ -431,6 +432,14 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
       );
     expect(html("sales ")).toBe("2026 30");
     expect(html("How it goes")).toBe("Sales, 2026 30");
+  });
+
+  it("a change of a part of the rows says which two figures it comes out of", () => {
+    const said = (partial: SaidSummary["partial"]) => ({ partial }) as SaidSummary;
+    const t = (key: string, values: object) => `${key} ${Object.values(values).join(" ")}`;
+    expect(partialText([said(null), null, undefined], t)).toBeNull();
+    // The one of the goal too, if the one of the other period is whole.
+    expect(partialText([said(null), said({ value: "20", base: "15" })], t)).toBe("partial 20 15");
   });
 
   it("the words: what it is compared with is called as it was written", () => {

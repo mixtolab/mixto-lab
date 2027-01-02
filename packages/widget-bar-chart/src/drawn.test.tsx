@@ -302,6 +302,7 @@ const sayer = (options: object, dated: boolean): Sayer => ({
   write,
   shared: (key, values) => (values ? `${key} ${Object.values(values).join(" ")}` : key),
   when: (range) => (range === null ? "" : `${range.from}-${range.to}`),
+  against: (contrast) => contrast,
   dated,
 });
 

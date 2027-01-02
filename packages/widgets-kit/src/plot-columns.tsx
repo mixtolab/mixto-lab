@@ -58,10 +58,25 @@ export interface PlotRow {
   readonly choose?: { readonly chosen: boolean; readonly label: string; run(): void } | undefined;
 }
 
+/**
+ * The years of some months, each one where it starts: under every month they are read as one more row
+ * of figures. Whoever draws them asks, because only there it is known which months are left out.
+ */
+export const saidOnce = (years: readonly (string | undefined)[]): (string | undefined)[] => {
+  let last: string | undefined;
+  return years.map((year) => {
+    if (year === undefined || year === last) return undefined;
+    last = year;
+    return year;
+  });
+};
+
 export interface PlotHead {
   readonly text: string;
   /** Over the text, in two letters: the day of the week. */
   readonly over?: string | undefined;
+  /** Its year, if there are several: over the text, and only where each one starts (`saidOnce`). */
+  readonly year?: string | undefined;
   /** Under the text: what tells apart one that reads the same, or says how far it goes. */
   readonly under?: string | undefined;
   /** A name, which breaks in lines; a date never does. */
@@ -370,8 +385,11 @@ function Head({
   head,
   picks,
   group,
+  year,
 }: {
   head: PlotHead | undefined;
+  /** Its year, if this is the one that says it. */
+  year: string | undefined;
   picks: PlotPicks | undefined;
   group: ColumnGroup;
 }) {
@@ -380,6 +398,7 @@ function Head({
     UNTOLD
   ) : (
     <span aria-hidden="true" className={head.loose ? "flex justify-center" : undefined}>
+      {year === undefined ? null : <span className="numeric block">{year}</span>}
       {head.over === undefined ? null : <span className="block">{head.over}</span>}
       <span
         className={
@@ -436,7 +455,12 @@ function Heads({
   picks?: PlotPicks | undefined;
 }) {
   const both = corner !== null && corner.title !== "" && corner.text !== null;
-  const two = both || heads.some(({ over, under }) => over !== undefined || under !== undefined);
+  const years = saidOnce(heads.map(({ text, year }) => (text === "" ? undefined : year)));
+  const two =
+    both ||
+    heads.some(
+      ({ over, under, year }) => over !== undefined || under !== undefined || year !== undefined,
+    );
   const names = heads.some(({ breaks }) => breaks);
   return (
     <tr className={two ? "h-11" : "h-8"}>
@@ -457,7 +481,7 @@ function Heads({
             data-enter-at={placeOf(group)}
             className={`pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground ${names ? "break-words hyphens-auto [hyphenate-limit-chars:10_4_4] px-1 pt-2" : "whitespace-nowrap p-0"}`}
           >
-            <Head head={heads[at]} group={group} picks={picks} />
+            <Head head={heads[at]} year={years[at]} group={group} picks={picks} />
           </th>
         );
       })}

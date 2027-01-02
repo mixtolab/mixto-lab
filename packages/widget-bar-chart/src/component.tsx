@@ -7,10 +7,10 @@ import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { pointSelection } from "@mixto/widgets-kit/control";
 import { companionsOf, type Measure, measureOf } from "@mixto/widgets-kit/figures";
 import { type ColumnLevel, calendarGroups, pickRows } from "@mixto/widgets-kit/gathered";
-import { Headline, MeasurePicker } from "@mixto/widgets-kit/headline";
+import { Headline, MeasurePicker, partialText } from "@mixto/widgets-kit/headline";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import { ACCENT_TEXT } from "@mixto/widgets-kit/look";
-import { columnsIn, namesIn, spanIn } from "@mixto/widgets-kit/named-columns";
+import { columnsIn, contrastIn, namesIn, spanIn } from "@mixto/widgets-kit/named-columns";
 import {
   comparisonFailed,
   comparisonPending,
@@ -302,7 +302,9 @@ export default function BarChart({
     if (range === null) return seen.together === "stack" && !told ? "" : f("total");
     return from === to ? (names[from] ?? "") : t("several", { count: to - from + 1 });
   };
-  const sayer: Sayer = { chosen, goodWhen, write, shared, when, dated };
+  const rowsAgainst: Sayer["against"] = (contrast, range) =>
+    contrastIn(contrast, range, { main: view, axis: keys, write, writtenIn: environment, t: f });
+  const sayer: Sayer = { chosen, goodWhen, write, shared, when, against: rowsAgainst, dated };
   // The level of all of them says how many reach it, and not how much is over it.
   const summed =
     contrast?.kind === "limit"
@@ -350,6 +352,7 @@ export default function BarChart({
           : told
             ? sayRows(told.part.name, told.own, read.beside.get(told.key) ?? null, range, sayer)
             : null;
+  const partial = partialText([headline], f);
 
   const clear = range ? (
     <button type="button" className={ACTION} onClick={() => setPicked(null)}>
@@ -507,7 +510,7 @@ export default function BarChart({
           colors={seen.shown.map(({ part }) => part.color)}
         />
       ) : null}
-      {headline?.partial ? <p className={NOTE}>{f("partial")}</p> : null}
+      {partial === null ? null : <p className={NOTE}>{partial}</p>}
       {comparisonFailed(main) || (!figures && !lying && chosen.showCompared) ? (
         <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
       ) : pending ? (

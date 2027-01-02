@@ -51,6 +51,7 @@ describe("what it is compared with", () => {
       name: "Mar 2030",
       lead: "Mar 2030",
       whole: true,
+      dated: true,
     });
   });
 
