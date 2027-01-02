@@ -971,6 +971,10 @@ export interface WrittenNumbers {
   readonly example: string;
   /** What decimals are separated with: a list of numbers cannot separate with the same thing. */
   readonly decimal: string;
+  /** What thousands are grouped with; empty where they are not. */
+  readonly group: string;
+  /** Its digits, from 0 to 9. */
+  readonly digits: readonly string[];
 }
 
 /**
@@ -1006,7 +1010,7 @@ export function writtenNumbers(locale: string): WrittenNumbers {
     const value = Number(`${negative ? "-" : ""}${bare}${fraction ? `.${fraction}` : ""}`);
     return Number.isFinite(value) ? value : null;
   };
-  return { read, example: format.format(1234.5), decimal };
+  return { read, example: format.format(1234.5), decimal, group, digits };
 }
 
 // ── The regional format ────────────────────────────────────────────────────────────────

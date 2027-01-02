@@ -179,13 +179,11 @@ test("without room for the list beside them, the rows take what is left of the s
     if (rows === null || list === null) throw new Error("They are not in sight");
     return Math.round(list.y - (rows.y + rows.height));
   };
-  for (const size of [
-    { width: 945, height: 807 },
-    { width: 820, height: 1180 },
-    { width: 390, height: 844 },
-  ]) {
-    await page.setViewportSize(size);
-    await expect.poll(unused, `${size.width} × ${size.height}`).toBe(0);
+  for (const width of [945, 820, 390]) {
+    for (const height of [807, 1180]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(unused, `${width} × ${height}`).toBe(0);
+    }
   }
 });
 

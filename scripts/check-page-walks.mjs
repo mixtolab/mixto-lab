@@ -159,7 +159,7 @@ function widthsOf(masked, blocks, index, inside) {
     const loop = /\bfor\s*\(\s*const\s+(\w+)\s+of\s*\[([\d\s,]+)\]\s*\)\s*$/.exec(
       masked.slice(0, a),
     );
-    if (loop?.[1] === name)
+    if (loop !== null && loop[1] === name)
       return loop[2]
         .split(",")
         .filter((one) => one.trim())
