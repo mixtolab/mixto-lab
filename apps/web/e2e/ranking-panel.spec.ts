@@ -212,9 +212,10 @@ test("in a narrow place no name is broken in two and no figure goes past the edg
           const past = [...cell.querySelectorAll("tr > *")].filter(
             (one) => one.getBoundingClientRect().right > edge.right + 1,
           ).length;
-          const [value, change] = [...(rows[0]?.querySelectorAll("td:not([aria-hidden])") ?? [])]
-            .slice(-2)
-            .map((one) => one.getBoundingClientRect());
+          // The place, the value and its change: a column that is not drawn here does not count.
+          const [, value, change] = [...(rows[0]?.querySelectorAll("td:not([aria-hidden])") ?? [])]
+            .map((one) => one.getBoundingClientRect())
+            .filter((one) => one.width > 0);
           const name = rows[0]?.querySelector("th")?.getBoundingClientRect();
           const below = (value?.top ?? 0) >= (name?.bottom ?? 0) - 1;
           const under = (change?.top ?? 0) >= (value?.bottom ?? 0) - 1;
