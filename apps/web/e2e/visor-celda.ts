@@ -48,6 +48,24 @@ export const WIDGETS_DE_LA_CELDA = [
   widget("abajo", "Lo de abajo", caja(0, FILAS, 12), 3),
 ];
 
+/** As low as a cell gets, with no title, with one and with one that takes two lines; and a bit higher. */
+export const LOW_WIDGETS = [1, 2, 3].flatMap((h, row) =>
+  [
+    "",
+    `Low ${h}`,
+    `A title that is long enough to take more than one line in a narrow column ${h}`,
+  ].map((title, column) => {
+    const at = row * 3 + column;
+    const { title: _, ...one } = widget(`low_${at}`, "", caja(0, 0, 4), 0);
+    const box = { x: column * 4, y: (h * (h - 1)) / 2, w: 4, h };
+    return {
+      ...one,
+      ...(title === "" ? {} : { title }),
+      layout: { phone: { x: 0, y: at * 3, w: 12, h }, tablet: box, desktop: box },
+    };
+  }),
+);
+
 export const TITULOS = WIDGETS_DE_LA_CELDA.map((w) => w.title);
 export const ABAJO = "Lo de abajo";
 
@@ -193,6 +211,26 @@ export async function recorrerEstados(
   pasos.push(await medirTodas(page, "con datos"));
   await capturar("3-con-datos");
   return pasos;
+}
+
+/**
+ * What of its state a cell does not show: the lines of text that go over its edge, and a first line
+ * that is cut. Empty, if all are whole.
+ */
+export function outOfItsCell(page: Page): Promise<string[]> {
+  return page.locator("[data-mx-state-slot]").evaluateAll((slots) =>
+    slots.flatMap((slot) => {
+      const cell = slot.closest("[data-mx-cell]");
+      const line = slot.querySelector("p");
+      if (!cell || !line) return ["a state without its cell or its text"];
+      const [own, room, text] = [cell, slot, line].map((one) => one.getBoundingClientRect());
+      if (!own || !room || !text) return [];
+      const name = `${cell.getAttribute("data-mx-cell")}, ${Math.round(own.height)} px`;
+      const over = text.bottom > own.bottom + 0.5 || text.top < own.top - 0.5;
+      const cut = text.bottom > room.bottom + 0.5 || text.top < room.top - 0.5;
+      return over || cut ? [`${name}: «${line.textContent}» ${over ? "goes out" : "is cut"}`] : [];
+    }),
+  );
 }
 
 /** Saves a capture in the folder `CAPTURAS_DEL_VISOR` says, if there is one. */

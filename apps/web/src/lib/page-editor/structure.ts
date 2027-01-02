@@ -3,9 +3,11 @@
  * type or, if whoever builds the page names them, in one of its options: the tabs. Nothing here is written for
  * one container.
  */
+import { PAGE_GRID_COLUMNS } from "@mixto/core";
+import { type Box, rearranged, SCREENS, type Screen } from "./arrange";
 import { isRecord } from "./document";
 import { connect, type FilterCatalog, filterControls, filterTargets, reads } from "./filters";
-import { layoutFor, unused } from "./insert-widget";
+import { isBox, layoutFor, unused } from "./insert-widget";
 import type { DocumentObject, EditorWidgetType, LocalizedName } from "./model";
 
 type Dict = Record<string, unknown>;
@@ -88,8 +90,8 @@ export function moveTo(
   const own = widgets.find((one) => one.id === id);
   const type = own && typeIn(types, own);
   if (!own || !type || sameArea(areaOf(own), place)) return document;
-  // Opening room may narrow the ones beside it.
-  const next = structuredClone(document);
+  // Opening room may narrow the ones beside it, and where it was the ones under it come up.
+  const next = structuredClone(rearranged(document, id, () => null));
   const others = widgetsOf(next).filter((one) => one.id !== id);
   const inside = place === null ? null : { widget: place.widget, area: place.area };
   const layout = layoutFor(others, type, inside, types);
@@ -229,47 +231,50 @@ export function withoutItsVariables(document: DocumentObject, gone: Dict): Docum
 
 /** The container gone, what it held stays where it was, one area under the other. */
 function releasing(document: DocumentObject, container: Dict, types: Types): DocumentObject {
-  const areas = areasIn(container, typeIn(types, container)).map(({ area }) => area);
-  const place = areaOf(container);
-  const screens = ["phone", "tablet", "desktop"] as const;
-  const boxOf = (widget: Dict, screen: (typeof screens)[number]) => {
-    const box = record(record(widget.layout)[screen]);
-    return { x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h) };
+  const id = String(container.id);
+  const areas = areasIn(container, typeIn(types, container)).map(({ area }) =>
+    widgetsOf(document).filter((one) => sameArea(areaOf(one), { widget: id, area })),
+  );
+  const held = new Set(areas.flat().map((one) => one.id));
+  // A page that is being written as text may have one without its box: it stays as it was.
+  const boxIn = (widget: Dict, screen: Screen): Box | null => {
+    const box = record(widget.layout)[screen];
+    return isBox(box) ? box : null;
   };
-  const held = widgetsOf(document).filter((one) => areaOf(one)?.widget === container.id);
-  const boxes = new Map<string, Dict>();
-  for (const screen of screens) {
-    const own = boxOf(container, screen);
-    let y = own.y;
+  /** From which row of the container each one starts, and how many rows they take between all. */
+  const rowsIn = (screen: Screen) => {
+    const from = new Map<unknown, number>();
+    let rows = 0;
     for (const area of areas) {
-      const inside = held.filter((one) => areaOf(one)?.area === area);
-      for (const one of inside) {
-        const box = boxOf(one, screen);
-        const all = boxes.get(String(one.id)) ?? {};
-        boxes.set(String(one.id), { ...all, [screen]: { ...box, y: y + box.y } });
+      let end = 0;
+      for (const one of area) {
+        const box = boxIn(one, screen);
+        if (box === null) continue;
+        from.set(one.id, rows + box.y);
+        end = Math.max(end, box.y + box.h);
       }
-      y += Math.max(0, ...inside.map((one) => boxOf(one, screen).y + boxOf(one, screen).h));
+      rows += end;
     }
-    // What was under it goes down by what it grew.
-    const grown = y - (own.y + own.h);
-    if (grown <= 0) continue;
-    for (const one of widgetsOf(document)) {
-      const box = boxOf(one, screen);
-      if (one.id === container.id || !sameArea(areaOf(one), place)) continue;
-      if (box.y < own.y + own.h) continue;
-      const all = boxes.get(String(one.id)) ?? {};
-      boxes.set(String(one.id), { ...all, [screen]: { ...box, y: box.y + grown } });
-    }
-  }
-  const inside = new Set(held.map((one) => String(one.id)));
+    return { from, rows };
+  };
+  // In its place there is what it held, as wide as the page. The rest makes room for it, or comes up.
+  const open = rearranged(document, id, (own, _, screen) => {
+    const { rows } = rowsIn(screen);
+    return rows === 0 ? null : new Map([[own, { x: 0, y: own.y, w: PAGE_GRID_COLUMNS, h: rows }]]);
+  });
+  const place = areaOf(container);
+  const now = widgetsOf(open).find((one) => one.id === id) ?? container;
   return {
-    ...document,
-    widgets: widgetsOf(document).map((one) => {
-      const moved = boxes.get(String(one.id));
-      if (moved === undefined) return one;
-      const { parent, ...layout } = record(one.layout);
-      const goes = inside.has(String(one.id)) ? place : parent;
-      return { ...one, layout: { ...layout, ...moved, ...(goes ? { parent: goes } : {}) } };
+    ...open,
+    widgets: widgetsOf(open).map((one) => {
+      if (!held.has(one.id)) return one;
+      const { parent: _, ...layout } = record(one.layout);
+      for (const screen of SCREENS) {
+        const box = boxIn(one, screen);
+        const from = rowsIn(screen).from.get(one.id) ?? 0;
+        if (box !== null) layout[screen] = { ...box, y: (boxIn(now, screen)?.y ?? 0) + from };
+      }
+      return { ...one, layout: place === null ? layout : { ...layout, parent: place } };
     }),
   };
 }
@@ -296,7 +301,9 @@ export function removeWidget(
       if (target.on) next = connect(next, id, target.id, false, catalog) ?? next;
     }
   }
-  if (isContainer(typeIn(types, gone))) next = releasing(next, gone, types);
+  next = isContainer(typeIn(types, gone))
+    ? releasing(next, gone, types)
+    : rearranged(next, id, () => null);
   next = { ...next, widgets: widgetsOf(next).filter((one) => one.id !== id) };
   return withoutLeftovers(withoutItsVariables(next, gone), gone);
 }

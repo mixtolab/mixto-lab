@@ -196,6 +196,21 @@ describe("how tall a widget is", () => {
     });
   });
 
+  it("leaves no gap under it because another at its side is taller", () => {
+    const before = placed({
+      a: [0, 0, 6, 4],
+      tall: [6, 0, 6, 6],
+      c: [0, 4, 6, 4],
+      d: [6, 6, 6, 3],
+    });
+    expect(boxesOf(setHeight(before, "a", 2))).toEqual({
+      a: [0, 0, 6, 2],
+      tall: [6, 0, 6, 6],
+      c: [0, 2, 6, 4],
+      d: [6, 6, 6, 3],
+    });
+  });
+
   it("only moves those of its own grid, and leaves alone one without a layout", () => {
     const inside = placed({ tabs: [0, 0, 12, 6], a: [0, 0, 12, 4], c: [0, 4, 12, 3] }, ["a", "c"]);
     expect(boxesOf(setHeight(inside, "a", 5))).toEqual({

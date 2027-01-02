@@ -26,10 +26,12 @@ export function isInlineDataState(kind: DataStateKind): kind is InlineDataState 
 
 /**
  * With `fill`, the state takes up the space left to whoever contains it and asks for none of its
- * own: its content does not stretch the cell. If it does not fit, the panel scrolls inside (the
- * loading silhouette is clipped, because it says nothing that has to be read). Whoever uses it has
- * to put it in a column (`flex-col`) whose height does not depend on it: a widget's cell, with the
- * height the grid gives it (ADR 0182). Without `fill`, the state asks for its height, as always.
+ * own: its content does not stretch the cell, and it brings no padding, which the cell already has. It
+ * only asks for one line, the same in every state, so that there is always what to read: whatever
+ * comes later needs as much. If it does not fit, the panel scrolls inside; while loading, each part of
+ * the silhouette is there only if it fits whole. Whoever uses it has to put it in a column
+ * (`flex-col`) whose height does not depend on it: a widget's cell, with the height the grid gives it
+ * (ADR 0182). Without `fill`, the state asks for its height, as always.
  */
 export function DataState({
   kind,
@@ -51,7 +53,10 @@ export function DataState({
   // and the panel goes inside.
   const slot = (panel: ReactNode) =>
     filled ? (
-      <div data-mx-state-slot="" className="relative min-h-0 w-full min-w-0 flex-1 basis-0">
+      <div
+        data-mx-state-slot=""
+        className="@container-size relative min-h-[1lh] w-full min-w-0 flex-1 basis-0 text-body"
+      >
         {panel}
       </div>
     ) : (
@@ -63,16 +68,16 @@ export function DataState({
         role="status"
         aria-busy
         className={cn(
-          "flex w-full min-w-0 flex-col gap-3 p-4",
-          filled && "absolute inset-0 overflow-hidden",
+          "flex w-full min-w-0 flex-col gap-3",
+          filled ? "absolute inset-0 overflow-hidden" : "p-4",
         )}
       >
-        <p className="flex items-center gap-2 text-caption text-muted-foreground">
+        <p className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
           <Spinner />
           {title}
         </p>
-        <Skeleton />
-        <Skeleton shape="block" />
+        <Skeleton className={cn(filled && "shrink-0 [@container_(height<3lh)]:hidden")} />
+        <Skeleton shape="block" className={cn(filled && "[@container_(height<5lh)]:hidden")} />
         {body ? <p className="text-caption text-muted-foreground">{body}</p> : null}
       </div>,
     );
@@ -90,14 +95,21 @@ export function DataState({
           : filled
             ? // Centered while it fits; if not, it starts at the top and scrolls
               // (nothing is left out of reach at the top).
-              "absolute inset-0 flex-col items-center justify-center-safe gap-1 overflow-auto px-4 py-1 text-center text-caption"
+              "absolute inset-0 flex-col items-center justify-center-safe gap-1 overflow-auto text-center text-caption"
             : "flex-col items-center gap-2 px-4 py-8 text-center text-body",
       )}
     >
       {/* A cell of few rows has no spare height: the icon goes next to the title, not above. */}
       <div className={filled ? "flex items-center gap-2 text-body" : "contents"}>
         <span className={mark}>
-          <Icon name={icon} className={inline ? "size-4" : filled ? "size-6" : "size-8"} />
+          <Icon
+            name={icon}
+            className={cn(
+              inline ? "size-4" : filled ? "size-6" : "size-8",
+              // With room for the title and no more, it is as tall as the title.
+              filled && "[@container_(height<3lh)]:size-4",
+            )}
+          />
         </span>
         <p className="font-strong">{title}</p>
       </div>
