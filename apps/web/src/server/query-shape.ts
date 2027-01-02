@@ -106,6 +106,8 @@ export interface ShapedQueryRequest {
   page?: QueryRunRequest["page"];
   /** Nobody asked for this reading (`QueryRunRequest.unasked`, ADR 0359). */
   unasked?: boolean | undefined;
+  /** It gives way to what the person is doing (`QueryRunRequest.beside`, ADR 0458). */
+  beside?: boolean | undefined;
   /** What the person accepted to read (`QueryRunRequest.confirmRead`, ADR 0090). */
   confirmRead?: QueryRunRequest["confirmRead"];
   /**
@@ -270,6 +272,7 @@ function datasetSource(
       params: request.params,
       ...askedBy(request),
       ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+      ...(request.beside === undefined ? {} : { beside: request.beside }),
       ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
       ...extra,
       ...(request.signal === undefined ? {} : { signal: request.signal }),

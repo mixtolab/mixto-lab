@@ -455,6 +455,12 @@ export interface QueryRunRequest {
    */
   unasked?: boolean | undefined;
   /**
+   * Its answer goes beside what the person is doing, and nobody waits for it to go on (ADR 0458): it
+   * takes its turn with the background, at most half of the connection, and does not count for the caps
+   * of the person. It is only for whoever calls inside the server: no route takes it from a request.
+   */
+  beside?: boolean | undefined;
+  /**
    * Only with `cache: "refresh"` (ADR 0111): the limits whoever received the expired ran with,
    * which are those of the key to refresh. What is saved falls under that key only if the content
    * limits of this run (rows, bytes of the result and bytes read) are the same; if the installation
@@ -2386,7 +2392,7 @@ async function runOnce(
             userId: current.userId,
             holdMs: limits.timeoutMs + SLOT_MARGIN_MS,
             wait: true,
-            background: isBackgroundRun(request.origin, request.cache),
+            background: request.beside === true || isBackgroundRun(request.origin, request.cache),
             signal,
             logger: deps.logger,
             afterRelease: deps.afterSlotRelease,

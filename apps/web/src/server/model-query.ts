@@ -101,6 +101,8 @@ export interface ModelQuestionRequest {
    * (ADR 0359).
    */
   unasked?: boolean | undefined;
+  /** They give way to what the person is doing (`QueryRunRequest.beside`, ADR 0458). */
+  beside?: boolean | undefined;
   origin: QueryOrigin;
   /**
    * The person already accepted that some statement reads more than the threshold of its
@@ -370,6 +372,7 @@ async function askOnce(
           origin: request.origin,
           ...(request.page === undefined ? {} : { page: request.page }),
           ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+          ...(request.beside === undefined ? {} : { beside: request.beside }),
           ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
           ...(signal === undefined ? {} : { signal }),
         }),
