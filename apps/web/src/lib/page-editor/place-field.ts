@@ -6,7 +6,13 @@
  */
 import type { StartingQuestion } from "@mixto/widgets";
 import { columnRole, isDate } from "./column-use";
-import { lookBackOf, setComparison, setLookBack, startCompared } from "./compare-widget";
+import {
+  lookBackOf,
+  setComparison,
+  setLookBack,
+  settleSets,
+  startCompared,
+} from "./compare-widget";
 import { isRecord } from "./document";
 import {
   type BoundField,
@@ -501,7 +507,11 @@ export function startWith(
     .find((one) => !before.has(one));
   if (typeof id !== "string") return null;
   const source = datum.kind === "column" ? { dataset: datum.dataset } : { model: datum.model };
-  return { document: startCompared(next, id, type, source), id };
+  const compared = startCompared(next, id, type, source);
+  return {
+    document: datum.kind === "column" ? compared : settleSets(compared, id, datum.model),
+    id,
+  };
 }
 
 // ── One that becomes another ───────────────────────────────────────────────────────────
@@ -696,7 +706,8 @@ function askingModel(
   const drawn = type.data?.compare === true ? document : setComparison(document, id, null, null);
   const before = startingLookBack(type, model);
   const looks = lookBackOf(widget) !== null;
-  return looks === (before !== null) ? drawn : setLookBack(drawn, id, before);
+  const next = looks === (before !== null) ? drawn : setLookBack(drawn, id, before);
+  return settleSets(next, id, model);
 }
 
 function askingDataset(

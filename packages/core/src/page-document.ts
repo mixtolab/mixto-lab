@@ -723,6 +723,12 @@ const modelCompareSchema = z.strictObject({
 });
 export type PageModelCompare = z.output<typeof modelCompareSchema>;
 
+/** The other period the sets of a widget are looked at in (ADR 0467), as its comparison says one. */
+const setsPeriodSchema = z.strictObject({
+  against: z.discriminatedUnion("kind", [...periodComparisons, variableRefSchema]),
+  until: z.literal("same_point").optional(),
+});
+
 const modelDataV9Schema = modelDataV8Schema.extend({
   compare: modelCompareSchema.optional(),
   before: lookBackSchema.optional(),
@@ -731,6 +737,11 @@ const modelDataV9Schema = modelDataV8Schema.extend({
    * turn it on and off: with nothing chosen it is not applied.
    */
   sets: z.array(filterValue(nameSchema)).min(1).max(PAGE_MODEL_MAX_SETS).optional(),
+  /**
+   * In which other period its sets are looked at, those its measures bring included. Without it, in the
+   * one it is compared with, and in none if it is not.
+   */
+  setsPeriod: setsPeriodSchema.optional(),
   /**
    * What goes in each slot. A variable of type `field` says which of its measures (ADR 0438): all the
    * ones it can choose are in `measures`, and only the chosen one is asked for.
@@ -2083,6 +2094,10 @@ export function checkPage(page: Page): PageProblem[] {
     if (against?.kind === "measure" && outputs.get(against.field) !== "measure") {
       const name = against.field;
       out.push(problem([...at, "compare", "against", "field"], "unknown_field", { name }));
+    }
+    const ofSets = data.setsPeriod?.against;
+    if (ofSets?.kind === "variable") {
+      useVariable(ofSets.name, [...at, "setsPeriod", "against", "name"], ["comparison"]);
     }
     const comparesPeriods = against !== undefined && against.kind !== "measure";
     if (data.before !== undefined && comparesPeriods) {

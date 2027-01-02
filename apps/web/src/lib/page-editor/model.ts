@@ -384,6 +384,8 @@ export interface EditorModelField {
   readonly hidden?: boolean;
   /** Of a metric: it looks at the other period, so it only says something in a chart that compares. */
   readonly compares?: true;
+  /** Of a metric: it is only of who is in some set, by itself or by those it is made of. */
+  readonly within?: true;
 }
 
 /** A set of a model (ADR 0430): who is in the period and in the one it is compared with. */

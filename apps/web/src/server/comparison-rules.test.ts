@@ -515,6 +515,7 @@ describe("las páginas que nombran una regla", () => {
         { data: { ...against("en_widget"), extra: { total: against("en_adicional") } } },
         { data: against("en_segundo") },
         { modelData: against("en_modelo") },
+        { modelData: { setsPeriod: { against: { kind: "rule", name: "en_conjunto" } } } },
         // A widget's options name no rules, even if they look like it.
         { options: { compare: { against: { kind: "rule", name: "en_opciones" } } } },
         { data: { compare: { against: { kind: "variable", name: "alternador" } } } },
@@ -548,6 +549,7 @@ describe("las páginas que nombran una regla", () => {
     const expected = pageComparisonRuleNames(stored as unknown as Page);
     expect(expected).toEqual([
       "en_adicional",
+      "en_conjunto",
       "en_modelo",
       "en_segundo",
       "en_variable",

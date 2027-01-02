@@ -808,6 +808,10 @@ function checkModelData(
   // one. With a variable, whoever looks can choose not to compare: there it arrives empty and says so.
   const against = data.compare?.against.kind;
   const comparesPeriods = against !== undefined && against !== "measure";
+  for (const key of ["compare", "setsPeriod"] as const) {
+    const named = data[key]?.against;
+    if (named?.kind === "rule") checkRule(named.name, [...at, key, "against", "name"], facts, add);
+  }
   for (const name of comparesPeriods ? [] : data.measures) {
     if (Object.hasOwn(wider.measures, name) && usesComparison(wider, name)) {
       const said = isOwnName(name) ? wider.measures[name]?.label : undefined;
@@ -830,6 +834,7 @@ function checkModelData(
     currency: data.currency ?? null,
     // Which one does not matter: every period asks the same of the model.
     compare: comparesPeriods ? { kind: "previous_period" } : null,
+    setsPeriod: data.setsPeriod ? { against: { kind: "previous_period" } } : null,
     limit: data.limit ?? null,
   };
   const problems = everyOrder(page, data).flatMap((sort) => {

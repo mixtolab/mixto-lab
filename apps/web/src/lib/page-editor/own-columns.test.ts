@@ -137,18 +137,24 @@ describe("any column of a model, with any type of chart", () => {
     }
   });
 
-  it.each(SUBJECTS)("%s: nothing is taken on its own for what another is set against", (_, given) => {
-    for (const type of TYPES.filter((one) => one.data?.model)) {
-      const choice = initialModelChoice(type, given.seen);
-      for (const slot of type.data?.slots ?? []) {
-        if (slot.goalOf === undefined) continue;
-        for (const min of [slot.min, 0, 1]) {
-          expect(choice.picks[slot.name] ?? [], `${type.type} ${slot.name}`).toEqual([]);
-          expect(nextModelField({ ...slot, min }, choice), `${type.type} ${slot.name}`).toBeNull();
+  it.each(SUBJECTS)(
+    "%s: nothing is taken on its own for what another is set against",
+    (_, given) => {
+      for (const type of TYPES.filter((one) => one.data?.model)) {
+        const choice = initialModelChoice(type, given.seen);
+        for (const slot of type.data?.slots ?? []) {
+          if (slot.goalOf === undefined) continue;
+          for (const min of [slot.min, 0, 1]) {
+            expect(choice.picks[slot.name] ?? [], `${type.type} ${slot.name}`).toEqual([]);
+            expect(
+              nextModelField({ ...slot, min }, choice),
+              `${type.type} ${slot.name}`,
+            ).toBeNull();
+          }
         }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("how a column the model does not declare is used", () => {

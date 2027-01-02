@@ -1,8 +1,8 @@
 /**
  * Which values are in each set a question looks at (ADR 0430). They are known before calculating
- * anything: the measure the set asks for, cut by its dimension, in the period of the question and, if it
- * compares, in the other one. It is one more question to the same model, so the paths, the permissions
- * and the snapshots are the usual ones.
+ * anything: the measure the set asks for, cut by its dimension, in the period of the question and in the
+ * other one: the one it is compared with or, if it says it apart, its own (ADR 0467). It is one more
+ * question to the same model, so the paths, the permissions and the snapshots are the usual ones.
  */
 import type { CommonValue } from "@mixto/connectors";
 import { isAppError } from "@mixto/core";
@@ -18,7 +18,7 @@ import {
 } from "@mixto/core/data-model";
 import { addDays, type DateRange, rangeLength } from "../dates";
 import { atOnce } from "./at-once";
-import { commonRange } from "./compared";
+import { type ComparedPeriod, commonRange, comparedPeriod } from "./compared";
 import type { Engine } from "./engine-context";
 
 export type SetFound =
@@ -63,6 +63,11 @@ function ownFailure(error: unknown): DataModelErrorCode | null {
     "not_additive_over_time",
     "mixed_units",
     "formula_too_large",
+    // Its own other period could not be known: the figures of the question do not need it.
+    "range_not_chosen",
+    "range_of_another_date",
+    "date_filter_not_comparable",
+    "rule_not_found",
   ];
   return ofSet.includes(reason) ? "set_not_available" : null;
 }
@@ -108,10 +113,34 @@ interface SetRead {
   readonly widened?: NonNullable<DataModelAnswerSet["widened"]>;
 }
 
+/** The comparison the sets are looked at with, in the words of a question. */
+const comparisonOf = ({ compare, until, setsPeriod }: DataModelQuestion) =>
+  setsPeriod === null
+    ? { compare, until }
+    : { compare: setsPeriod.against, until: setsPeriod.against && setsPeriod.until };
+
+/** The other period they are looked at in: once for all those of a question. */
+function otherPeriod(engine: Engine): Promise<ComparedPeriod | null> {
+  const { prepared, formulaClock } = engine;
+  const { question, before } = prepared;
+  if (question.setsPeriod === null) return Promise.resolve(engine.period);
+  const field = prepared.model.time?.dimension ?? "";
+  const { from = "", to = "" } = before?.current ?? {};
+  const asked: DataModelQuestion = {
+    ...question,
+    ...comparisonOf(question),
+    // The days that were asked for, and not those before them.
+    ...(before ? { filters: [{ field, op: "between", value: [from, to] }] } : {}),
+  };
+  return engine.once("sets-period", () =>
+    comparedPeriod({ ...prepared, question: asked }, formulaClock.settings.today),
+  );
+}
+
 async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<SetRead> {
   const { model, question, before } = engine.prepared;
   const field = model.time?.dimension;
-  const { period } = engine;
+  const period = await otherPeriod(engine);
   const during = (range: DateRange): Filters =>
     field === undefined ? [] : [{ field, op: "between", value: [range.from, range.to] }];
   const base: DataModelQuestion = {
@@ -124,6 +153,8 @@ async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<
       ? during(before.current)
       : question.filters.filter((one) => one.field === field),
     before: null,
+    ...comparisonOf(question),
+    setsPeriod: null,
     sets: [],
     currency: null,
     sort: [],

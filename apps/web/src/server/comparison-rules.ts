@@ -130,7 +130,7 @@ export async function loadComparisonRules(
 // ── The pages that name a rule ──────────────────────────────────────────────────
 
 /**
- * Says whether a page version names any of those rules. It looks at the same four places as
+ * Says whether a page version names any of those rules. It looks at the same places as
  * `pageComparisonRuleNames` (`@mixto/core`); a test compares the two.
  */
 export function versionNamesRule(names: readonly string[]): SQL {
@@ -144,6 +144,8 @@ export function versionNamesRule(names: readonly string[]): SQL {
       select jsonb_path_query(${document}, '$.widgets[*].data.compare.against ? (@.kind == "rule").name') as v
       union all
       select jsonb_path_query(${document}, '$.widgets[*].modelData.compare.against ? (@.kind == "rule").name')
+      union all
+      select jsonb_path_query(${document}, '$.widgets[*].modelData.setsPeriod.against ? (@.kind == "rule").name')
       union all
       select jsonb_path_query(${document}, '$.widgets[*].data.extra.*.compare.against ? (@.kind == "rule").name')
       union all

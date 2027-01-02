@@ -12,6 +12,7 @@ import {
   dataModelPaths,
   hasCommonDate,
   isFormulaMeasure,
+  measureSets,
   usesComparison,
 } from "@mixto/core/data-model";
 import type {
@@ -183,6 +184,7 @@ export function modelFields(
       columns: dataModelMeasureColumns(model, name) ?? [],
       tables: dataModelMeasureRowTables(model, name) ?? [],
       ...(usesComparison(model, name) ? { compares: true as const } : {}),
+      ...(measureSets(model, name).length > 0 ? { within: true as const } : {}),
     };
   });
   const { time } = model;

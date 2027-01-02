@@ -28,6 +28,7 @@ import type {
 import { levelOf } from "./model-slots";
 import { askedNames, type ModelChoice, modelDataFor, touchedKey } from "./model-widget";
 import { pruneColumns } from "./own-columns";
+import { settledSets } from "./sets-period";
 import { canBring, isCompared, optionOf, widgetIn, worthOf } from "./widget-options";
 
 export { canBring, isCompared, optionOf, widgetIn, worthOf };
@@ -779,6 +780,7 @@ export function setModelField(
       return asked.has(String(field)) ? field : field === replaced ? name : null;
     });
     writeQuestion(page, widget, next, sort);
+    widget.modelData = settledSets(page, id, record(widget.modelData), choice.model);
     if (replaced !== undefined && replaced !== name && !asked.has(replaced)) {
       renameIn(widget, replaced, name);
     }

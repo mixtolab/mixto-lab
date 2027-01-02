@@ -332,6 +332,20 @@ describe("a widget over a model is compared and looks at its sets (ADR 0430 and 
       [[`${at}/compare/against/name`, "wrong_variable_type"]],
     ],
     [
+      "sets looked at in the period of a variable of another type (ADR 0467)",
+      (data) => {
+        data.setsPeriod = { against: { kind: "variable", name: "universo" } };
+      },
+      [[`${at}/setsPeriod/against/name`, "wrong_variable_type"]],
+    ],
+    [
+      "sets looked at against a measure, which is not a period",
+      (data) => {
+        data.setsPeriod = { against: { kind: "measure", field: "unidades" } };
+      },
+      [[`${at}/setsPeriod/against/kind`, "not_allowed"]],
+    ],
+    [
       "a measure the widget does not ask for, or a cut, to compare with",
       (data) => {
         data.compare = { against: { kind: "measure", field: "region" } };
