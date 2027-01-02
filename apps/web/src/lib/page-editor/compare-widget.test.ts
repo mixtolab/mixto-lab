@@ -13,6 +13,7 @@ import {
   setSamePoint,
   setWithin,
   stopsAtSamePoint,
+  turnComparisonOn,
   withinOf,
 } from "./compare-widget";
 import { emptyPageDocument } from "./document";
@@ -408,6 +409,20 @@ describe("a new widget that starts compared (ADR 0424)", () => {
       kind: "variable",
       name: "before",
     });
+  });
+
+  it("one that did not start that way is compared as the page is when it is turned on", () => {
+    const { document, id } = born("table", MODEL, {
+      ...page(),
+      variables: { before: { type: "comparison", label: "Against", default: null } },
+    } as DocumentObject);
+    expect(againstOf(widgetIn(document, id))).toBeNull();
+    const compared = widgetIn(turnComparisonOn(document, id, null), id);
+    expect(againstOf(compared)).toEqual({ kind: "variable", name: "before" });
+    expect(stopsAtSamePoint(compared)).toBe(true);
+    const alone = born("table", MODEL, page());
+    const first = widgetIn(turnComparisonOn(alone.document, alone.id, null), alone.id);
+    expect(againstOf(first)).toEqual({ kind: "previous_year" });
   });
 
   it("is not when it would fail: no period, no date, or a date that is not of the period", () => {

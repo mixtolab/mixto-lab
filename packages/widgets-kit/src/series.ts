@@ -967,7 +967,8 @@ export function tellApart(
   const columnFor = (part: SeriesPart) => columnOf(result, part.slot, part.position);
   const labelled = (part: SeriesPart) => part.name === columnLabel(columnFor(part), null);
   const said = parts.map((part) => {
-    const agg = columnFor(part)?.agg;
+    const column = columnFor(part);
+    const agg = column?.agg ?? column?.perDate;
     if (!labelled(part) || !repeated(parts, part)) return part;
     if (!withCalculation || agg === undefined || agg === "value") return part;
     return { ...part, name: withCalculation(part.name, agg) };

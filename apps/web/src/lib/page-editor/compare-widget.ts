@@ -153,7 +153,7 @@ export function setSamePoint(document: DocumentObject, id: string, on: boolean):
 }
 
 /**
- * What a new widget of the page is compared with: what a control of the page says; without one, what
+ * What a widget of the page is compared with when nobody has said it: what a control of the page says; without one, what
  * the last widget that compares does, so that the page speaks of one other period; and the first of
  * all, the year before, which has the same seasons.
  */
@@ -168,6 +168,17 @@ function pageAgainst(document: DocumentObject, id: string): Against {
     return against === null || against === "other" ? [] : [against];
   });
   return known.at(-1) ?? { kind: "previous_year" };
+}
+
+/** Starts comparing a widget as the page already does, up to the same point of the other period. */
+export function turnComparisonOn(
+  document: DocumentObject,
+  id: string,
+  dataset: EditorDataset | null,
+  period?: string,
+): DocumentObject {
+  const against = pageAgainst(document, id);
+  return setSamePoint(setComparison(document, id, dataset, against, period), id, true);
 }
 
 /**
@@ -185,11 +196,10 @@ export function startCompared(
   if (type.startsCompared !== true || type.data?.compare !== true || widget === null) {
     return document;
   }
-  const against = pageAgainst(document, id);
   if ("model" in source) {
     if (missingInModel(widget, source.model) === "date") return document;
     if (list(record(widget.modelData).measures).length === 0) return document;
-    return setSamePoint(setComparison(document, id, null, against), id, true);
+    return turnComparisonOn(document, id, null);
   }
   const { dataset } = source;
   const period = comparedPeriod(type, widget, dataset);
@@ -200,7 +210,7 @@ export function startCompared(
     .map(groupField)
     .filter((name) => dataset.columns.some((one) => one.name === name && isDate(one)));
   if (dates.some((name) => name !== column)) return document;
-  return setSamePoint(setComparison(document, id, dataset, against, period), id, true);
+  return turnComparisonOn(document, id, dataset, period);
 }
 
 // ── The sets ───────────────────────────────────────────────────────────────────────────

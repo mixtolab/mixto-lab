@@ -75,6 +75,11 @@ export interface WidgetColumn {
    * distincts, no. Without it (a group key, a calculated one), it is not gathered.
    */
   readonly agg?: "value" | (typeof AGGREGATIONS)[number] | undefined;
+  /**
+   * In place of `agg`, for what is a photo of each date (a stock, a balance): how each photo is put
+   * together. Several rows may be photos of several dates, so they are not gathered here.
+   */
+  readonly perDate?: (typeof AGGREGATIONS)[number] | undefined;
 }
 
 /**

@@ -57,7 +57,7 @@ import {
 } from "./data-models";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import { askDataModel } from "./model-query";
-import { modelResult, pageDataProvider } from "./page-data";
+import { modelColumn, modelResult, pageDataProvider } from "./page-data";
 import { pagesByModel, pagesOfModel } from "./page-models";
 import { servePageData } from "./page-viewer";
 import { createPage, deletePage, publishPageVersion, restorePage } from "./pages";
@@ -1905,7 +1905,7 @@ describe("un widget de una página que pregunta al modelo", () => {
       expect(await read(nested, ana, stores)).not.toHaveProperty("wholes");
     });
 
-    it("says how a measure of the model is put together, which its rows do not", async () => {
+    it("says how a measure of the model is put together, in its rows and in the whole", async () => {
       const highest = await publishedModelOf("Highest", {
         ...serializeDataModel(
           (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel(),
@@ -1918,8 +1918,22 @@ describe("un widget de una página que pregunta al modelo", () => {
         },
       });
       const data = await read({ by: [{ dimension: "region" }], ...slots("top") }, ana, highest);
-      expect(data.main.columns.at(-1)).not.toHaveProperty("agg");
+      expect(data.main.columns.at(-1)).toMatchObject({ name: "top", agg: "max" });
       expect(data.wholes?.all?.columns).toMatchObject([{ name: "top", agg: "max" }]);
+    });
+
+    it("says it of a photo of each date apart: its rows are not added up over the dates", () => {
+      const stock = (agg: "sum" | "max") => ({
+        table: "stock",
+        value: { kind: "aggregate", agg, column: "pieces" },
+        overTime: "last",
+      });
+      const model = { measures: { all: stock("sum"), most: stock("max") }, dimensions: {} };
+      const said = (name: string) =>
+        modelColumn(model as never, { name, role: "measure", type: "integer" } as never);
+      expect(said("all")).toMatchObject({ perDate: "sum" });
+      expect(said("most")).toMatchObject({ perDate: "max" });
+      expect(said("all")).not.toHaveProperty("agg");
     });
   });
 

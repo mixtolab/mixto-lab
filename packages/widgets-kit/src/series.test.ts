@@ -157,7 +157,8 @@ describe("el gráfico de un widget de series", () => {
   });
 
   describe("the name of a series", () => {
-    const labelled = (...columns: { name: string; label?: string; agg?: "min" | "max" }[]) => ({
+    type Given = { name: string; label?: string; agg?: "min" | "max"; perDate?: "min" | "max" };
+    const labelled = (...columns: Given[]) => ({
       ...sales,
       columns: columns.map((column) => ({
         type: "decimal" as const,
@@ -183,6 +184,14 @@ describe("el gráfico de un widget de series", () => {
       expect(namesOf(both)).toEqual(["Temperature (min)", "Temperature (max)"]);
       // The one a person named is left as they wrote it, and there is nothing left to tell apart.
       expect(namesOf(both, ["Night"])).toEqual(["Night", "Temperature"]);
+    });
+
+    it("and when the two are photos of each date, which nobody adds up", () => {
+      const both = labelled(
+        { name: "lo", label: "Stock", perDate: "min" },
+        { name: "hi", label: "Stock", perDate: "max" },
+      );
+      expect(namesOf(both)).toEqual(["Stock (min)", "Stock (max)"]);
     });
 
     it("keeps the technical name if the calculation does not tell them apart either", () => {

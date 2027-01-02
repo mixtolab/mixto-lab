@@ -28,6 +28,7 @@ import {
   setSamePoint,
   setWithin,
   stopsAtSamePoint,
+  turnComparisonOn,
   type Within as WithinSet,
   withinOf,
 } from "@/lib/page-editor/compare-widget";
@@ -892,7 +893,9 @@ function Comparing({
       <PanelSwitch
         label={t("compare")}
         checked={against !== null}
-        onChange={(on) => set(on ? { kind: "previous_period" } : null)}
+        onChange={(on) =>
+          on ? change(turnComparisonOn(document, id, dataset, period ?? undefined)) : set(null)
+        }
       />
       {against === null ? null : (
         <>

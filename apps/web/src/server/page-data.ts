@@ -54,7 +54,6 @@ import {
   type DataModel,
   type DataModelAnswer,
   type DataModelNotice,
-  isOwnName,
   measureDivides,
   type OwnColumns,
   usesComparison,
@@ -776,18 +775,19 @@ export function groupModelWidgets(
 }
 
 /**
- * How a column the widget brings is calculated (ADR 0368), like that of a dataset: two of the same
- * column (its lowest and its highest) are told apart by it. That of the model has a name of its own.
+ * How a measure puts its rows together, like a column of a dataset: with it a widget knows whether it
+ * may add up what it draws, and two of the same column (its lowest and its highest) are told apart. A
+ * photo of each date says it apart, because its rows are not added up over the dates.
  */
 function calculationOf(
   model: DataModel,
   { name, role }: DataModelAnswer["columns"][number],
-): Pick<WidgetResult["columns"][number], "agg"> {
+): Pick<WidgetResult["columns"][number], "agg" | "perDate"> {
   const measure =
-    role === "measure" && isOwnName(name) && Object.hasOwn(model.measures, name)
-      ? model.measures[name]
-      : undefined;
-  return measure?.value.kind === "aggregate" ? { agg: measure.value.agg } : {};
+    role === "measure" && Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
+  if (measure?.value.kind !== "aggregate") return {};
+  const { agg } = measure.value;
+  return measure.overTime === undefined ? { agg } : { perDate: agg };
 }
 
 /** The setting of a column according to the measure or dimension of the model it comes from. */
