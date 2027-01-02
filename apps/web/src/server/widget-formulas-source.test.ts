@@ -759,8 +759,13 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       const whole: PageShape = {
         measures: [
           { name: "letras", agg: "count_distinct", field: "letra" },
-          { name: "partes", agg: "count", field: "parte" },
-          { name: "alta", agg: "max", field: "parte" },
+          // Where the source rounds an approximate number on writing it, the app adds it up with the rows.
+          ...(source.dialect.grouping?.textRoundsFloats
+            ? []
+            : ([
+                { name: "partes", agg: "count", field: "parte" },
+                { name: "alta", agg: "max", field: "parte" },
+              ] as const)),
         ],
       };
       const only = (value: string): PageShape => ({
