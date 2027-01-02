@@ -35,7 +35,12 @@ export const formulaSettingsOf = ({
   timezone,
   weekStart,
   today,
-}: CalculationSettings): FormulaSettings => ({ zone: zoneClock(timezone), weekStart, today });
+}: CalculationSettings): FormulaSettings => ({
+  // It reads a whole column.
+  zone: zoneClock(timezone, { series: true }),
+  weekStart,
+  today,
+});
 
 /**
  * The check of a formula over the columns that are really there. What each figure is in was already looked at

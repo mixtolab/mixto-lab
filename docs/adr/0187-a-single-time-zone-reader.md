@@ -215,3 +215,13 @@ IANA name, an alias and a fixed offset; it rejects a zone that does not exist, a
 and one of more than 64 letters; each zone `Intl.supportedValuesOf("timeZone")` lists is accepted and
 can be read by the reader (`isKnownTimeZone` and `dateAt`), and the settings schema returns the key
 `timezone`.
+
+## Note of 2-Jan-2027: the form for series asks by day
+
+The form for series asks where each UTC day starts, and not at the edges of each hour. In the day of a change it finds the
+instant it changes at, once. It assumes that no zone changes its offset twice within a day: of the 599 names of the time zone
+database, none has done it in less than two days.
+
+The formulas of a table or of a widget ([ADR 0520](0520-a-table-has-columns-calculated-with-a-formula.md)) and the day each row
+falls on now use it too. They asked `Intl` once or twice for each row. With 100,000 rows with an instant, `HOUR` and `WEEKDAY`
+went from about one second to about a tenth of one, also when those rows are spread over four years.

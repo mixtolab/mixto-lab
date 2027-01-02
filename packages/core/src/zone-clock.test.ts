@@ -244,18 +244,17 @@ describe("el lector de series", () => {
     },
   );
 
-  it("una serie densa pregunta a Intl por hora, no por instante", () => {
+  it("pregunta a Intl por día, y una vez dónde cambió la hora, no por instante", () => {
     const formatted = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
     const series = zoneClock("America/Santiago", { series: true });
-    // One instant per minute for two days, with the clock change of April 5 inside.
-    const start = Date.parse("2026-04-04T00:00:00Z");
-    const count = 2 * 24 * 60;
-    for (let minute = 0; minute < count; minute += 1) series.at(start + minute * 60_000);
-    expect(formatted.mock.calls.length).toBeGreaterThan(0);
-    expect(formatted.mock.calls.length).toBeLessThan(count / 20);
+    // Un instante por minuto durante treinta días, con el cambio de hora del 5 de abril adentro.
+    const start = Date.parse("2026-03-20T00:00:00Z");
+    for (let minute = 0; minute < 30 * 24 * 60; minute += 1) series.at(start + minute * 60_000);
+    // Los 31 comienzos de día, y las mitades con que se ubica el cambio.
+    expect(formatted.mock.calls.length).toBeLessThanOrEqual(31 + 27);
   });
 
-  it("recuerda lo que leyó mientras vive: una serie revuelta de más de 10.000 horas no vuelve a preguntar", () => {
+  it("recuerda lo que leyó mientras vive: una serie revuelta de más de 10.000 horas no vuelve a preguntar nada", () => {
     // Two and a half years of Santiago hours, with five clock changes, in a shuffled order with a
     // fixed seed: that is how a series the query does not sort arrives. For each instant, what the
     // period comparison asks (`compare-times.ts`): the hour, its instants and the start of the day.
@@ -276,14 +275,11 @@ describe("el lector de series", () => {
     };
     const formatted = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
     for (const instant of hours) read(instant);
-    // Each hour edge it touches, once.
-    expect(formatted.mock.calls.length).toBeLessThan(2 * count);
+    // Cada comienzo de día que toca, una vez, y los cinco cambios de hora.
+    expect(formatted.mock.calls.length).toBeLessThan(count / 20);
     formatted.mockClear();
-    // The second round only asks inside the hours of a change, which are not remembered: above all
-    // the binary search for the midnight that does not exist (some 640). With a cap that forgets
-    // the oldest, it asks again for almost everything (some 190,000).
     for (const instant of hours) read(instant);
-    expect(formatted.mock.calls.length).toBeLessThan(count / 10);
+    expect(formatted.mock.calls.length).toBe(0);
   });
 });
 

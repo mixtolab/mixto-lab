@@ -81,7 +81,7 @@ export function calendarDateIn(timezone: string, instant: Date): string {
  * instant outside years 0001 to 9999 in that zone, or one `Date` cannot count, `date_out_of_range`.
  */
 export function calendarDayIn(timezone: string): (instant: Date) => string {
-  const clock = zoneClock(timezone);
+  const clock = zoneClock(timezone, { series: true });
   return (instant) => clock.dateAt(instant.getTime());
 }
 

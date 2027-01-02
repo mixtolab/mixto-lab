@@ -8,12 +8,12 @@ Date: 2027-01-02. Status: accepted. It completes what is grouped at the source
 Before adding a column up, the engine makes the source check each value: that a number is finite, that a text is compared by its
 bytes. Each check is small and runs once per row. Measured over the 305 thousand rows of a month:
 
-| What the source does | Before | Now |
-| --- | --- | --- |
-| Check that a number is finite | 12 ms | 3 ms |
-| Give back a text as it is | 29 ms | 1 ms |
-| Count the different receipts of each shop, with five sums | 532 ms | 242 ms |
-| Look for which dates a table of stock has | 1,325 ms | 75 ms |
+| What the source does                                      | Before   | Now    |
+| --------------------------------------------------------- | -------- | ------ |
+| Check that a number is finite                             | 12 ms    | 3 ms   |
+| Give back a text as it is                                 | 29 ms    | 1 ms   |
+| Count the different receipts of each shop, with five sums | 532 ms   | 242 ms |
+| Look for which dates a table of stock has                 | 1,325 ms | 75 ms  |
 
 A column that a formula only read was checked twice, and a text was worked out in every place that named it: in what reads it, in
 its join and in what groups by it.
