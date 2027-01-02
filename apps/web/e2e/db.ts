@@ -9,9 +9,6 @@ import { dropReaderStores } from "./limpieza";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-/** How long the emptying keeps asking for tables the app does not let go of. */
-const LOCK_DEADLINE_MS = 20_000;
-
 export async function withDatabase<T>(
   use: (db: Database) => Promise<T>,
   which: FlowsInstance = FLOWS,
@@ -33,14 +30,14 @@ export async function withDatabase<T>(
  * other way round. No order of the list suits both, and a deadlock needs someone who waits while
  * holding. So each try waits only for its first table, with nothing held, and takes the others only
  * if they are free (`nowait`). If one is busy, the transaction rolls back, letting go of all of
- * them, and the next try waits for that one first.
+ * them, and the next try waits for that one first. It has no time limit of its own: as with any wait
+ * for a lock, the limit is that of whoever called.
  */
 async function withAllTablesLocked(
   db: Database,
   names: readonly string[],
   work: (tx: Transaction) => Promise<void>,
 ): Promise<void> {
-  const deadline = Date.now() + LOCK_DEADLINE_MS;
   let order = names;
   for (;;) {
     let asking: string | undefined;
@@ -57,7 +54,7 @@ async function withAllTablesLocked(
       return;
     } catch (error) {
       const busy = asking;
-      if (busy === undefined || !isLockTimeout(error) || Date.now() > deadline) throw error;
+      if (busy === undefined || !isLockTimeout(error)) throw error;
       order = [busy, ...names.filter((name) => name !== busy)];
     }
   }
