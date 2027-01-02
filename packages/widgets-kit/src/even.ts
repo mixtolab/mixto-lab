@@ -1,12 +1,13 @@
 /**
  * The decimals of a column of figures, the same for its rows and its totals (ADR 0455). They are read one
- * under the other: with those of each value, 1.1 over 0.979 does not say which one is larger.
+ * under the other: with those of each value, 1.1 over 0.979 does not say which one is larger. A list of
+ * names with their figure is a column too (ADR 0474).
  */
 import { DATASET_COLUMN_MAX_DECIMALS, resolveFormat, roundAsWritten } from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
-import type { ValueForm } from "@mixto/widgets-kit/choices";
-import { decimalsIn } from "@mixto/widgets-kit/columns";
-import { abbreviates, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
+import type { ValueForm } from "./choices";
+import { decimalsIn } from "./columns";
+import { abbreviates, oneForm, toNumber, type Writers } from "./numbers";
 
 /** Of a figure that comes out of a division, as when it is written alone (ADR 0261). */
 const SHORT_DECIMALS = 2;
@@ -96,4 +97,35 @@ export function evenWriter(
     ? all(1)
     : round;
   return (value) => (shortened(value) ? even(value) : each(value));
+}
+
+/** What writes the figures of a list, and the difference each one has with what it is compared with. */
+export interface ListWriter {
+  /** The column with the decimals of the list: for what is written of it in another way. */
+  readonly column: WidgetColumn | undefined;
+  readonly form: ValueForm;
+  readonly value: (value: unknown) => string;
+  readonly difference: (amount: unknown) => string;
+}
+
+/**
+ * The same size and the same decimals for all the figures of a list (ADR 0474). `values` are those that
+ * are read together, and `differences` those of each one, which are a column of their own.
+ */
+export function listWriter(
+  write: Pick<Writers, "value">,
+  column: WidgetColumn | undefined,
+  chosen: ValueForm,
+  values: readonly unknown[],
+  differences: readonly unknown[] = [],
+  signed = false,
+): ListWriter {
+  const own = column && evened(column, { ...chosen, abbreviate: "never" }, values);
+  const form = oneForm(chosen, values);
+  return {
+    column: own,
+    form,
+    value: evenWriter(write, own, form, values, signed),
+    difference: evenWriter(write, own, form, differences, true),
+  };
 }

@@ -27,6 +27,7 @@
     "./delta": "./src/delta.tsx",
     "./entrance": "./src/entrance.ts",
     "./entrance-stage": "./src/entrance-stage.tsx",
+    "./even": "./src/even.ts",
     "./figure": "./src/figure.tsx",
     "./figures": "./src/figures.ts",
     "./filter-chip": "./src/filter-chip.tsx",

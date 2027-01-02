@@ -7,6 +7,7 @@
  */
 import type { WidgetColumn, WidgetData } from "@mixto/widgets";
 import { CellLead } from "@mixto/widgets-kit/cell-head";
+import { listWriter } from "@mixto/widgets-kit/even";
 import { LookSquare, LookTile } from "@mixto/widgets-kit/look";
 import { oneForm, slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
@@ -30,11 +31,14 @@ export function Compact({
   const groupAt = slotIndex(main, "group");
   const detailAt = slotIndex(main, "detail");
   const name = write.of(main.columns[labelAt]);
-  const form = oneForm(
+  const { value } = listWriter(
+    write,
+    main.columns[valueAt],
     chosen,
     main.rows.map((row) => row[valueAt]),
+    [],
+    chosen.signed,
   );
-  const value = write.value(main.columns[valueAt], form, chosen.signed);
   const detail = write.value(main.columns[detailAt], {
     format: chosen.detailFormat,
     decimals: chosen.detailDecimals,

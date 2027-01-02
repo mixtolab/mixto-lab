@@ -163,3 +163,14 @@ describe("the lines of a ranking", () => {
     expect(none).not.toMatch(/NaN|Infinity|undefined/);
   });
 });
+
+it("writes the figures of its names with the same decimals, which are read as a column (ADR 0474)", () => {
+  const rates = [
+    ["Harbour", 1.1],
+    ["Central", 0.979],
+    ["Mobile", 1.23],
+  ];
+  const html = draw(libraries({ rows: rates }, { type: "decimal", agg: "avg", divided: true }));
+  for (const figure of ["1,10", "0,98", "1,23"]) expect(html).toContain(figure);
+  expect(html).not.toContain("0,979");
+});
