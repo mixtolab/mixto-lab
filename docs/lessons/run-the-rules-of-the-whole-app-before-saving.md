@@ -33,6 +33,13 @@ permissions, and with it that it answered «done» to a page of another workspac
 Tailwind instead of those of the theme; and a test that starts from an old database and wrote a member in it with
 today's columns.
 
+And a sixth, on 2027-01-02: the new donut went into a local commit with the tests of its package, those of the
+editor and its walks in the browser, and without this. It was joined to another branch, and there the rules of
+the widgets failed in three things: a color written by hand, sizes as attributes and styles put from the code.
+Running the rest found two more: a size of its own and decimals written outside the common function. The rules
+of the widgets live in `packages/widgets-kit`, which had not changed, so none of the commands here ran them: the
+one of the app looks only in the app, and the one of the packages, only in those that changed.
+
 **Cause.** Only the tests of the folders that had changed were run. The rules that read every file live
 elsewhere, so none of them was next to the change.
 
@@ -45,6 +52,12 @@ and takes a few minutes; the others, seconds:
 
 ```sh
 pnpm exec vitest run $(node ../../scripts/whole-app-tests.mjs)
+```
+
+The rules of a package that read the others, like those every widget follows, are run with the same command:
+
+```sh
+node scripts/whole-app-tests.mjs --packages
 ```
 
 The packages to test are not chosen by hand either. Before opening a pull request, every test of each one that
@@ -65,6 +78,7 @@ A change to the menu or to the frame runs every walk, built with
 the computer busy most were waits that ran out, and one was not.
 
 **Guarded by.** `scripts/whole-app-tests.test.mjs`, that fails if the command misses one of them,
+`packages/widgets-kit/src/rules.test.ts`, that fails with a widget that does not follow the rules,
 `packages/db/src/schema.test.ts`, that fails with a table nobody listed,
 `apps/web/src/app/api/permisos.test.ts`, `apps/web/src/ui-rules.test.ts`,
 `apps/web/src/lib/theme-tailwind.test.ts`,

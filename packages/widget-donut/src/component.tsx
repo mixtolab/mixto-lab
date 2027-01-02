@@ -11,7 +11,6 @@ import { useTranslations } from "next-intl";
 import {
   type PointerEvent,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -24,6 +23,7 @@ import type { Piece } from "./hoop";
 import { HoopView, PartMark } from "./hoop-view";
 import { layoutOf } from "./layout";
 import { readOptions } from "./options";
+import { BesideMouse, type Point } from "./parts/beside";
 import { PartCard, type Pointed } from "./parts/card";
 import { planned } from "./parts/columns";
 import { factsIn, StackedFacts, TitleFacts } from "./parts/fact-line";
@@ -41,16 +41,11 @@ import { partsWriters } from "./parts/writers";
  */
 const FRAME =
   "relative flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 in-data-mx-cell:-mx-card in-data-mx-cell:-mt-1.5 in-data-mx-cell:-mb-1";
-/** In pixels: how far from the mouse the card is, and from the edges of the window. */
-const FROM_MOUSE = 16;
-const FROM_EDGE = 8;
-
 /** What is pointed at, before looking for it: the marks of the drawing and of the table. */
 interface Spot {
   readonly kind: "part" | "inner" | "whole";
   readonly key: string;
-  readonly x: number;
-  readonly y: number;
+  readonly at: Point;
 }
 
 /** The mark under the mouse. The one that is deeper rules: a part is inside the frame. */
@@ -62,10 +57,8 @@ function spotAt({ target, clientX, clientY }: PointerEvent): Spot | null {
   if (!mark) return null;
   const { part, inner } = mark.dataset;
   const at = { x: clientX, y: clientY };
-  if (part !== undefined) return { kind: "part", key: part, ...at };
-  return inner === undefined
-    ? { kind: "whole", key: "", ...at }
-    : { kind: "inner", key: inner, ...at };
+  if (part !== undefined) return { kind: "part", key: part, at };
+  return inner === undefined ? { kind: "whole", key: "", at } : { kind: "inner", key: inner, at };
 }
 
 /**
@@ -74,21 +67,19 @@ function spotAt({ target, clientX, clientY }: PointerEvent): Spot | null {
  * other. What does not add up is not split: each part says how far it is from the whole. States are
  * drawn by the viewer.
  */
-export default function Donut(props: WidgetViewProps<ReactNode>) {
+export default function Donut(view: WidgetViewProps<ReactNode>) {
   const box = useRef<HTMLDivElement>(null);
   const room = useRoom(box);
-  return <Parts {...props} box={box} room={room} />;
+  return <Parts view={view} box={box} room={room} />;
 }
 
 /** Everything but how much room there is: a test says it. */
 export function Parts({
-  data,
-  format,
-  options,
-  interactions,
+  view: { data, format, options, interactions },
   box,
   room,
-}: WidgetViewProps<ReactNode> & {
+}: {
+  view: WidgetViewProps<ReactNode>;
   box?: React.RefObject<HTMLDivElement | null>;
   room: Room | null;
 }) {
@@ -170,23 +161,6 @@ export function Parts({
     document.addEventListener("pointerdown", leave);
     return () => document.removeEventListener("pointerdown", leave);
   }, [spot]);
-
-  // Beside the mouse, and never out of the window. No `style` goes in what the server sends: the
-  // policy of the app would block it.
-  const place = useCallback(
-    (card: HTMLDivElement | null) => {
-      const from = frame.current?.getBoundingClientRect();
-      if (!card || !spot || !from) return;
-      const { offsetWidth: wide, offsetHeight: tall } = card;
-      const right = spot.x + FROM_MOUSE;
-      const left =
-        right + wide > window.innerWidth - FROM_EDGE ? spot.x - FROM_MOUSE - wide : right;
-      const top = Math.min(spot.y + FROM_MOUSE, window.innerHeight - tall - FROM_EDGE);
-      card.style.left = `${Math.max(FROM_EDGE, left) - from.left}px`;
-      card.style.top = `${Math.max(FROM_EDGE, top) - from.top}px`;
-    },
-    [spot],
-  );
 
   if (!reading || !say || !main) return null;
   const isEmpty = reading.parts.length === 0 && !reading.rest && reading.below.length === 0;
@@ -324,15 +298,10 @@ export function Parts({
         <Ruler />
         {layout ? drawing(layout) : null}
       </div>
-      {pointed && chosen.showCard ? (
-        <div
-          ref={place}
-          aria-hidden="true"
-          data-parts-card=""
-          className="pointer-events-none absolute z-10 w-max min-w-44 max-w-72 rounded-theme border-(length:--mx-border-thin) border-border-strong bg-card px-3 py-2.5 text-caption text-card-foreground shadow-floating"
-        >
+      {spot && pointed && chosen.showCard ? (
+        <BesideMouse at={spot.at}>
           <PartCard pointed={pointed} reading={reading} say={say} chosen={chosen} />
-        </div>
+        </BesideMouse>
       ) : null}
     </div>
   );

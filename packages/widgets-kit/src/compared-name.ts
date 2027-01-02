@@ -121,8 +121,8 @@ export function comparedNames(
 
 /**
  * The dates of the two periods that are compared, short: «1–28 oct» and «1–28 sept». Each with its
- * year if without it they would read the same or are of two years; and by their names, «2026» and
- * «2025», if both are whole. `null` without both periods.
+ * year if without it they would read the same or are of two years; and by their names, «Feb» and
+ * «Jan», or «2026» and «2025», if both are whole. `null` without both periods.
  */
 export function periodNames(
   main: WidgetResult,
@@ -132,10 +132,15 @@ export function periodNames(
   if (comparison === undefined || "failed" in comparison) return null;
   if (!comparison.periods?.comparison) return null;
   const { current, comparison: other } = comparison.periods;
-  const [one, before] = [current, other].map(({ from, to }) => write.period(from, to));
-  if (one?.whole && before?.whole) return { current: one.text, compared: before.text };
   const year = (day: string) => day.slice(0, 4);
   const withYear = new Set([current.from, current.to, other.from, other.to].map(year)).size > 1;
+  const [one, before] = [current, other].map(({ from, to }) => write.period(from, to));
+  // Two months of one year are told apart without it, and a head has little room.
+  if (one?.whole && before?.whole) {
+    return withYear
+      ? { current: one.text, compared: before.text }
+      : { current: one.bare, compared: before.bare };
+  }
   return {
     current: write.range(current.from, current.to, withYear),
     compared: write.range(other.from, other.to, withYear),

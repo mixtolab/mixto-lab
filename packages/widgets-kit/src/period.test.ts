@@ -5,9 +5,17 @@ const said = (from: string, to: string, locale = "es") => periodText({ from, to 
 
 describe("a period in a few words", () => {
   it("is its number if it is a whole year, and its months if they are whole", () => {
-    expect(said("2025-01-01", "2025-12-31")).toEqual({ text: "2025", whole: true });
-    expect(said("2024-01-01", "2025-12-31")).toEqual({ text: "2024–2025", whole: true });
-    expect(said("2025-12-01", "2025-12-31")).toEqual({ text: "dic 2025", whole: true });
+    expect(said("2025-01-01", "2025-12-31")).toEqual({
+      text: "2025",
+      bare: "2025",
+      whole: true,
+    });
+    expect(said("2024-01-01", "2025-12-31")).toMatchObject({ text: "2024–2025", whole: true });
+    expect(said("2025-12-01", "2025-12-31")).toEqual({
+      text: "dic 2025",
+      bare: "dic",
+      whole: true,
+    });
     expect(said("2025-01-01", "2025-03-31").text).toMatch(/^ene\s–\smar 2025$/u);
     expect(said("2025-11-01", "2026-02-28").text).toBe("nov 2025 – feb 2026");
     expect(said("2025-12-01", "2025-12-31", "en").text).toBe("Dec 2025");
@@ -32,6 +40,6 @@ describe("a period in a few words", () => {
   });
 
   it("does not break with a date it cannot read", () => {
-    expect(said("x", "y")).toEqual({ text: expect.any(String), whole: false });
+    expect(said("x", "y")).toMatchObject({ text: expect.any(String), whole: false });
   });
 });

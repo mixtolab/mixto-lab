@@ -1,12 +1,14 @@
 /** The hoop on the page, and the mark of each part beside its name. */
 import { ENTRANCE_EASING, EntranceContext } from "@mixto/widgets-kit/entrance";
+import { coordinate, stretch } from "@mixto/widgets-kit/outline";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
-import type { Hoop, Piece } from "./hoop";
+import { type Hoop, type Piece, slice } from "./hoop";
 import type { Mark } from "./parts/options";
 import type { Shades } from "./parts/paint";
 import type { Part } from "./parts/reading";
 
 const DASHES = "3 2.5";
+const DOT = stretch(0, 8, 0, 8, { left: 2, right: 2 });
 
 /**
  * It opens the way the turn goes, and each line of the table arrives when it gets to its part (ADR
@@ -57,19 +59,10 @@ function Painted({
   full: boolean;
   chosen: boolean;
 }) {
-  const { part, round, had, added, lost } = piece;
+  const { part, had, added, lost } = piece;
   const soft = coverOf(piece, shades, { halves, full, chosen });
   const paint = (d: string, color: string, what: string) =>
-    d === "" ? null : (
-      <path
-        data-stretch={what}
-        d={d}
-        fill={color}
-        stroke={color}
-        strokeWidth={round}
-        strokeLinejoin="round"
-      />
-    );
+    d === "" ? null : <path data-stretch={what} d={d} fill={color} />;
   return (
     <>
       {paint(added, shades.full, "added")}
@@ -131,7 +124,7 @@ export function HoopView({
   onPick: (part: Part) => void;
 }) {
   const id = useId();
-  const { width, height, hole, pieces, line, sweep, form } = hoop;
+  const { width, height, box, hole, pieces, line, sweep, form } = hoop;
   const { line: opens, opening } = useSweep(sweep.length);
   const isTold = (piece: Piece) => told.has(piece.part.key) || chosen === piece.part.key;
   return (
@@ -139,28 +132,21 @@ export function HoopView({
       role="img"
       aria-label={label}
       data-hoop={form}
-      width={width}
-      height={height}
       viewBox={`${-width / 2} ${-width / 2} ${width} ${height}`}
-      className="block shrink-0 touch-manipulation overflow-visible"
+      className={`block h-auto shrink-0 touch-manipulation overflow-visible ${box}`}
     >
       {opening ? (
-        <mask
-          id={id}
-          maskUnits="userSpaceOnUse"
-          x={-width}
-          y={-width}
-          width={2 * width}
-          height={2 * width}
-        >
+        <mask id={id}>
+          {/* Its stroke is that of a class: what makes it as wide as the hoop is its scale. */}
           <path
             ref={opens}
             d={sweep.d}
+            transform={`scale(${sweep.scale})`}
             fill="none"
             stroke="white"
-            strokeWidth={sweep.width}
             strokeDasharray={`${sweep.length} ${2 * sweep.length}`}
             strokeDashoffset={sweep.length}
+            className="stroke-(length:--spacing)"
           />
         </mask>
       ) : null}
@@ -215,8 +201,8 @@ export function HoopView({
               return (
                 <text
                   key={part.key}
-                  x={at.x.toFixed(1)}
-                  y={at.y.toFixed(1)}
+                  x={coordinate(at.x)}
+                  y={coordinate(at.y)}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fill={inkOver(under)}
@@ -229,8 +215,11 @@ export function HoopView({
           : null}
         {pieces.filter(isTold).map((piece) => (
           <g key={piece.part.key} data-outline="" fill="none" strokeLinejoin="round">
-            <path d={piece.outline} stroke={surface} strokeWidth={5} />
-            <path d={piece.outline} strokeWidth={2} className="stroke-foreground" />
+            <path d={piece.outline} stroke={surface} className="stroke-(length:--spacing)" />
+            <path
+              d={piece.outline}
+              className="stroke-foreground stroke-(length:--mx-stroke-line)"
+            />
           </g>
         ))}
       </g>
@@ -238,8 +227,10 @@ export function HoopView({
   );
 }
 
-const SPOT = { radius: 5, thick: 4 } as const;
-const AROUND = 2 * Math.PI * SPOT.radius;
+/** In the units of the mark: where its hoop starts and ends, and the least that is seen of a part. */
+const SPOT = { inner: 3, outer: 7, least: 0.05 } as const;
+const TURN = 2 * Math.PI;
+const ALL = slice(SPOT.inner, SPOT.outer, 0, TURN, 0);
 
 /** Before its name, each part as it is in the hoop: where it starts and how much it takes. */
 export function PartMark({
@@ -257,25 +248,19 @@ export function PartMark({
   if (mark === "dot") {
     return (
       <svg viewBox="0 0 8 8" aria-hidden="true" className="size-2 shrink-0">
-        <rect width={8} height={8} rx={2} fill={piece ? shades.full : "none"} />
+        <path d={DOT} fill={piece ? shades.full : "none"} />
       </svg>
     );
   }
-  const turn = half ? 0.5 : 1;
-  const long = piece ? Math.max((piece.to - piece.from) * turn * AROUND, 1.6) : 0;
-  const start = piece ? piece.from * turn * 360 - (half ? 180 : 90) : 0;
-  const hoop = { r: SPOT.radius, fill: "none", strokeWidth: SPOT.thick } as const;
+  const turn = half ? TURN / 2 : TURN;
+  const start = piece ? piece.from * turn - (half ? TURN / 4 : 0) : 0;
+  const long = piece ? Math.max((piece.to - piece.from) * turn, SPOT.least * TURN) : 0;
   return (
     <svg viewBox="-7 -7 14 14" aria-hidden="true" className="size-3.5 shrink-0">
       {piece ? (
         <>
-          <circle {...hoop} className="stroke-border" />
-          <circle
-            {...hoop}
-            stroke={shades.full}
-            strokeDasharray={`${long.toFixed(2)} ${(AROUND - long).toFixed(2)}`}
-            transform={`rotate(${start.toFixed(1)})`}
-          />
+          <path d={ALL} className="fill-border" />
+          <path d={slice(SPOT.inner, SPOT.outer, start, start + long, 0)} fill={shades.full} />
         </>
       ) : null}
     </svg>

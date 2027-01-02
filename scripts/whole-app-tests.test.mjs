@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appFiles, wholeAppTests } from "./whole-app-tests.mjs";
+import { appFiles, packageFiles, packageTests, wholeAppTests } from "./whole-app-tests.mjs";
 
 test("a test reads the whole app by itself or through a helper that is only for tests", () => {
   const files = new Map([
@@ -36,4 +36,20 @@ test("those of this app are found, also the one of the permissions of each route
   ]) {
     assert.ok(found.includes(path), `${path} is missing`);
   }
+});
+
+test("a test of a package is one of them if it goes through folders of another one", () => {
+  const goes = 'import { readdirSync } from "node:fs";';
+  const files = new Map([
+    ["packages/kit/src/rules.test.ts", `${goes}\nnew URL("../../", import.meta.url);`],
+    ["packages/kit/src/own.test.ts", `${goes}\nnew URL("../fixtures", import.meta.url);`],
+    ["packages/kit/src/one.test.ts", 'new URL("../../core/src/a.ts", import.meta.url);'],
+    ["packages/kit/src/walk.ts", `${goes}\nnew URL("../../", import.meta.url);`],
+  ]);
+  assert.deepEqual(packageTests(files), ["packages/kit/src/rules.test.ts"]);
+});
+
+test("the rules every widget follows are found, and they are of another package", () => {
+  const found = packageTests(packageFiles());
+  assert.ok(found.includes("packages/widgets-kit/src/rules.test.ts"), found.join(", "));
 });
