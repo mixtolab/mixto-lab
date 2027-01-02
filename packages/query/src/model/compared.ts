@@ -38,6 +38,8 @@ export type ComparedLevel = PeriodLevel | null;
 
 export interface ComparedPeriod {
   readonly against: DataModelAnswerComparison["against"];
+  /** With `shift`, how long before. */
+  readonly shift?: NonNullable<DataModelAnswerComparison["shift"]>;
   readonly current: DateRange;
   /** The last current day that is compared: the end of the range or, up to the same point, today. */
   readonly until: string;
@@ -149,13 +151,18 @@ async function planFor(
   prepared: Prepared,
   current: DateRange,
   until: string,
-): Promise<{ readonly against: ComparedPeriod["against"]; readonly plan: PeriodPlan }> {
+): Promise<Pick<ComparedPeriod, "against" | "shift"> & { readonly plan: PeriodPlan }> {
   const { question, input } = prepared;
   const { compare } = question;
-  const shift = (rule: ShiftRule) => ({
-    against: nameOf(rule),
-    plan: planShift(rule, current, until),
-  });
+  const shift = (rule: ShiftRule) => {
+    const against = nameOf(rule);
+    const { amount, unit } = rule;
+    return {
+      against,
+      ...(against === "shift" ? { shift: { amount, unit } } : {}),
+      plan: planShift(rule, current, until),
+    };
+  };
   switch (compare?.kind) {
     case "previous_period":
       return { against: compare.kind, plan: planShift(compare, current, until) };
@@ -197,6 +204,7 @@ export async function comparedPeriod(
   const { exact, near, alone, left } = pairedDays(days, plan);
   return {
     against: planned?.against ?? "shift",
+    ...(planned?.shift === undefined ? {} : { shift: planned.shift }),
     current,
     until,
     fetch,

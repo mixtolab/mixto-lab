@@ -2882,6 +2882,7 @@
         "previous_year": "{series} (año anterior)",
         "shift": "{series} ({from} a {to})",
         "calendar": "{series} ({from} a {to})",
+        "before": "{series} ({unit, select, day {{amount, plural, one {# día} other {# días}}} week {{amount, plural, one {# semana} other {# semanas}}} month {{amount, plural, one {# mes} other {# meses}}} other {{amount, plural, one {# año} other {# años}}}} antes)",
         "measure": "{series} (contra {name})",
         "other": "{series} (comparación)"
       }
@@ -3367,6 +3368,7 @@
       "against": {
         "previous_period": "anterior",
         "previous_year": "año anterior",
+        "before": "{unit, select, day {{amount, plural, one {# día} other {# días}}} week {{amount, plural, one {# semana} other {# semanas}}} month {{amount, plural, one {# mes} other {# meses}}} other {{amount, plural, one {# año} other {# años}}}} antes",
         "other": "comparación"
       },
       "inPoints": "{name} (pp)",

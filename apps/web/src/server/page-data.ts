@@ -101,6 +101,7 @@ import {
 } from "./query-run";
 import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
+import { turnsOf } from "./turns";
 import {
   aggregationOf,
   type CutQuestion,
@@ -814,9 +815,9 @@ function modelComparison(
   ) {
     return { failed: true, cause: "nothing_to_compare" };
   }
-  const { against, current, compared, inProgress, samePoint } = comparison;
+  const { against, shift, current, compared, inProgress, samePoint } = comparison;
   return {
-    against: { kind: against },
+    against: { kind: against, ...(shift === undefined ? {} : { shift }) },
     periods: {
       current,
       comparison: compared,
@@ -955,6 +956,9 @@ function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult[
     against: {
       kind: aYear ? "previous_year" : against.kind,
       ...("field" in against ? { field: against.field } : {}),
+      ...(against.kind === "shift" && !aYear
+        ? { shift: { amount: against.amount, unit: against.unit } }
+        : {}),
     },
     measures,
     values,
@@ -1282,6 +1286,9 @@ async function* serve(
     }
   };
 
+  // One question to a model is several to its source, asked at once: all those of the page share the
+  // same turns, so a page never has more running than one person can (ADR 0437).
+  const turns = turnsOf(options.parallel);
   const askModel = (modelId: string, question: ModelWidgetQuestion) =>
     askDataModel(deps, actor, workspaceId, {
       modelId,
@@ -1289,6 +1296,7 @@ async function* serve(
       origin: forAgent ? "agent" : "page",
       page: { pageId: open.page.view.id },
       unasked: options.unasked,
+      turns,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
 
@@ -1383,7 +1391,7 @@ async function* serve(
   const weights = groups.length === 0 ? null : resultWeights(options.runner);
   const waiting = [
     ...groups.map((group) => ({
-      run: () => runGroup(group),
+      run: () => turns(() => runGroup(group)),
       weight: () => weights?.of(group.datasetId, group.params) ?? 0,
     })),
     ...modelGroups.map((group) => ({ run: () => runModelGroup(group), weight: () => 0 })),

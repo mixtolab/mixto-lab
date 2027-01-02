@@ -165,6 +165,12 @@ export interface WidgetComparison {
     readonly kind: "previous_period" | "previous_year" | "shift" | "calendar" | "measure";
     /** With `measure`, the dataset column compared with. */
     readonly field?: string | undefined;
+    /**
+     * With `shift`, how long before: «52 weeks before». Without it, it can only be told by its dates.
+     */
+    readonly shift?:
+      | { readonly amount: number; readonly unit: "day" | "week" | "month" | "year" }
+      | undefined;
   };
   /** The compared fields. */
   readonly measures: readonly string[];

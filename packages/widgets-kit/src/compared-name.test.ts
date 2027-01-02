@@ -46,6 +46,23 @@ describe("what it is compared with", () => {
     expect(periodName(compared, false, write, said)?.name).toContain("previous_year");
   });
 
+  it("some time before is called so, and by its dates only if they are shown", () => {
+    const { comparison } = compared;
+    if (comparison === undefined || "failed" in comparison) throw new Error("it compares");
+    const before = (shift?: { amount: number; unit: "week" }): WidgetResult => ({
+      ...compared,
+      comparison: { ...comparison, against: { kind: "shift", ...(shift ? { shift } : {}) } },
+    });
+    const told = (key: string, values: Record<string, unknown> = {}) =>
+      `${key.split(".").at(-1)} ${values.series ?? ""} ${values.amount} ${values.unit}`;
+    const weeks = before({ amount: 52, unit: "week" });
+    expect(periodName(weeks, false, write, told)?.name).toBe("before  52 week");
+    expect(comparedNames(weeks, false, write, told)?.("Trips")).toBe("before Trips 52 week");
+    expect(periodName(weeks, true, write, told)?.name).toContain("2030");
+    // Without knowing how long, it is not said wrong.
+    expect(periodName(before(), false, write, told)?.name).toContain("other");
+  });
+
   it("has no name where nothing is compared, whatever was written", () => {
     expect(periodName(own, true, write, said, "the plan")).toBeNull();
     expect(comparedNames(own, true, write, said, "the plan")).toBeNull();

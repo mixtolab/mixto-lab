@@ -24,6 +24,7 @@ import {
 import { compareValues } from "../compare-variation";
 import { hasTooManyValues } from "../compile";
 import { orderingOf, valueKey } from "../shape-values";
+import { atOnce } from "./at-once";
 import { comparedLabels } from "./compared";
 import { Engine, OtherPlace, StaleRange } from "./engine-context";
 import { modelError, questionError } from "./errors";
@@ -85,10 +86,11 @@ interface Slot {
  */
 function signature(plan: MeasurePlan, { cuts, fact }: Slot): string {
   const { currency, converts } = plan;
+  // A currency that is the same in every row changes nothing of what is read, unless it is converted: an
+  // amount and a count of the same rows come from the same statement.
+  const fixed = converts ? (currency?.kind === "fixed" ? currency.currency : null) : null;
   const source =
-    currency?.kind === "columns"
-      ? [currency.columns.map(spotKey), currency.fallback]
-      : (currency?.currency ?? null);
+    currency?.kind === "columns" ? [currency.columns.map(spotKey), currency.fallback] : fixed;
   const moved = fact.compared !== null;
   return JSON.stringify([cuts, moved, fact.sets, plan.table, photoMode(plan), converts, source]);
 }
@@ -865,12 +867,14 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
   const { period } = engine;
   if (period !== null && period.until < period.current.to) {
     expect();
-    for (const { fact } of planned.groups) {
-      if (fact.compared === null || fact.date === null || late.has(fact.table.name)) continue;
-      const { column, kind } = fact.date;
-      const range = await engine.dateRange(fact.table.name, column, kind);
-      if (range !== null && range[1] > period.until) late.add(fact.table.name);
-    }
+    await atOnce(
+      planned.groups.map(({ fact }) => async () => {
+        if (fact.compared === null || fact.date === null) return;
+        const { column, kind } = fact.date;
+        const range = await engine.dateRange(fact.table.name, column, kind);
+        if (range !== null && range[1] > period.until) late.add(fact.table.name);
+      }),
+    );
     if (late.size > 0) planned = plan(engine, late);
   }
   const { wants, groups, asked, facts, restricted } = planned;
@@ -891,8 +895,11 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
    * Those that come out with all the cuts of the question: they say which rows the response has.
    */
   const whole: MeasureResult[] = [];
-  for (const group of groups) {
-    for (const [key, result] of await runGroup(engine, group)) {
+  const ran = await atOnce(
+    groups.map((group) => async () => ({ group, found: await runGroup(engine, group) })),
+  );
+  for (const { group, found } of ran) {
+    for (const [key, result] of found) {
       results.set(key, result);
       if (group.whole) whole.push(result);
     }
@@ -929,6 +936,7 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
         throw questionError("rest_not_in_source");
       }
       const rest = new Map<string, MeasureResult>();
+      const counted: Group[] = [];
       for (const group of groups) {
         // The rest row of a snapshot would add snapshots of different dates.
         const byTime = group.fact.cuts.some((cut) => cut.ofTime);
@@ -941,20 +949,26 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
           }
           continue;
         }
-        // A `TOTAL` does not leave out what was already counted: in this row, without any cut to keep, it is
-        // that of everything.
-        const found = await runGroup(engine, {
-          ...group,
-          ...(group.whole
-            ? { rest: top.map((line) => line.by) }
-            : { fact: { ...group.fact, cuts: [] } }),
-        }).catch((error: unknown) => {
-          // Without the groups in view the same question fit: those that do not fit in the source are
-          // these.
-          throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
-        });
-        for (const [key, result] of found) rest.set(key, result);
+        counted.push(group);
       }
+      const found = await atOnce(
+        counted.map(
+          (group) => () =>
+            // A `TOTAL` does not leave out what was already counted: in this row, without any cut to keep,
+            // it is that of everything.
+            runGroup(engine, {
+              ...group,
+              ...(group.whole
+                ? { rest: top.map((line) => line.by) }
+                : { fact: { ...group.fact, cuts: [] } }),
+            }).catch((error: unknown) => {
+              // Without the groups in view the same question fit: those that do not fit in the source are
+              // these.
+              throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
+            }),
+        ),
+      );
+      for (const [key, result] of found.flatMap((one) => [...one])) rest.set(key, result);
       const line = newLine(question.by.map(() => null));
       const shown = columns.map((column) =>
         typeof column.from === "string" && noRest.has(column.from)
@@ -1042,6 +1056,7 @@ async function answerIn(engine: Engine): Promise<SetAnswer> {
     rowsBeforeLimit,
     comparison: period && {
       against: period.against,
+      ...(period.shift === undefined ? {} : { shift: period.shift }),
       current: period.current,
       compared: period.fetch,
       inProgress: period.inProgress,

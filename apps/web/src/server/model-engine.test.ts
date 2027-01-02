@@ -32,6 +32,7 @@ import {
   SOURCES,
   type Source,
 } from "./testing/model-fixture";
+import { turnsOf } from "./turns";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
 const LOCALE = "es";
@@ -44,6 +45,8 @@ let session: ConnectorSession;
  */
 let reader: ReaderAccount;
 let data: Run;
+/** These tests read in one session, which takes one statement at a time. */
+const inSession = turnsOf(1);
 /** The statements the last question ran. */
 let statements: ModelStatement[] = [];
 
@@ -198,19 +201,21 @@ async function ask(question: Record<string, unknown>, options: Ask = {}): Promis
     run: async (statement) => {
       statements.push(statement);
       await options.before?.(statement);
-      const result = await executeQuery({
-        session,
-        capabilities: POSTGRES_MANIFEST.capabilities,
-        query: statement.query,
-        limits: {
-          maxRows: 50_000,
-          timeoutMs: 60_000,
-          maxResultBytes: 64 * 1024 * 1024,
-          maxBytesRead: 10 ** 12,
-        },
-        access: null,
-        appliedAccess: statement.access,
-      });
+      const result = await inSession(() =>
+        executeQuery({
+          session,
+          capabilities: POSTGRES_MANIFEST.capabilities,
+          query: statement.query,
+          limits: {
+            maxRows: 50_000,
+            timeoutMs: 60_000,
+            maxResultBytes: 64 * 1024 * 1024,
+            maxBytesRead: 10 ** 12,
+          },
+          access: null,
+          appliedAccess: statement.access,
+        }),
+      );
       return { rows: result.rows, truncated: result.truncated };
     },
   });
@@ -3940,6 +3945,7 @@ describe("comparar con otro período", () => {
     expect(whole.rows[0]?.slice(0, 2)).toEqual([count("2026-09-01", "2026-09-30"), august]);
     expect(whole.comparison).toEqual({
       against: "shift",
+      shift: { amount: 1, unit: "month" },
       current: { from: "2026-09-01", to: "2026-09-30" },
       compared: { from: "2026-08-01", to: "2026-08-31" },
       inProgress: false,
@@ -5676,5 +5682,50 @@ describe("tablas grandes", () => {
       expect(count(whole.rows)).toBe(count(usual.rows) + 5);
       expect(whole.rows).toHaveLength(usual.rows.length + (by.length === 0 ? 0 : 1));
     }
+  });
+});
+
+describe("how many times the source is read (ADR 0437)", () => {
+  const byRegion = { by: [{ dimension: "region" }] };
+
+  it("reads once the amounts and the counts of the same rows", async () => {
+    const together = await ask({ measures: ["venta", "unidades", "boletas"], ...byRegion });
+    expect(statements).toHaveLength(1);
+    for (const [at, name] of ["venta", "unidades", "boletas"].entries()) {
+      const alone = await ask({ measures: [name], ...byRegion });
+      expect(together.rows.map((row) => [row[0], row[at + 1]])).toEqual(alone.rows);
+      // Its currency is still that of each one, and a count has none.
+      expect(together.columns[at + 1]).toEqual(alone.columns[1]);
+    }
+  });
+
+  it("converted, an amount is still read apart from what is not converted", async () => {
+    const asked = { measures: ["venta", "unidades"], ...byRegion, currency: "XCC" };
+    const together = await ask(asked);
+    for (const [at, measures] of [["venta"], ["unidades"]].entries()) {
+      const alone = await ask({ ...asked, measures });
+      expect(together.rows.map((row) => [row[0], row[at + 1]])).toEqual(alone.rows);
+    }
+  });
+
+  it("asks at once for what does not depend on each other", async () => {
+    let running = 0;
+    let most = 0;
+    const before = async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((done) => setTimeout(done, 40));
+      running -= 1;
+    };
+    const question = {
+      measures: ["venta", "presupuesto"],
+      by: [{ dimension: "marca" }],
+      filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
+      compare: { kind: "previous_period" },
+    };
+    const answer = await ask(question, { before });
+    // Two tables, each in two periods.
+    expect(most).toBe(4);
+    expect(answer.rows).toEqual((await ask(question)).rows);
   });
 });

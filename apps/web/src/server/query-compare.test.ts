@@ -2151,7 +2151,7 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     ["el período anterior", { kind: "previous_period" }, false, "previous_period", ""],
     ["un año justo atrás", { kind: "shift", amount: 1, unit: "year" }, false, "previous_year", ""],
     ["un mes atrás, con fechas", monthBefore, true, "shift", ""],
-    ["un mes atrás, sin fechas", monthBefore, false, "other", ""],
+    ["un mes atrás, sin fechas", monthBefore, false, "before", ""],
     ["otra medida sin rótulo", { kind: "measure", field: "tope" }, false, "measure", "tope"],
   ] as const)(
     "la línea comparada se nombra por lo que es: %s",
@@ -2165,7 +2165,11 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
       if (typeof found === "string") throw new Error(found);
       const { comparison } = found;
       if (comparison === undefined || "failed" in comparison) throw new Error("sin comparación");
-      expect(comparedName(comparison, found, showPeriods)).toEqual({ kind, name });
+      expect(comparedName(comparison, found, showPeriods)).toEqual({
+        kind,
+        name,
+        ...(kind === "before" ? { shift: { amount: 1, unit: "month" } } : {}),
+      });
     },
   );
 

@@ -78,6 +78,7 @@ import {
 } from "./query-run";
 import { copyRows, isLate, type SavedCopy, savedStateOf } from "./saved-copy";
 import { summarizedDetail } from "./summary-check";
+import { type Turns, turnsOf } from "./turns";
 
 export interface ModelQuestionRequest {
   modelId: string;
@@ -106,6 +107,11 @@ export interface ModelQuestionRequest {
    * connection.
    */
   confirmRead?: { bytesRead: number | null };
+  /**
+   * The turns its statements take, shared with whatever else the same request asks for (ADR 0437).
+   * Without them, as many as one person can have running.
+   */
+  turns?: Turns;
   signal?: AbortSignal;
 }
 
@@ -315,6 +321,8 @@ async function askOnce(
     return { kind: "copies", copies: used };
   };
 
+  const { maxPerPerson, maxConcurrent } = deps.concurrency;
+  const turns = request.turns ?? turnsOf(maxPerPerson ?? maxConcurrent);
   const answer = await answerModelQuestion({
     ...input,
     datasets,
@@ -347,22 +355,25 @@ async function askOnce(
       return { kind: "calendar", alignment: calendar };
     },
     run: async (statement) => {
-      const result = await runQuery(deps, actor, workspaceId, {
-        target: {
-          kind: "model",
-          modelId: request.modelId,
-          place: placeOf(statement),
-          statement: statement.query,
-          access: statement.access,
-          governed: statement.governed,
-        },
-        params: {},
-        origin: request.origin,
-        ...(request.page === undefined ? {} : { page: request.page }),
-        ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
-        ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
-        ...(signal === undefined ? {} : { signal }),
-      });
+      const target = {
+        kind: "model",
+        modelId: request.modelId,
+        place: placeOf(statement),
+        statement: statement.query,
+        access: statement.access,
+        governed: statement.governed,
+      } as const;
+      const result = await turns(() =>
+        runQuery(deps, actor, workspaceId, {
+          target,
+          params: {},
+          origin: request.origin,
+          ...(request.page === undefined ? {} : { page: request.page }),
+          ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
+          ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      );
       asOf = older(asOf, runAsOf(result, input.now));
       return { rows: result.rows, truncated: result.truncated };
     },

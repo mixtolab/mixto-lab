@@ -925,8 +925,11 @@ describe("un widget de una página que pregunta al modelo", () => {
     });
 
   /** Publishes a page with these widgets and returns whoever asks for its data. */
-  async function published(widgets: Record<string, unknown>[]) {
-    const made = await newPage(documentOf(widgets));
+  async function published(
+    widgets: Record<string, unknown>[],
+    { deps = makeDeps(), parallel = 4, model = modelId } = {},
+  ) {
+    const made = await newPage(documentOf(widgets, model));
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
     return async (actor: Actor, variables: Record<string, unknown> = {}) => {
@@ -940,8 +943,8 @@ describe("un widget de una página que pregunta al modelo", () => {
           variables,
           strict: true,
         },
-        pageDataProvider(makeDeps(), actor, workspaceId, {
-          parallel: 4,
+        pageDataProvider(deps, actor, workspaceId, {
+          parallel,
           registerDenied: () => undefined,
           runner,
         }),
@@ -994,6 +997,36 @@ describe("un widget de una página que pregunta al modelo", () => {
     expect((await failure(ask(dario, { measures: ["venta"] }))).code).toBe("forbidden");
     expect((await data(dario)).get("w1")).toEqual([]);
     expect((await data(beto)).get("w1")).toEqual(await expected(`s.region = '${region}'`));
+  });
+
+  it("a page never asks for more at once than it may, whatever its questions ask for (ADR 0437)", async () => {
+    // The source gives two turns and nobody waits: with one more, a widget would be left without its data.
+    const deps = { ...makeDeps(), concurrency: { maxConcurrent: 2, maxWaiting: 0, maxWaitMs: 50 } };
+    // The same rows under three names: the measure of each one is a statement of its own.
+    const own = (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel();
+    const { lineas } = own.tables;
+    const { linea_tienda } = own.relations;
+    const { venta } = own.measures;
+    const names = ["una", "dos", "tres"];
+    const each = (give: (name: string) => object) =>
+      Object.fromEntries(names.map((name) => [name, give(name)]));
+    const three = await publishedModelOf("Three times", {
+      ...serializeDataModel(own),
+      tables: { ...own.tables, ...each(() => ({ ...lineas })) },
+      relations: { ...own.relations, ...each((name) => ({ ...linea_tienda, from: name })) },
+      measures: { ...own.measures, ...each((name) => ({ ...venta, table: name })) },
+    });
+    const widgets = names.map((name, at) => {
+      const measures = [name, ...names.filter((other) => other !== name).slice(at % 2)];
+      return table(`w${at}`, at * 4, {
+        ...byRegion,
+        measures,
+        slots: { rows: ["region"], values: measures },
+      });
+    });
+    const data = await (await published(widgets, { deps, parallel: 2, model: three }))(ana);
+    expect([...data.keys()].sort()).toEqual(["w0", "w1", "w2"]);
+    for (const [widget, rows] of data) expect(Array.isArray(rows), `${widget}: ${rows}`).toBe(true);
   });
 
   it("says which pages ask for each measure, and does not name one that cannot be seen", async () => {

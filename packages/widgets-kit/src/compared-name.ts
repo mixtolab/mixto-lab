@@ -8,27 +8,31 @@ import type { Writers } from "./numbers";
 
 export interface ComparedName {
   /** The key under `widgets.shared.comparedName`: never one that is not true. */
-  readonly kind: WidgetComparison["against"]["kind"] | "other";
+  readonly kind: WidgetComparison["against"]["kind"] | "before" | "other";
   /** That of the measure compared against; empty in the rest. */
   readonly name: string;
+  /** With `before`, how long before. */
+  readonly shift?: Shift;
 }
+
+type Shift = NonNullable<WidgetComparison["against"]["shift"]>;
 
 export function comparedName(
   comparison: WidgetComparison,
   main: WidgetResult,
   showPeriods: boolean,
 ): ComparedName {
-  const { kind, field } = comparison.against;
+  const { kind, field, shift } = comparison.against;
   if (kind === "measure") {
     // Without a label, by its field: that is also how its own series is named.
     const column = main.columns.find((c) => c.name === field);
     const name = columnLabel(column, field ?? null);
     return name === null ? { kind: "other", name: "" } : { kind, name };
   }
-  // A loose stretch or an own calendar can only be told by its dates.
+  // A loose stretch is told by its dates or by how long before it is; an own calendar, only by its dates.
   const dated = kind === "shift" || kind === "calendar";
-  if (dated && !(showPeriods && comparison.periods?.comparison)) return { kind: "other", name: "" };
-  return { kind, name: "" };
+  if (!dated || (showPeriods && comparison.periods?.comparison)) return { kind, name: "" };
+  return shift === undefined ? { kind: "other", name: "" } : { kind: "before", name: "", shift };
 }
 
 /** What the query compares with: as it is said after «vs», and whole, with its dates. */
@@ -36,6 +40,12 @@ export interface PeriodName {
   readonly name: string;
   readonly lead: string;
 }
+
+/** Writes what the query compares with (`widgets.figures.against`). */
+export type WriteAgainst = (
+  key: `against.${"previous_period" | "previous_year" | "before" | "other"}`,
+  values?: Shift,
+) => string;
 
 /**
  * `null` if the result compares nothing, or could not. What whoever builds the page wrote (`called`)
@@ -45,14 +55,18 @@ export function periodName(
   main: WidgetResult,
   showPeriods: boolean,
   write: Writers,
-  t: (key: "against.previous_period" | "against.previous_year" | "against.other") => string,
+  t: WriteAgainst,
   called = "",
 ): PeriodName | null {
   const { comparison } = main;
   if (comparison === undefined || "failed" in comparison) return null;
   if (called !== "") return { name: called, lead: called };
-  const { kind, name } = comparedName(comparison, main, showPeriods);
+  const { kind, name, shift } = comparedName(comparison, main, showPeriods);
   if (kind === "measure") return { name, lead: name };
+  if (shift !== undefined) {
+    const before = t("against.before", shift);
+    return { name: before, lead: before };
+  }
   const dates = showPeriods ? comparison.periods?.comparison : null;
   // Of another year it says which: the same days of two years would read the same.
   const now = comparison.periods?.current.from.slice(0, 4);
@@ -73,7 +87,7 @@ export function periodName(
 /** Writes the name of a series with what it is compared with (`widgets.shared.comparedName`). */
 export type WriteCompared = (
   key: `comparedName.${ComparedName["kind"]}`,
-  values: { series: string; from: string; to: string; name: string },
+  values: { series: string; from: string; to: string; name: string } & Partial<Shift>,
 ) => string;
 
 /**
@@ -92,12 +106,12 @@ export function comparedNames(
   if (called !== "") {
     return (series) => t("comparedName.measure", { series, from: "", to: "", name: called });
   }
-  const { kind, name } = comparedName(comparison, main, showPeriods);
+  const { kind, name, shift } = comparedName(comparison, main, showPeriods);
   const writeDay = write.of({ name: "from", type: "date", role: null });
   const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));
   const from = day(comparison.periods?.comparison?.from);
   const to = day(comparison.periods?.comparison?.to);
-  return (series) => t(`comparedName.${kind}`, { series, from, to, name });
+  return (series) => t(`comparedName.${kind}`, { series, from, to, name, ...shift });
 }
 
 /**

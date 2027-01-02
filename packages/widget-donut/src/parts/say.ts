@@ -120,13 +120,7 @@ export function sayerOf({
     };
   };
 
-  const period = periodName(
-    main,
-    chosen.showPeriods,
-    write,
-    (key) => figures(key),
-    chosen.comparedName.trim(),
-  );
+  const period = periodName(main, chosen.showPeriods, write, figures, chosen.comparedName.trim());
   const dates = compares && chosen.showPeriods ? periodNames(main, write) : null;
   const called = columnLabel(measure, shared("value"));
   const ownNow = chosen.nowName.trim();

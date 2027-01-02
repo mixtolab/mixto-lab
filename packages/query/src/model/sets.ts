@@ -17,6 +17,7 @@ import {
   measureSets,
 } from "@mixto/core/data-model";
 import { addDays, type DateRange, rangeLength } from "../dates";
+import { atOnce } from "./at-once";
 import { commonRange } from "./compared";
 import type { Engine } from "./engine-context";
 
@@ -102,14 +103,12 @@ function widened(range: DateRange, atLeast: number | undefined): DateRange {
   return { from: addDays(range.to, 1 - atLeast), to: range.to };
 }
 
-async function readSet(
-  engine: Engine,
-  set: DataModelSet,
-  ask: AskSet,
-): Promise<{
+interface SetRead {
   readonly found: SetFound;
   readonly widened?: NonNullable<DataModelAnswerSet["widened"]>;
-}> {
+}
+
+async function readSet(engine: Engine, set: DataModelSet, ask: AskSet): Promise<SetRead> {
   const { model, question } = engine.prepared;
   const field = model.time?.dimension;
   const { period } = engine;
@@ -143,8 +142,10 @@ async function readSet(
           parts: ["value"],
         }));
   let values: Map<string, CommonValue> | null = null;
-  for (const { question: one, parts } of questions) {
-    const { answer, hidden } = await ask(one);
+  const answers = await atOnce(
+    questions.map(({ question: one, parts }) => async () => ({ parts, ...(await ask(one)) })),
+  );
+  for (const { parts, answer, hidden } of answers) {
     if (hidden) return { found: { kind: "restricted" } };
     // One of the periods cannot be looked at: it is not that nobody has a figure there.
     for (const notice of answer.notices) {
@@ -168,25 +169,30 @@ async function readSet(
 /** Reads every set the question looks at, by itself or through its measures. */
 export async function readSets(engine: Engine, ask: AskSet): Promise<SetsRead> {
   const { model, question } = engine.prepared;
+  const reads = await atOnce(
+    setsAsked(model, question).map(
+      (name) => async (): Promise<{ readonly name: string; readonly read: SetRead }> => {
+        const set = Object.hasOwn(model.sets ?? {}, name) ? model.sets?.[name] : undefined;
+        if (set === undefined) {
+          return { name, read: { found: { kind: "unavailable", reason: "set_not_available" } } };
+        }
+        try {
+          return { name, read: await readSet(engine, set, ask) };
+        } catch (error) {
+          const reason = ownFailure(error);
+          if (reason === null) throw error;
+          return { name, read: { found: { kind: "unavailable", reason } } };
+        }
+      },
+    ),
+  );
   const found = new Map<string, SetFound>();
   const told: DataModelAnswerSet[] = [];
-  for (const name of setsAsked(model, question)) {
-    const set = Object.hasOwn(model.sets ?? {}, name) ? model.sets?.[name] : undefined;
-    if (set === undefined) {
-      found.set(name, { kind: "unavailable", reason: "set_not_available" });
-      continue;
-    }
-    try {
-      const read = await readSet(engine, set, ask);
-      found.set(name, read.found);
-      if (read.found.kind === "unavailable") continue;
-      const values = read.found.kind === "values" ? read.found.values.length : null;
-      told.push({ name, values, ...(read.widened ? { widened: read.widened } : {}) });
-    } catch (error) {
-      const reason = ownFailure(error);
-      if (reason === null) throw error;
-      found.set(name, { kind: "unavailable", reason });
-    }
+  for (const { name, read } of reads) {
+    found.set(name, read.found);
+    if (read.found.kind === "unavailable") continue;
+    const values = read.found.kind === "values" ? read.found.values.length : null;
+    told.push({ name, values, ...(read.widened ? { widened: read.widened } : {}) });
   }
   return { found, told };
 }
