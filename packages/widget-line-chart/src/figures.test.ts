@@ -579,8 +579,8 @@ describe("the figures in the columns that fit", () => {
       viewOf(askedOf(few, { contrasts: [one], chosen: one }), width)?.below.map(({ name }) => name);
     expect(below(900, dated)).toContain("vs 52 weeks before");
     // What has no other way of being called keeps its name, and what fits is said whole.
-    const { brief: _brief, ...only } = dated;
-    expect(below(900, only)).toContain("vs 2 de dic de 2030 al 1 de ene de 2031");
+    const { brief: _brief, ...unnamed } = dated;
+    expect(below(900, unnamed)).toContain("vs 2 de dic de 2030 al 1 de ene de 2031");
     expect(below(900, { ...dated, name: "1–3 dic" })).toContain("vs 1–3 dic");
   });
 

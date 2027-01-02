@@ -397,7 +397,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
       expect(report.ok).toBe(false);
       const step = report.steps.at(-1);
       expect(step).toMatchObject({ step: "connect", status: "failed" });
-      expect(JSON.stringify(step)).toContain("elige no cifrar");
+      expect(JSON.stringify(step)).toContain("elige «No cifrar»");
     });
   });
 

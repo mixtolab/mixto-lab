@@ -1,5 +1,5 @@
-// `check-against-main.mjs`: what it says before a pull request is opened has to be what phases A and
-// C of the test gate say in the CI, on the same fake repos the gate's tests use.
+// `check-against-main.mjs`: what it says before a pull request is opened has to be what the text rules
+// and phases A and C of the test gate say in the CI, on the same fake repos the gate's tests use.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -109,6 +109,40 @@ describe("the check against main before opening a pull request", () => {
     assert.equal(over.code, 1, over.output);
     assert.ok(over.output.includes(`Unused declaration`), over.output);
     assert.ok(over.output.includes(stale), over.output);
+  });
+
+  it("says what the text of the change asks to declare, and what it cannot carry", async () => {
+    const silenced = ["biome", "ignore"].join("-");
+    const isolated = ["f", "it"].join("");
+    const withText = (mark) =>
+      buildPr((repo) => {
+        write(
+          repo,
+          "packages/one/src/add.ts",
+          `// ${silenced} lint/style/noVar: the reason\n` +
+            "export const add = (a: number, b: number, c = 0): number => a + b + c;\n",
+        );
+        write(
+          repo,
+          "packages/one/src/add.test.ts",
+          SUM_TEST.replace(
+            "    expect(add(0, 5)).toBe(5);\n  });\n",
+            "    expect(add(0, 5)).toBe(5);\n  });\n" +
+              `  it("adds three", () => {\n    const ${mark} = (n: number) => add(1, 2, n);\n` +
+              `    expect(${mark}(3)).toBe(6);\n  });\n`,
+          ),
+        );
+      });
+    const silence = "supresion: packages/one/src/add.ts";
+    const asked = await check(withText("three"));
+    assert.equal(asked.code, 1, asked.output);
+    assert.ok(asked.output.includes(silence), asked.output);
+    const answered = await check(withText("three"), { body: [`${silence} | a var is needed`] });
+    assert.ok(!answered.output.includes(silence), answered.output);
+    // The name of a mark isolates a test, whatever it is the name of: it is not declared, it is changed.
+    const isolating = await check(withText(isolated), { body: [`${silence} | a var is needed`] });
+    assert.equal(isolating.code, 1, isolating.output);
+    assert.match(isolating.output, /isolates or leaves a test pending/);
   });
 
   it("compares with the base it is given, for a pull request on top of another", async () => {

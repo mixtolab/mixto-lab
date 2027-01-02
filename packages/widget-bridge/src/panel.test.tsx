@@ -123,23 +123,34 @@ const draw = (name: string, size: (typeof SIZES)[number], options: object): stri
   return html;
 };
 
+/** With which data it changes something of what is drawn. */
+const changedBy = (option: string, to: readonly unknown[]): readonly string[] => {
+  const options = WITH[option] ?? {};
+  return Object.keys(DATA).filter((name) =>
+    SIZES.some((size) =>
+      to.some(
+        (value) => draw(name, size, { ...options, [option]: value }) !== draw(name, size, options),
+      ),
+    ),
+  );
+};
+
 // One for each control, and not one for all: it says which one fails, and none of them takes long.
-it.each(Object.entries(TRIED))(
+it.each(Object.entries(TRIED).filter(([option]) => !ON_POINTING.includes(option)))(
   "%s is offered if it does something, and if not it is not there",
   (option, to) => {
     const options = WITH[option] ?? {};
-    const changing = Object.keys(DATA).filter((name) =>
-      SIZES.some((size) =>
-        to.some(
-          (value) =>
-            draw(name, size, { ...options, [option]: value }) !== draw(name, size, options),
-        ),
-      ),
-    );
-    if (ON_POINTING.includes(option)) return;
+    const changing = changedBy(option, to);
     expect(changing).not.toEqual([]);
     // What it would do and nobody can choose.
     const hidden = changing.filter((name) => !offered(option, options, DATA[name] as Given));
     expect(hidden).toEqual([]);
+  },
+);
+
+it.each(Object.entries(TRIED).filter(([option]) => ON_POINTING.includes(option)))(
+  "%s is only seen on pointing, and moves nothing of what is drawn",
+  (option, to) => {
+    expect(changedBy(option, to)).toEqual([]);
   },
 );

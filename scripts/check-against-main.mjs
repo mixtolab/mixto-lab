@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Says, before a pull request is opened, two things the test gate says in the CI:
+// Says, before a pull request is opened, three things the test gate says in the CI:
+//   * what the text of the change asks to declare, or cannot carry (ADR 0119 and 0139),
 //   * which new or changed tests also pass with the code of main (phase C, ADR 0139), and
 //   * which tests of main fail with the code of the branch (phase A, ADR 0119).
-// The rules are the gate's own (`compuerta/igual-con-main.mjs` and `compuerta/cambia-conducta.mjs`);
-// this only runs those two phases, side by side, on temporary trees of its own. What it does not
-// look at is said at the end of each run.
+// The rules are the gate's own (`compuerta/estatica.mjs`, `compuerta/igual-con-main.mjs` and
+// `compuerta/cambia-conducta.mjs`); this only runs those phases, side by side, on temporary trees of
+// its own. What it does not look at is said at the end of each run.
 //
 //   node scripts/check-against-main.mjs [<base>] [--body <file with the description>]
 //
@@ -39,7 +40,7 @@ import {
   packagesWithVitest,
   runVitest,
 } from "./compuerta/ejecutar.mjs";
-import { withoutComments } from "./compuerta/estatica.mjs";
+import { textRules, withoutComments } from "./compuerta/estatica.mjs";
 import {
   addedLines,
   changes as changesOf,
@@ -72,10 +73,13 @@ class CannotStart extends Error {}
 const NOT_LOOKED_AT = [
   "tests that disappear (`quita`), also those of a test file or a package you removed",
   "end-to-end tests: which of the base's can still be listed, and which disappear",
-  "the text rules (waits by the clock, ports, silenced or loosened rules) and the base's lint",
+  "the base's lint",
   "all your tests with the gate's rules: each with an assertion, none skipped",
   "your tests with the machine loaded, and what they leave behind",
 ];
+
+/** What the text of the change asks to declare, without running anything. */
+const TEXT_KINDS = new Set(["afloja", "supresion", "config", "contra-si-misma", "reloj", "puerto"]);
 
 const cleanups = [];
 process.on("exit", () => {
@@ -557,9 +561,13 @@ async function execute() {
   const { declarations: every, errors } = readDeclarations(description);
   // The other kinds come out of the other phases of the gate: they are not looked at here.
   const declarations = every.filter(
-    (d) => d.kind.startsWith("igual-con-main") || d.kind.startsWith("cambia-conducta"),
+    (d) =>
+      TEXT_KINDS.has(d.kind) ||
+      d.kind.startsWith("igual-con-main") ||
+      d.kind.startsWith("cambia-conducta"),
   );
   const changes = changesOf(tree, main, tip);
+  const text = textRules({ cwd: tree, main, tip, changes });
   const newFiles = changes.filter((c) => c.status !== "D" && isTestFile(c.filePath)).length;
   const oldFiles = changes
     .filter((c) => c.status !== "A")
@@ -585,13 +593,15 @@ async function execute() {
       };
   const withBase = judgeNewTests({ tree, main, tip, newTests, run });
   const withYours = judgeBaseTests({ ofBase, run });
-  const findings = [...withBase.findings, ...withYours.findings];
+  const findings = [...text.findings, ...withBase.findings, ...withYours.findings];
   const problems = [...new Set([...withBase.problems, ...withYours.problems])];
   const notChecked = [...withBase.notChecked, ...withYours.notChecked];
 
   // What could not be looked at is not evidence that a declaration about it is left over.
   const notRunHere = [];
   for (const declaration of declarations) {
+    // The text is always looked at whole.
+    if (TEXT_KINDS.has(declaration.kind)) continue;
     const about = declaration.key.split(" :: ")[0];
     if (declaration.kind.startsWith("igual-con-main")) {
       if (withBase.unsure.has(about)) declaration.used = true;
@@ -609,7 +619,7 @@ async function execute() {
     );
   }
   const { reds, declared, unused } = crossCheck(findings, declarations);
-  const toSettle = [...errors, ...reds, ...unused];
+  const toSettle = [...errors, ...text.reds, ...reds, ...unused];
 
   if (toSettle.length > 0) {
     console.log(`\nTo settle before opening the pull request (${toSettle.length}):`);
