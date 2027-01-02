@@ -73,6 +73,7 @@ import { runPrewarm } from "./prewarm";
 import { runResultSchema } from "./query-api";
 import type { QueryCacheDeps } from "./query-cache";
 import {
+  QUERY_JOB_REQUEST_VERSION,
   type QueryJobDeps,
   REFRESH_COOLDOWN_MS,
   runQueryJobs,
@@ -771,7 +772,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         status: "succeeded",
         resultKey: null,
         request: null,
-        requestVersion: 5,
+        requestVersion: QUERY_JOB_REQUEST_VERSION,
       });
       expect(job?.refreshKey).toMatch(/^[0-9a-f]{64}$/);
       expect(await files.list(`query-jobs/${workspaceId}/`)).toHaveLength(0);
@@ -797,7 +798,11 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(answer).toMatchObject({ stale: true, refresh: "started" });
       expect(regions(answer.rows)).toEqual(["norte", "sur"]);
       const [queued] = await jobs();
-      expect(queued).toMatchObject({ userId: dani.userId, status: "queued", requestVersion: 5 });
+      expect(queued).toMatchObject({
+        userId: dani.userId,
+        status: "queued",
+        requestVersion: QUERY_JOB_REQUEST_VERSION,
+      });
       await drain();
       expect((await jobs())[0]).toMatchObject({ status: "succeeded", error: null });
       // The next reader, through the page, receives it current.

@@ -188,8 +188,10 @@ const COMPARED_CALLERS: string[] = [
  * the materialization store; both steps first ask for full access (ADR 0040).
  * `server/resource-load.ts` does the same with a resource of a connector that is not SQL (the API,
  * ADR 0091): preview and copy (load and refresh), with the same full access first.
+ * `lib/in-turns.ts` reads none: it does a piece of work of the screen bit by bit, in the browser, over the rows
+ * that had already been delivered.
  */
-const CURSOR_READERS: string[] = ["server/files.ts", "server/resource-load.ts"];
+const CURSOR_READERS: string[] = ["lib/in-turns.ts", "server/files.ts", "server/resource-load.ts"];
 
 /** The data access tables, as they are named in the code and in SQL. */
 const ACCESS_TABLES =
