@@ -312,9 +312,9 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         writes: version.events.change?.value ?? [],
         panel: panelOf(version, optionSchema),
         events: Object.fromEntries(
-          Object.entries(version.events).map(([name, { point, value }]) => [
+          Object.entries(version.events).map(([name, { label, point, value }]) => [
             name,
-            { point, fields: value.includes("field") },
+            { label, point, fields: value.includes("field") },
           ]),
         ),
         clears: version.events.clear !== undefined,

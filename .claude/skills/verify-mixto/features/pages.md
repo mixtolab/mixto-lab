@@ -93,6 +93,12 @@ widgets is drawn or says what state it is in.
   `@pages.panel.placePage` takes it out. What is added goes to the tab that is open. The tabs are named, added and
   moved in the settings of the tabs themselves. The bin of the bar over the page takes a widget out; of a filter, also what
   it filtered (ADR 0436).
+- **Touch a row and the page is filtered by it** (ADR 0451). In the settings of a table, or of another
+  widget that says what is touched, open the block its type names (`nombre="Al tocar una fila"`) and tick a
+  widget. In the preview, touch a row: it stays marked and the ticked ones change; touching it again takes the
+  filter away. It does the same over a model, and one that has no column for it says so.
+- **A cut added to a table goes before its figures** (ADR 0452): with a table chosen, touch a name in the list of
+  data. It is read before the first figure, and the options of the others stay with them.
 - **Touch a figure and a chart draws it** (ADR 0423 and 0438). In the settings of a row of figures, open
   `@pages.panel.touch.title` and tick the chart. Touch another figure in the preview: the chart changes its values
   and its name. It is the same over a table and over a model. A chart that is cut by something a figure is not joined to

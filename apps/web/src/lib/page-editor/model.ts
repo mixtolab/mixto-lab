@@ -256,9 +256,12 @@ export interface EditorWidgetType {
   readonly writes: readonly PageVariableType[];
   /** What of it is configured on screen; `null` if so far only in the code. */
   readonly panel?: EditorPanel | null;
-  /** Its events: whether each one says which point was touched, and which of its fields. */
+  /** Its events: what each one is called, whether it says which point was touched, and which field. */
   readonly events?: Readonly<
-    Record<string, { readonly point: boolean; readonly fields?: boolean }>
+    Record<
+      string,
+      { readonly point: boolean; readonly fields?: boolean; readonly label?: LocalizedName }
+    >
   >;
   /** The question it answers for whoever has chosen nothing yet (ADR 0369). */
   readonly starts?: StartDeclaration;

@@ -226,7 +226,8 @@ function Binding({
   );
 }
 
-function Target({
+/** One that can be filtered, and by which of its columns if its data is not the same. */
+export function Target({
   target,
   name,
   comparison,

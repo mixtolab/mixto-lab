@@ -54,6 +54,10 @@ export interface FilterControl {
   readonly declared: boolean;
   /** The id of the dataset of its binding. */
   readonly ownDataset: string | null;
+  /** What type its column is, when whoever makes it knows it: that of its dataset, without it. */
+  readonly columnType?: DatasetColumnType;
+  /** A cut of a model: in the widgets of the same one it is called the same. */
+  readonly sameIn?: { readonly model: string; readonly field: string };
 }
 
 export interface FilterChoice {
@@ -436,6 +440,21 @@ function modelRules(
   return { cuts, same: null };
 }
 
+/** The same, for what a control filters: its column or, in its own model, the cut it is called by. */
+function rulesFor(
+  model: EditorModel,
+  widget: Record<string, unknown>,
+  { ownDataset, sameIn }: FilterControl,
+  column: string | null,
+): ReturnType<typeof modelRules> {
+  const source = ownDataset === null || column === null ? null : { datasetId: ownDataset, column };
+  const found = modelRules(model, widget, source);
+  if (sameIn === undefined) return found;
+  const named =
+    sameIn.model === model.id ? found.cuts.find((one) => one.name === sameIn.field) : undefined;
+  return { ...found, same: named ?? (source === null ? null : found.same) };
+}
+
 /** The model a widget asks, by the name the page gives it. */
 const askedModel = (
   document: DocumentObject,
@@ -508,9 +527,9 @@ export function filterTargets(
   catalog: FilterCatalog,
 ): readonly FilterTarget[] {
   const variable = record(record(document.variables)[control.variable]);
-  const source =
-    control.binding === null ? undefined : datasetOf(document, control.binding.dataset, catalog);
-  const sourceType = source?.columns.find((c) => c.name === control.binding?.column)?.type;
+  const source = catalog.datasets.find((d) => d.id === control.ownDataset);
+  const sourceType =
+    control.columnType ?? source?.columns.find((c) => c.name === control.binding?.column)?.type;
   return figures(document).flatMap((widget): FilterTarget[] => {
     const base = {
       id: String(widget.id),
@@ -586,13 +605,10 @@ export function filterTargets(
         const usable = (dataset?.columns ?? []).filter((c) => filtersColumn(variable, c.type));
         choices = usable.map((c) => ({ value: c.name, label: c.label ?? c.name }));
         proposed = usable.some((c) => c.name === column) ? column : null;
-        match = dataset !== undefined && dataset.id === source?.id && proposed !== null;
+        match = dataset !== undefined && dataset.id === control.ownDataset && proposed !== null;
       } else {
         const model = askedModel(document, widget, catalog);
-        const found =
-          model && source
-            ? modelRules(model, widget, { datasetId: source.id, column })
-            : { cuts: [], same: null };
+        const found = model ? rulesFor(model, widget, control, column) : { cuts: [], same: null };
         const cuts = found.cuts.filter((f) => filtersColumn(variable, f.type));
         choices = cuts.map((f) => ({ value: f.name, label: f.label }));
         const same = cuts.find((f) => f === found.same);
@@ -663,13 +679,11 @@ export function connectOperations(
     const next = put(widget.modelData, "filters", filters.length > 0 ? filters : undefined);
     if (on && field !== null) {
       const model = askedModel(document, widget, catalog);
-      const { binding, ownDataset } = control;
-      const source =
-        binding === null || ownDataset === null
-          ? null
-          : { datasetId: ownDataset, column: binding.column };
       const own =
-        model && modelRules(model, widget, source).cuts.find((f) => f.name === field)?.own;
+        model &&
+        rulesFor(model, widget, control, control.binding?.column ?? null).cuts.find(
+          (f) => f.name === field,
+        )?.own;
       if (own) next.columns = { ...record(next.columns), [field]: own };
     }
     pruneColumns(next);

@@ -59,10 +59,12 @@ function render(
   options: Record<string, unknown> = {},
   {
     extra = {},
+    wholes,
     interactions,
     language = "en",
   }: {
     extra?: Record<string, WidgetResult>;
+    wholes?: Record<string, WidgetResult | null>;
     interactions?: WidgetInteractions;
     language?: "es" | "en";
   } = {},
@@ -72,7 +74,7 @@ function render(
     id: "a",
     type: "table",
     options,
-    data: { main, extra },
+    data: { main, extra, ...(wholes === undefined ? {} : { wholes }) },
     locale: language,
     format: {
       environment: { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 },
@@ -177,6 +179,66 @@ describe("the compact look", () => {
     expect(place(render(branches(), {}, { extra }))).toBe("first");
     expect(place(render(branches(), { totalsPlace: "end" }, { extra }))).toBe("last");
     expect(rowsOf(render(branches(), {}, { extra }), "total")[0]).toContain("2,380");
+  });
+
+  it("puts a number that names its rows under its heading, on the side that is chosen", () => {
+    const main = branches({
+      columns: [{ name: "day", type: "integer", role: "dimension" }, measure("loans")],
+      rows: [[1, 1500]],
+      slots: { columns: ["day", "loans"] },
+      rowsBeforeLimit: 1,
+      comparison: undefined,
+    });
+    const sides = (options: object) => {
+      const html = render(main, options as Record<string, unknown>);
+      const head = html.match(/<th[^>]*data-head="0"[^>]*>/)?.[0] ?? "";
+      const cell = html.match(/<th[^>]*data-at="0"[^>]*>/)?.[0] ?? "";
+      const words = html.match(/<(?:button|span)[^>]*data-name=""[^>]*>/)?.[0] ?? "";
+      return [head, cell, words].map((tag) => /text-(left|right)/.exec(tag)?.[1]);
+    };
+    expect(sides({})).toEqual(["left", "left", "left"]);
+    expect(sides({ columns: [{ align: "end" }] })).toEqual(["right", "right", "right"]);
+  });
+
+  it("says the total of what does not add up as the source says it, and how much it changed", () => {
+    const given = (name: string, more: object) => ({ ...measure(name), agg: undefined, ...more });
+    const main = branches({
+      columns: [
+        { name: "branch", type: "text", role: "dimension" },
+        given("stock", { perDate: "sum" }),
+        given("cover", { type: "decimal", divided: true }),
+        given("readers", { agg: "count_distinct" }),
+      ],
+      rows: [
+        ["North Hill", 300, 1.5, 70],
+        ["South Bay", 100, 4.5, 50],
+      ],
+      slots: { columns: ["branch", "stock", "cover", "readers"] },
+      rowsBeforeLimit: 2,
+      comparison: undefined,
+    });
+    const whole: WidgetResult = {
+      columns: main.columns.slice(1),
+      rows: [[390, 1.8, 90]],
+      slots: { columns: ["stock", "cover", "readers"] },
+      restRow: null,
+      rowsBeforeLimit: 1,
+      truncated: false,
+      comparison: {
+        measures: ["stock", "cover", "readers"],
+        values: [[300, 2, 100]],
+        against: { kind: "previous_year" },
+        periods: PERIODS,
+      },
+    };
+    const total = (wholes?: Record<string, WidgetResult | null>) =>
+      rowsOf(render(main, {}, wholes ? { wholes } : {}), "total")[0];
+    const said = total({ totals: whole });
+    for (const figure of ["390", "1.8", "90", "+30.0%", "-10.0%"]) expect(said).toContain(figure);
+    // Neither the sum of the rows nor anything in its place if nobody could say it.
+    for (const sum of ["400", "6.0", "120"]) expect(said).not.toContain(sum);
+    expect(total({ totals: null })).toBeUndefined();
+    expect(total()).toBeUndefined();
   });
 
   it("draws one outline: behind the column the rows come sorted by, and none for a single row", () => {

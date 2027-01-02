@@ -64,7 +64,7 @@ export interface Fit {
 /** Under this width the names of the rows take two lines. It is `cellBreakpointScale.lg`. */
 const NARROW = 448;
 const TINY = 260;
-/** From this width there is room to keep the columns as they were ordered. */
+/** From this width the names and the air between columns do not have to give any room. */
 const WIDE = 620;
 /** Closing the air is worth it if with that everything fits, give or take this. */
 const ALMOST = 48;
@@ -76,19 +76,6 @@ const LEAST_NAME = 92;
 const LEAST_GAP = 6;
 /** What each column may give of its own air for the last one to be whole. */
 const SPARE_AIR = 2;
-
-/**
- * The columns as they are seen with that width. On a narrow table the figures go beside the name and
- * the texts go last: whoever looks at it came for the figures. What is in a group stays in it.
- */
-export function inOrder<
-  Column extends { readonly figure: boolean; readonly group: string; readonly id: string },
->(columns: readonly Column[], width: number): readonly Column[] {
-  const [first, ...rest] = columns;
-  if (!first || width >= WIDE) return columns;
-  const stays = ({ figure, group }: Column) => figure || group !== "";
-  return [first, ...rest.filter(stays), ...rest.filter((one) => !stays(one))];
-}
 
 /** A name in two lines, broken where the longest of both is shortest. */
 export function inTwo(label: string, widthOf: (text: string) => number): readonly string[] {
@@ -123,7 +110,7 @@ export function fitColumns({
   widthOf,
 }: {
   readonly width: number;
-  /** Already in the order they are seen (`inOrder`). */
+  /** In the order the page says, which is the one they are seen in at any width. */
   readonly columns: readonly FitColumn[];
   /** The air of the card, in pixels. */
   readonly card: number;

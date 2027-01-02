@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FitColumn, fitColumns, inOrder, inTwo, type Side } from "./fit";
+import { type FitColumn, fitColumns, inTwo, type Side } from "./fit";
 
 /** Every letter is as wide as the next: what is tried is how the room is split. */
 const widthOf = (text: string) => text.length * 7;
@@ -123,13 +123,13 @@ describe("how the room of a table is split", () => {
   });
 });
 
-it("puts the loose texts after the figures only on a narrow table", () => {
+it("keeps the columns in the order they are given, however narrow the table is", () => {
   const city = name({ id: "city" });
   const kind = name({ id: "kind", group: "About" });
-  const columns = [name(), city, kind, figure("a")];
-  const ids = (width: number) => inOrder(columns, width).map(({ id }) => id);
-  expect(ids(900)).toEqual(["name", "city", "kind", "a"]);
-  expect(ids(480)).toEqual(["name", "kind", "a", "city"]);
+  for (const width of [900, 584, 390, 240]) {
+    const found = fit(width, [name(), city, kind, figure("a")]);
+    expect(found.tracks.map(({ id }) => id)).toEqual(["name", "city", "kind", "a"]);
+  }
 });
 
 it("breaks a name where its longest line is shortest, and never inside a word", () => {

@@ -84,13 +84,10 @@ test("se arma una página con las medidas de un modelo y se publica", async ({ p
   await expect(detalle.getByRole("row", { name: "Bahía 330" })).toBeVisible();
   await expect(detalle.getByRole("row", { name: "Centro 120" })).toBeVisible();
 
-  // On a phone the page is read without sliding sideways, and each row becomes a card.
+  // On a phone the page is read without sliding sideways, and two stores are still one under the other.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(totales).toContainText("450");
-  // By its card, not by its text: until the page redraws, the table is still there, and its hidden row
-  // that sets the column widths repeats the figure.
-  const card = detalle.getByRole("listitem").filter({ hasText: "Bahía" });
-  await expect(card).toBeVisible();
-  await expect(card.getByText("330", { exact: true })).toBeVisible();
+  await expect(detalle.getByRole("row", { name: "Bahía 330" })).toBeVisible();
+  await expect(detalle.getByRole("row", { name: "Centro 120" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

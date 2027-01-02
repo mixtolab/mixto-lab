@@ -61,7 +61,7 @@ import {
 import { DetailRow } from "./detail-row";
 import { detailOf, isDetail, isUnder, type Opens, withDetails } from "./details";
 import { type Facts, factsOf, figureAt } from "./facts";
-import { type FitColumn, type FitTrack, fitColumns, inOrder, type Side } from "./fit";
+import { type FitColumn, type FitTrack, fitColumns, type Side } from "./fit";
 import {
   GroupToggle,
   type GroupView,
@@ -241,7 +241,7 @@ export function Compact({
       });
       const fit = fitColumns({
         width,
-        columns: inOrder(columns, width),
+        columns,
         card,
         widthOf: (text) => ruler(text, "head") / scale,
       });
@@ -392,7 +392,9 @@ export function Compact({
   };
 
   // ── What a cell says ────────────────────────────────────────────────────────────
-  const align = (col: TableColumn) => (col.end ? "text-right" : "text-left");
+  /** The first column names its rows, also with a number: it goes at the end only if it is chosen. */
+  const ends = (col: TableColumn) => (col === name?.col ? col.own.align === "end" : col.end);
+  const align = (col: TableColumn) => (ends(col) ? "text-right" : "text-left");
   const pinned = (tint: keyof typeof TINT, hover: boolean) =>
     `${PINNED} ${TINT[tint].pinned} ${hover ? HOVER.pinned : ""} group-data-[moved=true]/table:border-r-(length:--mx-border-thin)`;
   const sumCells = (sums: Totals, quiet: boolean) =>
@@ -475,7 +477,7 @@ export function Compact({
       </span>
     );
     const link = col.own.display === "link" && safeLink(value) !== null;
-    const inside = "flex w-full min-w-0 items-center gap-1.5 text-left";
+    const inside = `flex w-full min-w-0 items-center gap-1.5 ${ends(col) ? "justify-end text-right" : "text-left"}`;
     const opened = touch?.does === "open" ? isOpen : undefined;
     const pressed = filters ? on : undefined;
     const content =
@@ -710,12 +712,12 @@ export function Compact({
     const arrow = (
       <Arrow
         up={direction === "ascending"}
-        className={col.end ? "absolute left-0.5 bottom-1.5" : ""}
+        className={ends(col) ? "absolute left-0.5 bottom-1.5" : ""}
       />
     );
     const look = `relative -mx-1 inline-block rounded-theme-small px-1 py-0.5 align-bottom ${
       sorted ? "font-emphasis text-foreground" : ""
-    } ${sorted && col.end ? "-ml-4 pl-4" : ""}`;
+    } ${sorted && ends(col) ? "-ml-4 pl-4" : ""}`;
     if (!onSort) {
       return (
         <span className={look}>
@@ -733,9 +735,9 @@ export function Compact({
         // What is touched is bigger than what is written.
         className={`${look} motion-colors cursor-pointer text-inherit before:absolute before:-inset-x-0.5 before:-inset-y-1.5 hover:bg-foreground/6 hover:text-foreground`}
       >
-        {sorted && col.end ? arrow : null}
+        {sorted && ends(col) ? arrow : null}
         {content}
-        {sorted && !col.end ? (
+        {sorted && !ends(col) ? (
           <span className="ml-1 inline-block align-middle">{arrow}</span>
         ) : null}
       </button>
