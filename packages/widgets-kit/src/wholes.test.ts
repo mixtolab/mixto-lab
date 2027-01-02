@@ -1,6 +1,6 @@
 import type { WidgetColumn, WidgetData, WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
-import { wholeOf, wholesBy } from "./wholes";
+import { wholeFigure, wholeOf, wholesBy, wholesTogether } from "./wholes";
 
 const result = (
   rows: unknown[][],
@@ -167,5 +167,66 @@ describe("whether the rows add up to what the source says of all of them (ADR 04
         ["string:X", 2],
       ]),
     );
+  });
+});
+
+describe("what the source says of everything, for a title (ADR 0426)", () => {
+  const RATE = { agg: undefined, divided: true } as const;
+  const main = result(
+    [
+      ["A", "0.10"],
+      ["B", "0.40"],
+    ],
+    RATE,
+  );
+  const before = (value: unknown) => ({
+    comparison: {
+      against: { kind: "previous_year" as const },
+      measures: ["figure"],
+      values: [[value]],
+      periods: null,
+    },
+  });
+  const part = { slot: "value", position: 0 };
+  const period = { position: null };
+  const said = (given: WidgetData, contrast: { position: number | null } | null = period) =>
+    wholeFigure(given, "whole", part, contrast);
+
+  it("is its figure and the one of the other period, if it is compared", () => {
+    const whole = { ...all("0.16", RATE), ...before("0.18") };
+    expect(said(data(main, whole))).toEqual({ value: "0.16", base: "0.18" });
+    expect(said(data(main, whole), null)).toEqual({ value: "0.16", base: null });
+    // The whole could not be compared: its figure of now is still there.
+    expect(said(data(main, all("0.16", RATE)))).toEqual({ value: "0.16", base: null });
+  });
+
+  it("is compared with another measure of its slot by what that one is in all", () => {
+    const whole = result([["0.16", "0.20"]], {}, { value: ["figure", "goal"] });
+    const columns = ["figure", "goal"].map(
+      (name) => ({ name, type: "decimal", role: "measure" }) as const,
+    );
+    expect(said(data(main, { ...whole, columns }), { position: 1 })).toEqual({
+      value: "0.16",
+      base: "0.20",
+    });
+  });
+
+  it("is not known if the source could not say it, and it is not that of only some rows", () => {
+    expect(said(data(main, null))).toBeNull();
+    expect(said(data(main))).toBeUndefined();
+    const cut = { ...main, rowsBeforeLimit: 9 };
+    expect(said(data(cut, all("0.16", RATE)))).toBeUndefined();
+    // The row of the others is there: they are all of them.
+    expect(said(data({ ...cut, restRow: 1 }, all("0.16", RATE)))).toMatchObject({ value: "0.16" });
+  });
+
+  it("of several is what they come to together, and before only with all of them", () => {
+    const one = { value: "1.5", base: "1" };
+    const other = { value: "2.25", base: "3" };
+    expect(wholesTogether([one, other])).toEqual({ value: 3.75, base: 4 });
+    expect(wholesTogether([one, { ...other, base: null }])).toEqual({ value: 3.75, base: null });
+    expect(wholesTogether([one])).toBe(one);
+    expect(wholesTogether([one, null])).toBeNull();
+    expect(wholesTogether([undefined, undefined])).toBeUndefined();
   });
 });

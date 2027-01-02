@@ -85,6 +85,39 @@ describe("what some of the rows are compared with", () => {
     ]);
   });
 
+  it("a day moved by weeks is called by its own date, whatever day of the month it is", () => {
+    const december = Array.from(
+      { length: 31 },
+      (_, at) => `2031-12-${String(at + 1).padStart(2, "0")}`,
+    );
+    const weeks = main(
+      ["2030-12-02", "2031-01-01"],
+      { kind: "shift", shift: { amount: 52, unit: "week" } },
+      ["2031-12-01", "2031-12-31"],
+    );
+    const whole = named("2 Dec 2030 – 1 Jan 2031", { whole: false });
+    const [name] = called(whole, one(30), weeks, december);
+    expect(name).toMatch(/1/);
+    expect(name).toMatch(/Jan/);
+    expect(name).toMatch(/2031/);
+    expect(name).not.toMatch(/Dec|2030/);
+    // The year before by the same day of the week, and a period of so many days: also by days.
+    for (const kind of ["previous_year", "previous_period"]) {
+      const given = main(["2030-12-02", "2031-01-01"], { kind }, ["2031-12-01", "2031-12-31"]);
+      expect(called(whole, one(30), given, december)[0]).toBe(name);
+    }
+  });
+
+  it("the end of a month goes with that of a shorter one: then it goes without dates", () => {
+    const given = main(
+      ["2031-02-28", "2031-03-30"],
+      { kind: "shift", shift: { amount: 1, unit: "month" } },
+      ["2031-03-31", "2031-04-30"],
+    );
+    const days = ["2031-03-31", "2031-04-01", "2031-04-02"];
+    expect(called(named("Feb"), one(2), given, days)).toEqual(["against.before", false]);
+  });
+
   it("without a way to know which day goes with each one, it goes without dates", () => {
     const weeks = main(["2030-01-02", "2031-01-01"], {
       kind: "shift",

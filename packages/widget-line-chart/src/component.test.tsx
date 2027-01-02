@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import LineChart, { linePlan, planWith } from "./component";
+import { widget } from "./index";
 import { readOptions as readAny } from "./options";
 
 type Language = "es" | "en";
@@ -458,5 +459,82 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
     expect(html({ comparedColor: "chart3", comparedStroke: "dashed" })).toContain(
       "border-dashed border-chart-3",
     );
+  });
+});
+describe("the figure of a rate by day, in its title (ADR 0426)", () => {
+  const DAY = { name: "day", type: "date", role: "dimension" } as const;
+  const rate = {
+    name: "late",
+    label: "Late",
+    type: "decimal",
+    role: "measure",
+    format: "percent",
+    decimals: 2,
+    divided: true,
+  } as const;
+  const compared = (values: readonly unknown[]) => ({
+    measures: ["late"],
+    values: values.map((value) => [value]),
+    against: { kind: "shift", shift: { amount: 52, unit: "week" } } as const,
+    periods: {
+      current: { from: "2026-12-29", to: "2026-12-31" },
+      comparison: { from: "2025-12-30", to: "2026-01-01" },
+      inProgress: false,
+    },
+  });
+  const days: WidgetResult = {
+    columns: [DAY, rate],
+    rows: [
+      ["2026-12-29", "0.15"],
+      ["2026-12-30", "0.17"],
+      ["2026-12-31", "0.1428"],
+    ],
+    slots: { axis: ["day"], values: ["late"] },
+    restRow: null,
+    rowsBeforeLimit: 3,
+    truncated: false,
+    comparison: compared(["0.16", "0.18", "0.0617"]),
+  };
+  /** Neither what its days add up to, nor their average, nor the last of them. */
+  const whole: WidgetResult = {
+    ...days,
+    columns: [rate],
+    rows: [["0.1599"]],
+    slots: { values: ["late"] },
+    rowsBeforeLimit: 1,
+    comparison: compared(["0.1623"]),
+  };
+  const title = (wholes: Record<string, WidgetResult | null>, headline = "total") =>
+    plain(render("en", { main: days, extra: {}, wholes }, { headline }));
+
+  it("is that of all the days, against all of the other period", () => {
+    const said = title({ whole });
+    expect(said).toContain("15,99");
+    expect(said).toContain("16,23");
+    // The last day against a holiday: the rate did not go up eight points.
+    expect(said).not.toMatch(/14,28|6,17|8,1/);
+  });
+
+  it("is not said if the source could not say it", () => {
+    expect(title({ whole: null })).not.toMatch(/14,28|15,99|6,17/);
+  });
+
+  it("with «The last value», it goes against its own day and not against all of the period", () => {
+    const said = title({ whole }, "last");
+    expect(said).toContain("14,28");
+    expect(said).toMatch(/6,17\D+1 ene 2026/);
+    expect(said).not.toMatch(/30 dic 2025|2025/);
+  });
+
+  it("is asked for only while the title says it", () => {
+    const needed = (options: object, values: readonly string[] = ["late"]) =>
+      widget.versions[6]?.says?.({ options, slots: { axis: ["day"], values } });
+    expect(needed({})).toEqual(["whole"]);
+    expect(needed({ headline: "none" })).toEqual([]);
+    expect(needed({ headline: "last" })).toEqual([]);
+    // Several lines at once have no figure over them; one at a time, each has its own.
+    expect(needed({}, ["late", "sold"])).toEqual([]);
+    expect(needed({ measures: "single", headline: "none" }, ["late", "sold"])).toEqual(["whole"]);
+    expect(needed({ styles: ["solid", "target"] }, ["late", "goal"])).toEqual(["whole"]);
   });
 });

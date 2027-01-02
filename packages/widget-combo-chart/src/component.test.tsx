@@ -96,12 +96,13 @@ function render(
   options: unknown = {},
   problems: string[] = [],
   interactions?: WidgetInteractions,
+  wholes?: Record<string, WidgetResult | null>,
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "combo-chart",
     options,
-    data: data && { main: data, extra: {} },
+    data: data && { main: data, extra: {}, ...(wholes ? { wholes } : {}) },
     locale: language,
     format: {
       environment: { locale: language, timeZone: "UTC", currency: "EUR", weekStart: 1 },
@@ -332,5 +333,32 @@ describe("several bars looked at as one total (ADR 0403)", () => {
     ] as const) {
       expect(canTotal(column(aggs)?.column)).toBe(false);
     }
+  });
+});
+
+describe("what each measure is over all the dates (ADR 0426)", () => {
+  const whole: WidgetResult = {
+    ...dated,
+    columns: dated.columns.slice(1),
+    rows: [[470, "0.416", null]],
+    slots: { bars: ["loans"], lines: ["late"], projection: ["plan"] },
+    rowsBeforeLimit: 1,
+  };
+  const said = (wholes?: Record<string, WidgetResult | null>) =>
+    plain(render("en", dated, { figures: "axis" }, [], undefined, wholes));
+
+  it("is the sum of the bars, and of the line what its source says: not its last day", () => {
+    expect(said({ whole })).toContain("Late, Jan 6 – 9 41.6%");
+    expect(said({ whole })).toContain("Loans, Jan 6 – 9 470");
+    expect(said({ whole: null })).not.toMatch(/Late, /);
+    // Nobody could ask it: the last one, with its date.
+    expect(said()).toMatch(/Late, Jan 8 30%/);
+  });
+
+  it("is asked for only while something is said large", () => {
+    const needed = (options: object) => widget.versions[4]?.says?.({ options, slots: dated.slots });
+    expect(needed({})).toEqual(["whole"]);
+    expect(needed({ headline: "lines" })).toEqual(["whole"]);
+    expect(needed({ headline: "none" })).toEqual([]);
   });
 });

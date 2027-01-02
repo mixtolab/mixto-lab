@@ -3528,6 +3528,7 @@
       "difference": "Difference",
       "projection": "Projection",
       "total": "total",
+      "overall": "overall",
       "headline": "{name}, {when}",
       "inPeriod": "{value} in {name}",
       "against": {

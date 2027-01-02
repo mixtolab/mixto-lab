@@ -50,6 +50,7 @@ import {
   seriesOption,
   seriesPick,
 } from "@mixto/widgets-kit/series";
+import { wholeFigure, wholesTogether } from "@mixto/widgets-kit/wholes";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { readOptions } from "./options";
@@ -345,7 +346,7 @@ export default function ComboChart({
   const selection = pointSelection(interactions);
   // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  if (!main || !read || !shown) return null;
+  if (!data || !main || !read || !shown) return null;
   const { parts, dated, bars, line, keys, relation, period } = read;
   const all = [...parts.bars, ...parts.lines];
   if (all.length === 0) {
@@ -355,7 +356,11 @@ export default function ComboChart({
   const names = namesIn(main, keys, restName, write, environment);
   const last = Math.max(0, main.rows.length - 1);
   const span = spanIn(keys, { from: 0, to: last }, write, environment) ?? f("total");
-  const sayer: Sayer = { main, dated, chosen, names, span, write, t, shared };
+  const whole: Sayer["whole"] = ({ part, contrast }) =>
+    wholesTogether(
+      (part ? [part] : parts.bars).map((one) => wholeFigure(data, "whole", one, contrast)),
+    );
+  const sayer: Sayer = { main, dated, chosen, names, span, whole, write, t, shared };
   const wholeName = chosen.leftAxes.valueTitle || f("sum");
   const barsName = bars?.part?.name ?? wholeName;
   const large = (which: "bars" | "lines") =>

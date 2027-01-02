@@ -8,6 +8,7 @@ import {
   type SharedTranslate,
   type Summary,
   summaryOf,
+  type WholeFigure,
 } from "@mixto/widgets-kit/figures";
 import { type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
 import { oneForm, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
@@ -57,20 +58,27 @@ const alone = ({ values }: Measure, contrast: Contrast | null, row: number): Sum
 };
 
 /**
- * What sums up a measure: all of it if it adds up, and if not the last one over dates and the
- * highest one over names, where the last one is only the one that was written last.
+ * What sums up a measure: over dates all of it, as its rows or its source say (ADR 0426), or the last
+ * one if nobody could ask it. Over names, the bars if they add up, and if not the highest one: the
+ * last is only the one that was written last.
  */
 function sumUp(
   { own, contrast }: Main,
-  { dated, whole, rest }: { dated: boolean; whole: boolean; rest: number | null },
+  {
+    dated,
+    bars,
+    rest,
+    whole,
+  }: {
+    dated: boolean;
+    bars: boolean;
+    rest: number | null;
+    whole: WholeFigure | null | undefined;
+  },
 ): { summary: Summary; how: "total" | "last" | "highest" } | null {
-  if (whole && canTotal(own.column)) {
-    const summary = summaryOf(own, contrast, "total");
-    return summary && { summary, how: "total" };
-  }
-  if (dated) {
-    const summary = summaryOf(own, contrast, "last");
-    return summary && { summary, how: "last" };
+  if (dated || (bars && canTotal(own.column))) {
+    const summary = summaryOf(own, contrast, "total", whole);
+    return summary && { summary, how: summary.row === null ? "total" : "last" };
   }
   const row = highestOf(own, rest);
   return row === null ? null : { summary: alone(own, contrast, row), how: "highest" };
@@ -83,6 +91,8 @@ export interface Sayer {
   readonly names: readonly string[];
   /** From when to when all of it goes, or that it is all of it. */
   readonly span: string;
+  /** What the source says of a measure in all the rows. */
+  readonly whole: (one: Main) => WholeFigure | null | undefined;
   readonly write: Writers;
   readonly t: ComboTranslate;
   readonly shared: SharedTranslate;
@@ -94,9 +104,14 @@ export function sayMain(
   name: string,
   which: "bars" | "lines",
   open: boolean,
-  { main, dated, chosen, names, span, write, t, shared }: Sayer,
+  { main, dated, chosen, names, span, whole, write, t, shared }: Sayer,
 ): SaidSummary | null {
-  const found = sumUp(one, { dated, whole: which === "bars", rest: main.restRow });
+  const found = sumUp(one, {
+    dated,
+    bars: which === "bars",
+    rest: main.restRow,
+    whole: whole(one),
+  });
   if (!found) return null;
   const { summary, how } = found;
   const at = summary.row === null ? "" : (names[summary.row] ?? "");

@@ -54,6 +54,7 @@ import {
   seriesPick,
   tellApart,
 } from "@mixto/widgets-kit/series";
+import { wholeFigure } from "@mixto/widgets-kit/wholes";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
@@ -347,7 +348,7 @@ export default function LineChart({
   const onPick = main && drawn ? seriesPick(selection, seriesFields(main, drawn)) : undefined;
   // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
-  if (!main || !plan || !seen || !keys) return null;
+  if (!data || !main || !plan || !seen || !keys) return null;
   if (plan.series.length === 0) {
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
@@ -379,7 +380,7 @@ export default function LineChart({
   /** What sums up a line, written: its figure, what it is compared with and the change. */
   const say = (part: SeriesPart, contrast: Contrast | null): SaidSummary | null => {
     const own = measureOf(main, part.slot, part.position);
-    const summary = summaryOf(own, contrast, how);
+    const summary = summaryOf(own, contrast, how, wholeFigure(data, "whole", part, contrast));
     if (!summary) return null;
     return saySummary({
       name: part.name,

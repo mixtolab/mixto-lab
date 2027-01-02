@@ -193,6 +193,15 @@ export interface DataDeclaration {
 
 export type WholesDeclaration = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
+/** A whole a widget needs as its options are. */
+export interface NeededWhole {
+  /** How many fields of each slot still cut it; `{}`, the whole of everything. */
+  readonly cuts: Readonly<Record<string, number>>;
+  /** It is a figure of the title, and not the whole of some parts (`WidgetVersion.says`). */
+  readonly said?: true | undefined;
+}
+export type NeededWholes = Readonly<Record<string, NeededWhole>>;
+
 /** An event the widget emits: `interactions[].on` names it. */
 export interface EventDeclaration {
   readonly label: LocalizedText;
@@ -295,6 +304,13 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    * while that holds. The viewer does not run it: the component says in its cell what fails.
    */
   readonly check?: ((input: WidgetRuleInput) => readonly WidgetRuleProblem[]) | undefined;
+  /**
+   * The wholes (`data.wholes`) its title says, with those options and those fields (ADR 0426). The
+   * title is one figure and not the whole of some parts: each one is asked for only while it is said,
+   * and only when the rows cannot give it. Without this, its wholes are those of its parts. It does
+   * not go in the frozen copy: the document it admits is the same.
+   */
+  readonly says?: ((input: WidgetRuleInput) => readonly string[]) | undefined;
 }
 
 export interface WidgetRuleInput {
@@ -637,6 +653,9 @@ const versionSchema = z.strictObject({
   panel: panelSchema.optional(),
   check: z
     .custom<NonNullable<WidgetVersion["check"]>>((value) => typeof value === "function")
+    .optional(),
+  says: z
+    .custom<NonNullable<WidgetVersion["says"]>>((value) => typeof value === "function")
     .optional(),
 });
 
@@ -2296,12 +2315,13 @@ export function copyWidgetDefinition<Component>(
   for (const [n, { declaration, optionRules }] of reviewed.versions) {
     const rules = deepFreeze(jsonCopy(optionRules));
     validators.set(n, optionSchemaFromRules(rules));
-    // `check` is code, like the conversions: it is kept as it is.
-    const { check, ...declared } = declaration;
+    // `check` and `says` are code, like the conversions: they are kept as they are.
+    const { check, says, ...declared } = declaration;
     const data = deepFreeze(structuredClone(declared));
     versions[n] = Object.freeze({
       ...data,
       ...(check ? { check } : {}),
+      ...(says ? { says } : {}),
       get options() {
         return optionSchemaFromRules(rules);
       },

@@ -25,8 +25,10 @@ import {
 import type { FormatEnvironment, FormatReason } from "@mixto/core/format";
 import {
   areasOf,
+  type NeededWholes,
   type WholesDeclaration,
   type WidgetCategory,
+  type WidgetRuleInput,
   type WidgetVersion,
 } from "./manifest";
 import {
@@ -375,7 +377,7 @@ export type PreparedWidget =
       /** Its options ask for a cell without a card (`plainWhen`, ADR 0311). */
       readonly plain?: boolean | undefined;
       /** The wholes its type may need from the source (ADR 0403). */
-      readonly wholes?: WholesDeclaration | undefined;
+      readonly wholes?: NeededWholes | undefined;
       /** The controls of the page set right over it fit in its bar (`controlsBeside`, ADR 0421). */
       readonly controlsBeside?: true | undefined;
     }
@@ -516,23 +518,44 @@ function worthIn(options: unknown, path: string): unknown {
   return (Array.isArray(worth) ? worth : []).map((one) => (isRecord(one) ? one[key] : undefined));
 }
 
+/** What the title says. If its type could not tell, all of them: a figure too many hides nothing. */
+function saidBy(
+  says: NonNullable<WidgetVersion["says"]>,
+  input: WidgetRuleInput,
+  wholes: WholesDeclaration,
+): readonly string[] {
+  try {
+    return says(input);
+  } catch {
+    return Object.keys(wholes);
+  }
+}
+
 /**
  * The wholes a widget may need. One called like a shape its panel asks for is that same figure: it is
- * needed while the same holds, and a total that is not shown is not asked for (ADR 0463).
+ * needed while the same holds, and a total that is not shown is not asked for (ADR 0463). Nor is one
+ * of the title while the title does not say it (ADR 0426).
  */
 function wholesOf(
-  { data, panel }: WidgetVersion,
+  { data, panel, says }: WidgetVersion,
   widget: PageWidget,
   options: unknown,
-): { wholes?: WholesDeclaration } {
-  const { compare } = widget.modelData ?? widget.data ?? {};
+): { wholes?: NeededWholes } {
+  const { compare, slots = {} } = widget.modelData ?? widget.data ?? {};
+  const said = says && saidBy(says, { options, slots }, data?.wholes ?? {});
   const needed = Object.entries(data?.wholes ?? {}).filter(([name]) => {
+    if (said && !said.includes(name)) return false;
     const asks = panel?.asks ?? {};
     return conditionsOf(Object.hasOwn(asks, name) ? asks[name]?.when : undefined).every((one) =>
       conditionHolds(one, (path) => worthIn(options, path), { compared: compare !== undefined }),
     );
   });
-  return needed.length === 0 ? {} : { wholes: Object.fromEntries(needed) };
+  if (needed.length === 0) return {};
+  return {
+    wholes: Object.fromEntries(
+      needed.map(([name, cuts]) => [name, { cuts, ...(said ? { said: true as const } : {}) }]),
+    ),
+  };
 }
 
 /** Whether what was chosen in its options asks for a cell without a card (ADR 0311). */

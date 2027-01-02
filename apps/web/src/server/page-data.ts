@@ -73,7 +73,7 @@ import {
   type ShapedResult,
   type ShapeRequest,
 } from "@mixto/query";
-import type { WholesDeclaration, WidgetColumn, WidgetResult } from "@mixto/widgets";
+import type { NeededWholes, WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -348,7 +348,7 @@ export function optionFields(options: unknown): string[] {
 export function dataFingerprint(
   page: Page,
   widget: PageWidget,
-  wholes?: WholesDeclaration | undefined,
+  wholes?: NeededWholes | undefined,
 ): string {
   const { data, modelData } = widget;
   const asked = canonical([
@@ -631,7 +631,7 @@ interface ModelAsk {
   readonly chosen: ReadonlyMap<string, string>;
   readonly apart?: ComparedApart | undefined;
   /** What its rows may not give added up (ADR 0403): which ones, the published model says. */
-  readonly wholes?: WholesDeclaration | undefined;
+  readonly wholes?: NeededWholes | undefined;
 }
 
 type ModelWidgetQuestion = Readonly<Record<string, unknown>> &

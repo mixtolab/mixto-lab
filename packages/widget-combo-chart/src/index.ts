@@ -53,6 +53,7 @@ import {
   LAYOUTS,
   LINE_HEIGHTS,
   LINE_STARTS,
+  readOptions,
 } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
@@ -214,7 +215,9 @@ const v4: WidgetVersion = {
     tablet: { min: SERIES_SIZE.tablet.min, recommended: { w: 8, h: 5 } },
     desktop: { min: SERIES_SIZE.desktop.min, recommended: { w: 6, h: 5 } },
   },
-  data: { ...v1.data, compare: true } as WidgetVersion["data"],
+  // What a rate or an average is in all the period, its source says (ADR 0426).
+  data: { ...v1.data, compare: true, wholes: { whole: {} } } as WidgetVersion["data"],
+  says: ({ options }) => (readOptions(options).headline === "none" ? [] : ["whole"]),
   options: OPTIONS_V3.extend({
     barColors: COLORS,
     lineColors: COLORS,

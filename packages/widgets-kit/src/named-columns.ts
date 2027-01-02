@@ -5,7 +5,7 @@
  */
 import { calendarWriter } from "@mixto/core/calendar";
 import type { WrittenIn } from "@mixto/core/format";
-import { addMonths } from "@mixto/ui";
+import { addDays, addMonths } from "@mixto/ui";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { type ColumnGroup, canGather, dayByDay } from "./columns";
 import { periodName, type WriteAgainst } from "./compared-name";
@@ -122,6 +122,34 @@ function monthsBetween(from: string, to: string): number | null {
   return months(to) - months(from);
 }
 
+type Periods = Extract<NonNullable<WidgetResult["comparison"]>, { periods: unknown }>["periods"];
+type Against = Extract<NonNullable<WidgetResult["comparison"]>, { against: unknown }>["against"];
+
+const daysFrom = (before: string, now: string) =>
+  Math.round((Date.parse(`${now}T00:00:00Z`) - Date.parse(`${before}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * Which day goes with each one in the other period: so many months before, or so many days if it goes
+ * by days or by weeks. `null` if it cannot be known: the days of an own calendar are not all as far
+ * from theirs, and a month is not so many weeks before another.
+ */
+function dayBefore(
+  periods: Periods,
+  { kind, shift }: Against,
+  daily: boolean,
+): ((day: string) => string) | null {
+  const [now, before] = [periods?.current, periods?.comparison];
+  if (!now || !before || kind === "calendar") return null;
+  const months = monthsBetween(before.from, now.from);
+  const byWeeks = shift?.unit === "week" || shift?.unit === "day";
+  if (months !== null && !byWeeks) return (day) => addMonths(day, -months);
+  const days = daysFrom(before.from, now.from);
+  // By months, the end of one goes with that of a shorter one and not all are as far; by the same day
+  // of the week, they are.
+  const byDays = byWeeks || kind === "previous_period" || days % 7 === 0;
+  return daily && byDays ? (day) => addDays(day, -days) : null;
+}
+
 /**
  * What some of the rows are compared with. The name of the whole period is not theirs: what goes
  * beside «December 2026» is «December 2025», and not «2025», which is the twelve of them. Without a
@@ -148,12 +176,9 @@ export function contrastIn<C extends Contrast>(
   if (group === null || !contrast.dated) return contrast;
   if (group.from === 0 && group.to === axis.values.length - 1) return contrast;
   if (comparison === undefined || "failed" in comparison) return contrast;
-  const now = comparison.periods?.current.from;
-  const before = comparison.periods?.comparison?.from;
-  // The days of an own calendar are not all as far from theirs.
-  const fixed = comparison.against.kind !== "calendar";
-  const months = now && before && fixed ? monthsBetween(before, now) : null;
-  const then = months === null ? null : stretchIn(axis, group, (day) => addMonths(day, -months));
+  const daily = startsOf(axis.values) === null;
+  const back = dayBefore(comparison.periods, comparison.against, daily);
+  const then = back && stretchIn(axis, group, back);
   if (then) {
     // With its year: beside the figure of now, the same day of two years would read the same.
     const { text, whole } = periodText(then, writtenIn);

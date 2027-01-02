@@ -123,6 +123,35 @@ describe("what sums up a line", () => {
     });
   });
 
+  it("is what the source says of everything, when its rows do not give it (ADR 0426)", () => {
+    const rate = { column: averaged("a"), values: ["0.10", "0.20", "0.14"] };
+    const before = { column: averaged("a"), values: ["0.30", "0.18", "0.06"] };
+    const whole = { value: "0.16", base: "0.17" };
+    expect(summaryOf(rate, before, "total", whole)).toEqual({
+      value: "0.16",
+      row: null,
+      pair: { value: "0.16", base: "0.17" },
+      partial: false,
+    });
+    expect(summaryOf(rate, null, "total", whole)?.pair).toBeNull();
+    // It could not say it: nothing goes in its place.
+    expect(summaryOf(rate, before, "total", null)).toBeNull();
+    // Who asks for the last one is given the last one, and a sum is still that of its rows.
+    expect(summaryOf(rate, before, "last", whole)?.value).toBe("0.14");
+    const sold = { column: summed("a"), values: [10, 20] };
+    expect(summaryOf(sold, null, "total", { value: 99, base: null })?.value).toBe(30);
+  });
+
+  it("is the highest or the lowest of its rows, and not the last of them", () => {
+    const most = { column: { ...summed("a"), agg: "max" as const }, values: [10, 40, 20] };
+    const before = { column: { ...summed("a"), agg: "max" as const }, values: [30, 5, 5] };
+    expect(summaryOf(most, before, "total")).toMatchObject({
+      value: 40,
+      row: null,
+      pair: { value: 40, base: 30 },
+    });
+  });
+
   it("is nothing without values", () => {
     expect(summaryOf({ column: summed("a"), values: [null, null] }, null, "total")).toBeNull();
     expect(summaryOf({ column: summed("a"), values: [] }, null, "last")).toBeNull();

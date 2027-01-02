@@ -53,6 +53,7 @@ import {
   ORDERS,
   REST_LOOKS,
   ROWS,
+  readOptions,
   SHADED_DAYS,
 } from "./options";
 
@@ -144,7 +145,14 @@ const PLOT = { option: "figures", is: "axis", or: STANDING } as const;
 const v3: WidgetVersion = {
   ...v2,
   size: FIGURES_SIZE,
-  data: { ...v1.data, compare: true },
+  // What a rate or an average is in all the rows, its source says (ADR 0426).
+  data: { ...v1.data, compare: true, wholes: { whole: {} } },
+  says: ({ options }) => {
+    const { headline, stacked, showParts } = readOptions(options);
+    // The list of the parts says what each one is, whatever goes over it.
+    const listed = stacked && showParts && headline !== "last";
+    return headline === "total" || listed ? ["whole"] : [];
+  },
   options: OPTIONS_V2.extend({
     styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
     colors: COLORS,

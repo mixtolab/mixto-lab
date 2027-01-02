@@ -131,7 +131,10 @@ describe("what the bars are painted against", () => {
       const names = { period, color, reference: "reference" };
       const comparable = write.comparable;
       const [what] = contrastsIn(compared, [first], first.own, [], [], comparable, names);
-      return { what, said: sayRows("sold", first.own, what ?? null, null, sayer({}, true)) };
+      return {
+        what,
+        said: sayRows("sold", first.own, [first], what ?? null, null, sayer({}, true)),
+      };
     };
     const { what, said } = against("chart5");
     expect(what).toMatchObject({ kind: "compared", color: "chart5", values: ["9", "9", "9"] });
@@ -304,15 +307,16 @@ const sayer = (options: object, dated: boolean): Sayer => ({
   when: (range) => (range === null ? "" : `${range.from}-${range.to}`),
   against: (contrast) => contrast,
   dated,
+  whole: () => undefined,
 });
 
 describe("what is said over some bars", () => {
   it("is of all of them, or only of those that were chosen", () => {
     const { contrast } = read(months, { styles: ["solid", "target"] });
     const own = measureOf(months, "values", 0);
-    const all = sayRows("Sold", own, contrast, null, sayer({}, true));
+    const all = sayRows("Sold", own, [], contrast, null, sayer({}, true));
     expect(all?.value).toBe(22);
-    const chosen = sayRows("Sold", own, contrast, { from: 1, to: 1 }, sayer({}, true));
+    const chosen = sayRows("Sold", own, [], contrast, { from: 1, to: 1 }, sayer({}, true));
     expect(chosen?.value).toBe(5);
     expect(within(own, { from: 1, to: 2 }).values).toEqual([5, 7]);
   });
@@ -324,11 +328,11 @@ describe("what is said over some bars", () => {
     );
     const own = measureOf(months, "values", 0);
     expect(contrast?.kind).toBe("limit");
-    expect(JSON.stringify(sayRows("Sold", own, contrast, null, sayer({}, true)))).not.toContain(
+    expect(JSON.stringify(sayRows("Sold", own, [], contrast, null, sayer({}, true)))).not.toContain(
       "Least",
     );
     expect(
-      JSON.stringify(sayRows("Sold", own, contrast, { from: 0, to: 0 }, sayer({}, true))),
+      JSON.stringify(sayRows("Sold", own, [], contrast, { from: 0, to: 0 }, sayer({}, true))),
     ).toContain("Least");
   });
 });

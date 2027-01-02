@@ -18,7 +18,6 @@ import {
   type ColumnDays,
   type ColumnGroup,
   canGather,
-  canTotal,
   dayByDay,
   decimalsIn,
   fitGroups,
@@ -157,15 +156,33 @@ export interface Summary {
   readonly partial: boolean;
 }
 
-/** The total of a line, or its last value when it has none: an average is not added up. */
+/** What the source says of everything, and the same of what it is compared with (ADR 0426). */
+export interface WholeFigure {
+  readonly value: unknown;
+  readonly base: unknown;
+}
+
+/**
+ * The figure of a whole measure: what its rows add up to, or the lowest or the highest of them. When
+ * they do not give it, the one the source said (`whole`) and no other: `null`, it could not say it.
+ * With `undefined` nobody could ask it, and the last value goes with its date.
+ */
 export function summaryOf(
   { column, values }: Measure,
   contrast: Measure | null,
   how: "total" | "last",
+  whole?: WholeFigure | null,
 ): Summary | null {
   const last = values.findLastIndex((value) => toNumber(value) !== null);
   if (last < 0) return null;
-  if (how === "last" || !canTotal(column)) {
+  const gathers = canGather(column);
+  if (how === "total" && !gathers && whole !== undefined) {
+    if (whole === null || toNumber(whole.value) === null) return null;
+    const { value, base } = whole;
+    const known = contrast !== null && toNumber(base) !== null;
+    return { value, row: null, pair: known ? { value, base } : null, partial: false };
+  }
+  if (how === "last" || !gathers) {
     const base = contrast?.values[last];
     const known = contrast !== null && toNumber(base) !== null;
     return {

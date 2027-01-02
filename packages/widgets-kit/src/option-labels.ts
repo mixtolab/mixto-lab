@@ -45,7 +45,7 @@ export const GOOD_WHEN_VALUE_LABELS = {
 /** What is said large over a chart (`HEADLINES`). */
 export const HEADLINE_VALUE_LABELS = {
   none: t("Ninguna", "None"),
-  total: t("Total, o el último valor si no se suma", "Total, or the last value if not added up"),
+  total: t("Todo junto", "Everything together"),
   last: t("Último valor", "Last value"),
 } as const satisfies Record<Headline, LocalizedText>;
 
