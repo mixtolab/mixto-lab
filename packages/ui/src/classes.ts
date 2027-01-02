@@ -20,10 +20,11 @@ export type ControlSize = "default" | "small";
 const answers = "transition-[color,background-color,border-color,box-shadow,opacity,scale]";
 const pressed = "motion-safe:not-disabled:not-aria-disabled:active:scale-97";
 
-// Without `whitespace-nowrap`: a long text (a name coming from the data) breaks rather than stick
-// out of the button and the screen.
+// The text of a button takes one line: it has the height of one, and a second would stick out of it.
+// Beside a field, the field is what gives way. A name that comes from the data goes in its own
+// `<span className="min-w-0 truncate">`, so that a long one is cut where the button ends.
 const buttonBase = cn(
-  "inline-flex items-center justify-center gap-1.5 rounded-theme font-emphasis disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+  "inline-flex max-w-full items-center justify-center gap-1.5 rounded-theme whitespace-nowrap font-emphasis disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
   answers,
   pressed,
 );
@@ -89,7 +90,7 @@ export const selectClass = cn(
  */
 export function chipClass(active = false, size: ControlSize = "small"): string {
   return cn(
-    "inline-flex max-w-full items-center gap-1.5 rounded-theme border disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex max-w-full items-center gap-1.5 rounded-theme border whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50",
     answers,
     pressed,
     size === "small" ? "h-control-small px-2 text-caption" : "h-control px-2.5 text-support",

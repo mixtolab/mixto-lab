@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { AppDataState } from "@/components/states/app-data-state";
+import { FOOT_LOOK, InFoot } from "@/components/workbench/foot";
 import { createComponentLoader } from "@/lib/component-loader";
 import { useWidgetFormat } from "@/lib/use-widget-format";
 import {
@@ -39,7 +40,7 @@ import { PageBar } from "./page-bar";
 import { PreviewNotes } from "./preview-notes";
 import { usePageOpen } from "./use-page-open";
 import { usePageStatus } from "./use-page-status";
-import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
+import { ResetValues, useVariableUrl, VariableNotices } from "./variable-bar";
 import { type CellEditing, type ViewComponent, WidgetCell } from "./widget-cell";
 
 /** The maximum width of the page: a theme size, never a measurement. */
@@ -264,6 +265,7 @@ export function PageViewer({
 
   const published = !bare && pagesPath === undefined;
   const inEditor = editing !== undefined;
+  const notices = bare ? null : <VariableNotices page={page} url={url} withReset={inEditor} />;
   const content = (
     <>
       {bare ? null : published ? (
@@ -288,8 +290,12 @@ export function PageViewer({
           )}
         </header>
       )}
-      {pagesPath === undefined ? null : previewNotes?.(data, environment.timeZone)}
-      {bare ? null : <VariableBar page={page} url={url} withReset={inEditor || status === null} />}
+      {inEditor ? (
+        <InFoot>
+          {notices}
+          {bare ? null : previewNotes?.(data, environment.timeZone)}
+        </InFoot>
+      ) : null}
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />
       ) : (
@@ -318,6 +324,7 @@ export function PageViewer({
         {content}
         {after}
       </div>
+      <div className={FOOT_LOOK}>{notices}</div>
     </article>
   );
 }

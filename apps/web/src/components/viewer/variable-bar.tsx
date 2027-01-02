@@ -13,7 +13,6 @@ import type { PageVariableValue } from "@mixto/core";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { buttonSecondary } from "@/components/forms/classes";
 import type { ViewPage, ViewVariable } from "@/lib/viewer/model";
 import { createPendingValues } from "@/lib/viewer/pending-values";
 import { createPreferenceSaver, sendPreference } from "@/lib/viewer/preference-saver";
@@ -242,10 +241,11 @@ export function ResetValues({ page, url }: { page: ViewPage; url: VariableUrl })
 }
 
 /**
- * The notices about the variables. `withReset`: also the return to the page values, on a page
- * without the line that carries it.
+ * The notices about the variables: a line for the foot of the screen, where it comes up without
+ * moving what was just touched (ADR 0427). `withReset`: also the return to the page values, where no
+ * line above says the period.
  */
-export function VariableBar({
+export function VariableNotices({
   page,
   url,
   withReset,
@@ -268,22 +268,18 @@ export function VariableBar({
   const back = withReset && isChanged(page);
   if (notices.length === 0 && !back) return null;
   return (
-    <div data-mx-variables="" className="flex flex-wrap items-center gap-3">
+    <div
+      data-mx-variables=""
+      className={`flex min-h-control shrink-0 flex-wrap items-center gap-x-3 gap-y-1 py-1 text-body ${withReset ? "px-3" : "px-4 md:px-5"}`}
+    >
       {notices.length === 0 ? null : (
-        <div
-          role="status"
-          className="flex w-full flex-col gap-1 rounded-theme border bg-muted p-card"
-        >
+        <div role="status" className="flex min-w-0 flex-1 basis-60 flex-col">
           {notices.map((text) => (
             <p key={text}>{text}</p>
           ))}
         </div>
       )}
-      {back ? (
-        <button type="button" className={buttonSecondary} onClick={url.reset}>
-          {t("reset")}
-        </button>
-      ) : null}
+      {back ? <ResetValues page={page} url={url} /> : null}
     </div>
   );
 }

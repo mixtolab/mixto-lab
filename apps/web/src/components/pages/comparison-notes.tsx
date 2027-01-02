@@ -120,9 +120,9 @@ export function ComparisonNotes({
           return (
             <div
               key={JSON.stringify([widget.id, extra])}
-              className="flex flex-wrap items-center gap-2 rounded-theme border bg-card p-3 text-body"
+              className="flex min-h-control shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-body"
             >
-              <p className="min-w-0 flex-1" role="note">
+              <p className="min-w-0 flex-1 basis-60" role="note">
                 {t("weeklyHint", { name })}
               </p>
               <select

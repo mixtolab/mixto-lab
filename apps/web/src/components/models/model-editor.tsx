@@ -8,13 +8,14 @@
  */
 import type { DataModelRelation } from "@mixto/core/data-model";
 import { printFormula } from "@mixto/core/formula";
-import { iconButtonClass, Notice } from "@mixto/ui";
+import { iconButtonClass } from "@mixto/ui";
 import type { WidgetFormatEnvironment } from "@mixto/widgets";
 import { CalendarDays, History, Lock, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useMemo, useState } from "react";
 import { AskData, type Wanted } from "@/components/data-requests/ask-data";
 import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
+import { FootNotice, InFoot } from "@/components/workbench/foot";
 import { SidePanel } from "@/components/workbench/side-panel";
 import { Strip } from "@/components/workbench/strip";
 import { UndoTools, useUndoKeys } from "@/components/workbench/undo-tools";
@@ -699,6 +700,17 @@ export function ModelEditor({
     return shown === undefined ? "" : t("joined", joinTitles(map, shown));
   };
   const { message } = draft;
+  const messageText = (said: NonNullable<typeof message>) =>
+    said.tone === "danger"
+      ? failureText(said)
+      : said.key === "draftSaved"
+        ? words(said.key)
+        : words(said.key, { number: said.number });
+  // The state in the bar already says it: it is only heard.
+  const done =
+    message?.tone === "success" && (message.key === "draftSaved" || message.key === "publishedNow")
+      ? messageText(message)
+      : null;
   const empty = tables.length === 0;
 
   return (
@@ -738,6 +750,7 @@ export function ModelEditor({
                 ) : null}
               </>
             }
+            said={done}
             tools={
               canEdit ? (
                 <span className="flex">
@@ -867,51 +880,43 @@ export function ModelEditor({
         side={panel()}
       >
         <div className="flex min-h-0 flex-col lg:h-full">
-          {message === null && note === null ? null : (
-            <div className="p-3">
-              {message === null ? (
-                <Notice
-                  tone="info"
-                  toneLabel={words("note")}
-                  title={note ?? ""}
-                  dismissLabel={words("dismiss")}
-                  onDismiss={() => setNote(null)}
-                />
-              ) : (
-                <Notice
-                  tone={message.tone}
-                  toneLabel={words(message.tone === "success" ? "ok" : "error")}
-                  title={
-                    message.tone === "danger"
-                      ? failureText(message)
-                      : message.key === "draftSaved"
-                        ? words(message.key)
-                        : words(message.key, { number: message.number })
-                  }
-                  dismissLabel={words("dismiss")}
-                  onDismiss={draft.dismiss}
-                  action={
-                    message.tone === "danger" && message.reason === "stale_draft" ? (
-                      <button
-                        type="button"
-                        className={buttonSecondary}
-                        onClick={() => window.location.reload()}
-                      >
-                        {words("reload")}
-                      </button>
-                    ) : undefined
-                  }
-                />
-              )}
-            </div>
-          )}
-          <ModelProblems
-            model={seen}
-            problems={problems}
-            tableName={(name) => tableOf(name)?.title ?? name}
-            onChoose={choose}
-          />
-          <ReadConfirm desk={desk} waiting={figures.waiting} />
+          <InFoot>
+            {note === null || message !== null ? null : (
+              <FootNotice
+                toneLabel={words("note")}
+                title={note}
+                dismissLabel={words("dismiss")}
+                onDismiss={() => setNote(null)}
+              />
+            )}
+            {message === null || done !== null ? null : (
+              <FootNotice
+                tone={message.tone}
+                toneLabel={words(message.tone === "success" ? "ok" : "error")}
+                title={messageText(message)}
+                dismissLabel={words("dismiss")}
+                onDismiss={draft.dismiss}
+                action={
+                  message.tone === "danger" && message.reason === "stale_draft" ? (
+                    <button
+                      type="button"
+                      className={buttonSecondary}
+                      onClick={() => window.location.reload()}
+                    >
+                      {words("reload")}
+                    </button>
+                  ) : undefined
+                }
+              />
+            )}
+            <ModelProblems
+              model={seen}
+              problems={problems}
+              tableName={(name) => tableOf(name)?.title ?? name}
+              onChoose={choose}
+            />
+            <ReadConfirm desk={desk} waiting={figures.waiting} />
+          </InFoot>
           {tested === null ? null : (
             <section
               aria-label={t("test")}

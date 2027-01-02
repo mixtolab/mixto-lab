@@ -9,7 +9,6 @@
  */
 import { breakpointScale, type PageBreakpoint, sameJson } from "@mixto/core";
 import { writtenNumbers } from "@mixto/core/format";
-import { Notice } from "@mixto/ui";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -19,6 +18,7 @@ import { AskData, type Wanted } from "@/components/data-requests/ask-data";
 import { buttonSecondary } from "@/components/forms/classes";
 import { Panel } from "@/components/panel";
 import { PreviewNotes } from "@/components/viewer/preview-notes";
+import { FootNotice, InFoot } from "@/components/workbench/foot";
 import { Segmented } from "@/components/workbench/segmented";
 import { SidePanel } from "@/components/workbench/side-panel";
 import { useUndoKeys } from "@/components/workbench/undo-tools";
@@ -128,8 +128,8 @@ interface Message {
   readonly tone: "status" | "alert";
   readonly text: string;
   readonly reload?: boolean;
-  /** Whoever causes it may be further down the page: it is brought into view. */
-  readonly reveal?: boolean;
+  /** It went well and the bar does not show it: it is read at the foot. */
+  readonly foot?: boolean;
   /**
    * The document a notice that something went well is about: on continuing to write, it goes away.
    */
@@ -239,7 +239,6 @@ export function PageEditor({
   /** The widget whose settings are open. */
   const [selected, setSelected] = useState<string | null>(null);
   const previewArea = useRef<HTMLDivElement>(null);
-  const noticeArea = useRef<HTMLDivElement>(null);
   /** The draft of this open editor. */
   const draftId = useRef("");
   const ownDraft = useCallback(() => {
@@ -718,13 +717,6 @@ export function PageEditor({
     [sources.widgets, write, arrangeText],
   );
 
-  // A failure is said at the top: whoever is further down the page has to see it.
-  useEffect(() => {
-    if (notice?.tone === "alert" || notice?.reveal) {
-      noticeArea.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [notice]);
-
   const publish = useCallback(
     (versionId: string, baseNumber?: number) => {
       void run("publish", async () => {
@@ -756,7 +748,7 @@ export function PageEditor({
         tone: "status",
         text: t(key, { number: version.number }),
         about: written,
-        reveal: true,
+        foot: true,
       });
     });
   };
@@ -853,19 +845,19 @@ export function PageEditor({
   };
 
   const notices = (
-    <div className="flex flex-col gap-3 not-has-[>:not(:empty)]:hidden">
-      <div ref={noticeArea} className="scroll-mt-20 empty:hidden">
-        {shown === null ? null : (
-          <Notice
-            tone={shown.tone === "alert" ? "danger" : "success"}
-            toneLabel={t(shown.tone === "alert" ? "tones.danger" : "tones.success")}
-            title={shown.text}
-            action={shown.reload ? <ReloadButton label={t("reload")} /> : null}
-          />
-        )}
-      </div>
+    <>
+      {shown === null || (shown.tone === "status" && !shown.foot) ? null : (
+        <FootNotice
+          tone={shown.tone === "alert" ? "danger" : "success"}
+          toneLabel={t(shown.tone === "alert" ? "tones.danger" : "tones.success")}
+          title={shown.text}
+          action={shown.reload ? <ReloadButton label={t("reload")} /> : null}
+          dismissLabel={t("dismiss")}
+          {...(shown.reload ? {} : { onDismiss: () => setNotice(null) })}
+        />
+      )}
       {latest > saved.number && !shown?.reload ? (
-        <Notice
+        <FootNotice
           tone="danger"
           toneLabel={t("tones.danger")}
           title={t("conflict")}
@@ -873,7 +865,7 @@ export function PageEditor({
         />
       ) : null}
       {recovered ? (
-        <Notice
+        <FootNotice
           toneLabel={t("tones.info")}
           title={t("recovered")}
           action={
@@ -884,7 +876,7 @@ export function PageEditor({
         />
       ) : null}
       {other === undefined ? null : (
-        <Notice
+        <FootNotice
           tone="warning"
           toneLabel={t("tones.warning")}
           title={
@@ -902,20 +894,11 @@ export function PageEditor({
           }
         />
       )}
-      {ahead && comparing ? (
-        <PublishedChanges
-          client={client}
-          pageId={page.id}
-          version={live}
-          written={now.written}
-          unsaved={dirty}
-          widgets={sources.widgets}
-          datasets={sources.datasets}
-          models={models}
-        />
-      ) : null}
+      {behind === null || view !== "preview" ? null : (
+        <FootNotice tone="warning" toneLabel={t("tones.warning")} title={t(`behind.${behind}`)} />
+      )}
       {idle.length === 0 ? null : (
-        <Notice
+        <FootNotice
           tone="warning"
           toneLabel={t("tones.warning")}
           title={filtersText("idle", {
@@ -926,9 +909,9 @@ export function PageEditor({
           })}
         >
           {filtersText("idleHint")}
-        </Notice>
+        </FootNotice>
       )}
-    </div>
+    </>
   );
 
   return (
@@ -971,6 +954,7 @@ export function PageEditor({
             title={page.name}
             unsaved={dirty}
             saved={saved.number}
+            said={shown?.tone === "status" && !shown.foot ? shown.text : null}
             published={published}
             open={published === null ? null : pageHref(slug, page.slug)}
             comparing={ahead ? comparing : null}
@@ -1160,7 +1144,19 @@ export function PageEditor({
         )}
         <div hidden={view === "model"} className="min-w-0">
           <div className="flex min-w-0 flex-col gap-3 p-3">
-            {notices}
+            <InFoot>{notices}</InFoot>
+            {ahead && comparing ? (
+              <PublishedChanges
+                client={client}
+                pageId={page.id}
+                version={live}
+                written={now.written}
+                unsaved={dirty}
+                widgets={sources.widgets}
+                datasets={sources.datasets}
+                models={models}
+              />
+            ) : null}
             {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
             <div hidden={!showDocument} className="min-w-0">
               <Panel title={t("documentTitle")}>
@@ -1197,11 +1193,6 @@ export function PageEditor({
                     desk.dropOn(isEmpty(desk) ? null : (cell?.dataset.mxCell ?? null));
                   }}
                 >
-                  {behind === null ? null : (
-                    <p role="status" className="pb-2 text-caption text-warning">
-                      {t(`behind.${behind}`)}
-                    </p>
-                  )}
                   <p role="status" className="sr-only">
                     {arranged}
                   </p>

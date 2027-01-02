@@ -16,5 +16,6 @@ A day that is moved by days or by weeks is called by its own date. When a figure
 rate, a distinct count and a snapshot, and against the query.
 
 **Guarded by.** `packages/widget-line-chart/src/component.test.tsx`, `packages/widget-bar-chart/src/component.test.tsx`,
-`packages/widget-combo-chart/src/component.test.tsx`, `packages/widgets-kit/src/contrast-in.test.ts` and
-`apps/web/src/server/title-wholes.test.ts`.
+`packages/widget-combo-chart/src/component.test.tsx`, `packages/widgets-kit/src/contrast-in.test.ts`,
+`apps/web/src/server/title-wholes.test.ts` and `apps/web/e2e/title-of-a-rate.spec.ts`, which works out the
+rate on its own and looks for it in the title.

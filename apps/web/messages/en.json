@@ -3743,6 +3743,7 @@
       "saved": "Saved.",
       "published": "Published. Anyone who can view the page now sees this version.",
       "conflict": "Someone saved another version while you were editing. What you wrote is kept: reload to continue.",
+      "dismiss": "Dismiss",
       "reload": "Reload",
       "notPublishable": "It cannot be published: some references need fixing.",
       "forbidden": "You are not allowed to do this. Using a table requires permission to read it.",

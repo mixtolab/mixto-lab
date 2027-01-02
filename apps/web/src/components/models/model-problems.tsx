@@ -97,7 +97,7 @@ export function ModelProblems({
   return (
     <ul
       aria-label={t("title", { count: problems.length })}
-      className="max-h-32 shrink-0 overflow-y-auto border-b"
+      className="max-h-32 shrink-0 overflow-y-auto"
     >
       {problems.map((problem) => {
         const choice = choiceOf(model, problem);

@@ -384,7 +384,7 @@ export function MeasurePanel({
           <p className="text-caption text-muted-foreground">{t("inUse", { uses })}</p>
         )}
       </div>
-      <div className="sticky bottom-0 flex gap-2 border-t bg-background px-4 py-3">
+      <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-background px-4 py-3">
         <button type="submit" disabled={!build.ok} className={`flex-1 ${buttonPrimary}`}>
           {t(name === null ? "addThis" : "done")}
         </button>

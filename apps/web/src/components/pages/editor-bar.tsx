@@ -13,6 +13,7 @@ export function EditorBar({
   title,
   unsaved,
   saved,
+  said,
   published,
   views,
   open,
@@ -30,6 +31,8 @@ export function EditorBar({
   /** The number of the version that is saved, and that of the published one. */
   saved: number;
   published: number | null;
+  /** What was just done, for whoever does not see the state change. */
+  said: string | null;
   views: ReactNode;
   /** Where the published page is seen; `null` if there is none. */
   open: string | null;
@@ -65,6 +68,7 @@ export function EditorBar({
           </span>
         </>
       }
+      said={said}
       tools={<UndoTools onUndo={onUndo} onRedo={onRedo} />}
       views={views}
     >

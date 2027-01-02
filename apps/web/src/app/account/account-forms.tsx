@@ -259,7 +259,7 @@ export function ProviderRow({
               </p>
             ) : null}
             <button type="submit" disabled={pending} className={buttonDanger}>
-              {t("removeConfirm", { name: title })}
+              <span className="min-w-0 truncate">{t("removeConfirm", { name: title })}</span>
             </button>
           </form>
         ) : (

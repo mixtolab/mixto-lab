@@ -91,7 +91,7 @@ export function BrowserWait({
       </p>
       <div className={`flex flex-wrap gap-2${running ? "" : " invisible"}`}>
         <a href={waiting.target} className={buttonSecondary}>
-          {t("again", { name })}
+          <span className="min-w-0 truncate">{t("again", { name })}</span>
         </a>
         <Link
           href={waiting.back}

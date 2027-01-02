@@ -55,7 +55,7 @@ export function AppUpdateBox({ update }: { update: AppUpdate }) {
         {/* The same height while it arrives and when it is here: nothing moves under whoever is reading. */}
         <div className="-mx-3 mt-3 border-t px-3 pt-3">
           {percent === null ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {/* A plain link: the app reads where it goes and restarts, and the page never leaves. */}
               <a href={RESTART_APP} className={`${buttonPrimary} flex-1`}>
                 {t("now")}

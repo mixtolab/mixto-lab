@@ -34,7 +34,8 @@ export function usePageStatus(
   const { locale, words, weekStart, timeZone } = format.environment;
   const period = pagePeriod(page.variables);
   if (timeZone === undefined || (period === null && !page.widgets.some((w) => w.hasData))) {
-    return null;
+    // The return to the page values goes in this line: with something to change, it has its place.
+    return page.variables.length > 0 ? BLANK : null;
   }
   if (now === null) return BLANK;
   const parts: string[] = [];

@@ -3743,6 +3743,7 @@
       "saved": "Guardado.",
       "published": "Publicada. Quien puede ver la página ya ve esta versión.",
       "conflict": "Alguien guardó otra versión mientras editabas. Lo que escribiste se conserva: recarga para seguir.",
+      "dismiss": "Cerrar aviso",
       "reload": "Recargar",
       "notPublishable": "No se puede publicar: hay referencias que arreglar.",
       "forbidden": "No tienes permiso para esto. Usar una tabla pide poder leerla.",

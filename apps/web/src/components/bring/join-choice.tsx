@@ -283,7 +283,7 @@ function ByHand({
                 ? t("repeated")
                 : found(proposal)}
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="submit"
           disabled={proposal === null || proposal.one === null}
