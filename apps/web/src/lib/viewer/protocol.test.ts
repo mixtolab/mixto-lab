@@ -82,6 +82,9 @@ describe("el protocolo de datos", () => {
       needs_saved_copy: true,
       nothing_kept: true,
       missing_field: true,
+      period_split: true,
+      detail_not_available: true,
+      model_cannot_answer: true,
       source_cannot_group: true,
       query_order_not_kept: true,
       formula_not_in_source: true,
@@ -121,6 +124,13 @@ describe("el protocolo de datos", () => {
       { widget: "a", status: "error", code: "conflict", cause: "saved_copy_missing" },
       { widget: "a", status: "error", code: "conflict", cause: "needs_saved_copy" },
       { widget: "a", status: "error", code: "validation_failed", cause: "missing_field" },
+      {
+        widget: "a",
+        status: "error",
+        code: "validation_failed",
+        cause: "period_split",
+        period: "month",
+      },
       {
         widget: "a",
         status: "error",

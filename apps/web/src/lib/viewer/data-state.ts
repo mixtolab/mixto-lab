@@ -5,6 +5,7 @@ import type {
   DataErrorCause,
   DataShapeCause,
   DataSourceClass,
+  SplitPeriod,
   WidgetDataPart,
   WidgetFormula,
 } from "./protocol";
@@ -51,6 +52,8 @@ export type WidgetDataState =
       readonly sourceClass: DataSourceClass | null;
       /** With `missing_field`, which one, if whoever looks edits the page. */
       readonly field?: string;
+      /** With `period_split`, what each of its periods is. */
+      readonly period?: SplitPeriod;
     }
   | { readonly kind: "forbidden" };
 
@@ -79,6 +82,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
     reason: part.sourceClass ? "source" : (part.shapeCause ?? part.cause ?? "internal"),
     sourceClass: part.sourceClass ?? null,
     ...(part.field === undefined ? {} : { field: part.field }),
+    ...(part.period === undefined ? {} : { period: part.period }),
   };
 }
 

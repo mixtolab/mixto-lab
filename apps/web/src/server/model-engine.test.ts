@@ -748,6 +748,10 @@ describe("detalle distinto", () => {
     expect(await reasonOf(ask({ measures: ["presupuesto"], filters: half }))).toBe(
       "grain_not_available",
     );
+    // It says what its data come by, which is what there is to choose whole.
+    await expect(ask({ measures: ["presupuesto"], filters: half })).rejects.toMatchObject({
+      details: { grain: "month" },
+    });
     const whole = [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-31"] }];
     const answer = await ask({ measures: ["presupuesto"], filters: whole });
     const august = budget().filter((row) => row.mes === "2026-08-01");

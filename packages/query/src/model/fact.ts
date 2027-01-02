@@ -85,6 +85,8 @@ export interface Condition {
 export interface Unavailable {
   readonly reason: DataModelErrorCode;
   readonly name: string | null;
+  /** With `grain_not_available`, when a filter splits one of its periods: what each of them is. */
+  readonly grain?: PeriodLevel | undefined;
 }
 
 export interface FactPlan {
@@ -247,8 +249,8 @@ export function planFact(
   const date = factDate(engine, fact);
   const calendar = model.time?.calendar;
   const levels = calendarLevels(model);
-  const refuse = (reason: DataModelErrorCode, name: string | null): never => {
-    throw new Refused({ reason, name });
+  const refuse = (reason: DataModelErrorCode, name: string | null, grain?: PeriodLevel): never => {
+    throw new Refused({ reason, name, grain });
   };
 
   /** The path to a table, with its relationships sound. */
@@ -381,7 +383,9 @@ export function planFact(
       checkValues(filter, found.type, name);
       if (found.ofTime && date !== null) {
         if (found.target.kind === "column" && !alignedWithGrain(engine, date.grain, filter)) {
-          refuse("grain_not_available", name);
+          // Of a level of its own it is not known which days are whole, and none can be asked for.
+          const { grain } = date;
+          refuse("grain_not_available", name, isPeriodLevel(grain) ? grain : undefined);
         }
         if (compared !== null && !keepsGrain(compared, date.grain, model.time ?? null)) {
           refuse("grain_not_available", name);

@@ -51,6 +51,7 @@ import {
   widgetDataVariables,
 } from "@mixto/core";
 import {
+  DATA_MODEL_ERROR_CODES,
   type DataModel,
   type DataModelAnswer,
   type DataModelNotice,
@@ -80,7 +81,10 @@ import {
   DATA_PROTOCOL,
   DATA_SHAPE_CAUSES,
   DATA_SOURCE_CLASSES,
+  type DataErrorCause,
   SET_NOTICES,
+  SPLIT_PERIODS,
+  type SplitPeriod,
   type WidgetDataPart,
   type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
@@ -1054,6 +1058,19 @@ function missingField(error: AppError): string | null {
   return typeof missing === "string" ? missing : null;
 }
 
+/**
+ * Why a model does not answer, when nothing above says it better. It knows why, and asking again gives
+ * the same: it is never said as a failure of its own.
+ */
+function modelCause({
+  details: { reason, grain },
+}: AppError): { cause: DataErrorCause; period?: SplitPeriod } | null {
+  if (!DATA_MODEL_ERROR_CODES.some((code) => code === reason)) return null;
+  if (reason !== "grain_not_available") return { cause: "model_cannot_answer" };
+  const period = SPLIT_PERIODS.find((one) => one === grain);
+  return period ? { cause: "period_split", period } : { cause: "detail_not_available" };
+}
+
 /** `naming`: whoever asks edits the page, and is told which field is missing. */
 export function errorPart(widget: string, error: AppError, naming = false): WidgetDataPart {
   if (error.code === "forbidden") return { widget, status: "forbidden" };
@@ -1071,6 +1088,7 @@ export function errorPart(widget: string, error: AppError, naming = false): Widg
     status: "error",
     code: error.code,
     ...(error.code === "source_error" && sourceClass ? { sourceClass } : {}),
+    ...modelCause(error),
     ...(tooMuchData(error) ? { cause: "too_much_data" } : {}),
     ...(keptCause === undefined ? {} : { cause: keptCause }),
     ...(missing === null ? {} : { cause: "missing_field", ...(naming ? { field: missing } : {}) }),

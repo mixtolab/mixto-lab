@@ -46,7 +46,9 @@ export type DataSourceClass = (typeof DATA_SOURCE_CLASSES)[number];
  * installation's cap of rows, size or memory, and retrying does not change it; or the dataset is
  * only queried saved and has no copy that counts (ADR 0269); or the tables of a model cannot be
  * read in one place without saving them (ADR 0272); or it asks for a field that is no longer there,
- * or that whoever looks cannot see, which are not told apart (ADR 0358).
+ * or that whoever looks cannot see, which are not told apart (ADR 0358). Of a model: the days chosen
+ * take only a part of one of the periods its data come by, its data do not have the detail that is
+ * asked for, or it cannot answer what was asked for some other reason.
  */
 export const DATA_ERROR_CAUSES = [
   "too_much_data",
@@ -54,8 +56,15 @@ export const DATA_ERROR_CAUSES = [
   "needs_saved_copy",
   "nothing_kept",
   "missing_field",
+  "period_split",
+  "detail_not_available",
+  "model_cannot_answer",
 ] as const;
 export type DataErrorCause = (typeof DATA_ERROR_CAUSES)[number];
+
+/** What the data that cannot be split come by, with `period_split`. */
+export const SPLIT_PERIODS = ["week", "month", "quarter", "year"] as const;
+export type SplitPeriod = (typeof SPLIT_PERIODS)[number];
 
 /** The causes of an uncalculated shape that the person reads with its own text (ADR 0226). */
 export const DATA_SHAPE_CAUSES = [
@@ -139,6 +148,8 @@ export type WidgetDataPart =
        * published page does not name what it does not show.
        */
       readonly field?: string | undefined;
+      /** With `period_split`, what each of its periods is. */
+      readonly period?: SplitPeriod | undefined;
       readonly shapeCause?: DataShapeCause | undefined;
     }
   /** Whoever looks cannot see this widget's data. */
@@ -199,6 +210,7 @@ export function parsePart(line: string): WidgetDataPart | null {
     const sourceClass = DATA_SOURCE_CLASSES.find((c) => c === value.sourceClass);
     const shapeCause = DATA_SHAPE_CAUSES.find((c) => c === value.shapeCause);
     const cause = DATA_ERROR_CAUSES.find((c) => c === value.cause);
+    const period = SPLIT_PERIODS.find((p) => p === value.period);
     return {
       widget,
       status: "error",
@@ -206,6 +218,7 @@ export function parsePart(line: string): WidgetDataPart | null {
       ...(sourceClass ? { sourceClass } : {}),
       ...(cause ? { cause } : {}),
       ...(typeof value.field === "string" ? { field: value.field } : {}),
+      ...(period ? { period } : {}),
       ...(shapeCause ? { shapeCause } : {}),
     };
   }

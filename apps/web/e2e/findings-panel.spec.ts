@@ -255,8 +255,12 @@ test("what each time is, and what is told, are chosen on the page, and stay", as
 });
 
 /** The same over a model, with a month chosen above: there is nothing before it in what is asked. */
-async function prepareModel(page: Page, dataset: string): Promise<string> {
-  const created = await page.request.post(`${API}/models`, { data: { name: "Red" } });
+async function prepareModel(
+  page: Page,
+  dataset: string,
+  grain: "month" | "day" = "month",
+): Promise<string> {
+  const created = await page.request.post(`${API}/models`, { data: { name: `Red ${grain}` } });
   expect(created.status(), await created.text()).toBe(201);
   const { id } = (await created.json()) as { id: string };
   const open = await page.request.get(`${API}/models/${id}/draft`);
@@ -267,7 +271,7 @@ async function prepareModel(page: Page, dataset: string): Promise<string> {
       salas: {
         datasetId: dataset,
         kind: "rows",
-        date: { column: "mes", kind: "local", grain: "month" },
+        date: { column: "mes", kind: "local", grain },
       },
     },
     relations: {},
@@ -360,18 +364,27 @@ async function pageOf(page: Page, model: string, slug: string, from: string, to:
 test("with a month chosen it still says since when, and tells only what is of that month", async ({
   page,
 }) => {
-  const model = await prepareModel(page, await prepare(page));
+  const dataset = await prepare(page);
+  const model = await prepareModel(page, dataset);
   const piece = await pageOf(page, model, "abril", "2026-04-01", "2026-04-30");
   await expect(piece).toContainText("abril de 2026");
   await rowOf(piece, "Sala 1").click();
   await expect(front(piece)).toContainText("Lo más alto de estos 12 meses");
   await expect(front(piece)).toContainText("frente a marzo");
 
-  // Half of it came: its figure is seen, and it is not told against whole months.
-  const half = await pageOf(page, model, "medio", "2026-04-01", "2026-04-15");
+  // Half of it, which only a table with its days can say: its figure is seen, and it is not told
+  // against whole months.
+  const byDay = await prepareModel(page, dataset, "day");
+  const half = await pageOf(page, byDay, "medio", "2026-04-01", "2026-04-15");
   await expect(half).toContainText("abril de 2026");
   await expect(half).toContainText("El período va incompleto: no se compara con lo anterior");
   await expect(half).not.toContainText(/marzo|Lo más alto/);
+
+  // A table with a piece of data a month does not have that half: it says what can be chosen.
+  const split = await pageOf(page, model, "partido", "2026-04-01", "2026-04-15");
+  await expect(split).toContainText("Estos datos vienen por mes");
+  await expect(split).toContainText("Elige meses completos");
+  await expect(split.getByRole("button", { name: "Intentar de nuevo" })).toHaveCount(0);
 
   // Nothing came of it, and the month before is not told in its place.
   const none = await pageOf(page, model, "mayo", "2026-05-01", "2026-05-31");
