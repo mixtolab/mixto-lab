@@ -104,18 +104,18 @@ export function AppShell({
 
       <aside
         data-collapsed={collapsed ? "" : undefined}
-        className={`fixed inset-y-0 left-0 layer-overlay hidden w-16 flex-col border-r bg-sidebar text-foreground md:flex ${
+        className={`fixed inset-y-0 left-0 layer-overlay hidden w-13 flex-col border-r bg-sidebar text-foreground md:flex ${
           collapsed ? "" : "lg:w-54"
         }`}
       >
         <div
-          className={`flex shrink-0 items-center gap-1 px-4 pt-3 pb-1 ${collapsed ? "flex-col" : "flex-col lg:flex-row lg:justify-between"}`}
+          className={`flex shrink-0 items-center gap-1 px-2 pt-3 pb-1 ${collapsed ? "flex-col" : "flex-col lg:flex-row lg:justify-between lg:px-4"}`}
         >
           {collapsed ? (
-            <Logo variant="symbol" className="h-8" />
+            <Logo variant="symbol" className="h-7" />
           ) : (
             <>
-              <Logo variant="symbol" className="h-8 lg:hidden" />
+              <Logo variant="symbol" className="h-7 lg:hidden" />
               <Logo className="hidden h-6 lg:block" />
             </>
           )}
@@ -164,7 +164,7 @@ export function AppShell({
 
       <ShellOfferProvider offer={offer}>
         {/* The header goes outside <main>: «Saltar al contenido» skips it. */}
-        <div className={`md:pl-16 ${collapsed ? "" : "lg:pl-54"}`}>
+        <div className={`md:pl-13 ${collapsed ? "" : "lg:pl-54"}`}>
           <Topbar workspaceSlug={workspace.slug} items={nav} pages={pages} />
           {/* `--mx-sticky-top`: how much the fixed header covers of what also stays at the top. */}
           <main

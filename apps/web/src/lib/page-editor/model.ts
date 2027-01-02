@@ -258,6 +258,8 @@ export interface EditorWidgetType {
   >;
   /** The question it answers for whoever has chosen nothing yet (ADR 0369). */
   readonly starts?: StartDeclaration;
+  /** A new one is compared from the start, if its data has a period to do it with (ADR 0424). */
+  readonly startsCompared?: true;
   /** A control that returns variables to the page value (its `clear` event). */
   readonly clears?: boolean;
   /** The JSON schema of its options: to autocomplete and for their starting values. */

@@ -6,7 +6,7 @@
  */
 import type { StartingQuestion } from "@mixto/widgets";
 import { columnRole, isDate } from "./column-use";
-import { setComparison } from "./compare-widget";
+import { setComparison, startCompared } from "./compare-widget";
 import { isRecord } from "./document";
 import {
   type BoundField,
@@ -445,7 +445,9 @@ export function startWith(
   const id = list(next.widgets)
     .map((one) => record(one).id)
     .find((one) => !before.has(one));
-  return typeof id === "string" ? { document: next, id } : null;
+  if (typeof id !== "string") return null;
+  const source = datum.kind === "column" ? { dataset: datum.dataset } : { model: datum.model };
+  return { document: startCompared(next, id, type, source), id };
 }
 
 // ── One that becomes another ───────────────────────────────────────────────────────────

@@ -854,7 +854,7 @@ export function PageEditor({
   };
 
   const notices = (
-    <div className="flex flex-col gap-3 empty:hidden">
+    <div className="flex flex-col gap-3 not-has-[>:not(:empty)]:hidden">
       <div ref={noticeArea} className="scroll-mt-20 empty:hidden">
         {shown === null ? null : (
           <Notice
@@ -1160,7 +1160,7 @@ export function PageEditor({
           />
         )}
         <div hidden={view === "model"} className="min-w-0">
-          <div className="flex min-w-0 flex-col gap-3 p-3 lg:p-4">
+          <div className="flex min-w-0 flex-col gap-3 p-3">
             {notices}
             {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
             <div hidden={!showDocument} className="min-w-0">

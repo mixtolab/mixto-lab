@@ -325,7 +325,7 @@ function heightsOf({ minSizes }: EditorWidgetType, now: number): number[] {
 }
 
 const Section = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-col gap-3 p-4">{children}</div>
+  <div className="flex flex-col gap-3 p-4 md:gap-2 md:py-3">{children}</div>
 );
 
 /** Its name is always seen, so that at a glance it is known what can be changed. */
@@ -351,7 +351,7 @@ function Folding({
           id={id}
           aria-expanded={open}
           aria-controls={open ? `${id}-body` : undefined}
-          className="flex min-h-control w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+          className="flex min-h-control w-full items-center justify-between gap-2 px-4 py-2 text-left md:py-1 hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
           onClick={() => opened.toggle(name)}
         >
           {title}
@@ -362,7 +362,7 @@ function Folding({
         </button>
       </h3>
       {open ? (
-        <div id={`${id}-body`} className="flex flex-col gap-3 px-4 pt-1 pb-4">
+        <div id={`${id}-body`} className="flex flex-col gap-3 px-4 pt-1 pb-4 md:gap-2 md:pb-3">
           {children}
         </div>
       ) : null}
@@ -618,7 +618,7 @@ function SeriesList({
               onClick={() => setOpen(isOpen ? null : index)}
             />
             {isOpen ? (
-              <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
+              <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3 md:gap-2">
                 {values.map(({ option, value }) => {
                   const { control } = option;
                   if (control.kind !== "values" || !applies(option)) return null;
@@ -703,14 +703,16 @@ function FoldButton({
       type="button"
       aria-expanded={isOpen}
       aria-controls={isOpen ? controls : undefined}
-      className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+      className="flex min-h-touch w-full items-center gap-2 px-3 py-1.5 text-left md:min-h-control hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
       onClick={onClick}
     >
       {mark}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-emphasis">{title}</span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate font-emphasis">{title}</span>
         {detail === null ? null : (
-          <span className="truncate text-caption text-muted-foreground">{detail}</span>
+          <span className="max-w-1/2 shrink-0 truncate text-caption text-muted-foreground">
+            {detail}
+          </span>
         )}
       </span>
       <ChevronDown
@@ -1482,7 +1484,7 @@ function FieldsGrid({
     return alone;
   });
   return (
-    <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+    <div className="grid grid-cols-2 gap-x-2 gap-y-3 md:gap-y-2">
       {shown.map((field, at) => {
         const set = (value: unknown) => onChange(field.key, value, field.control);
         const label = local(field.label);

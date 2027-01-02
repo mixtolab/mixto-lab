@@ -14,7 +14,7 @@ import {
 } from "@mixto/core";
 import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
-import { inColumns, type PlotColumns } from "./columns";
+import { comparesOne, inColumns, type PlotColumns, readBeside } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
 import { halosOf } from "./halo";
 import { addedInView } from "./in-view";
@@ -797,9 +797,11 @@ export function drawableOption(
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
-  // With its figures in columns, what it is compared with is read and not only felt: it goes in the
-  // gray of what is written, which is seen over the fill.
-  const drawn = tones && columns !== undefined ? { ...tones, muted: tones.guide } : tones;
+  // With its figures in columns, or beside that of its only line, what it is compared with is read
+  // and not only felt: it goes in the gray of what is written, which is seen over the fill.
+  const beside = columns === undefined && comparesOne(written.series as readonly unknown[]);
+  const drawn =
+    tones && (beside || columns !== undefined) ? { ...tones, muted: tones.guide } : tones;
   const sideways = barsLie(written);
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...pace,
@@ -807,7 +809,13 @@ export function drawableOption(
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
       ...(tones
-        ? drawPieces(drawDeclared(one, drawn, sideways), tones, columns !== undefined)
+        ? drawPieces(
+            beside && one.compared === true
+              ? readBeside(drawDeclared(one, drawn, sideways))
+              : drawDeclared(one, drawn, sideways),
+            tones,
+            columns !== undefined,
+          )
         : drawDeclared(one)),
     })),
   };

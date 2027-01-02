@@ -276,3 +276,23 @@ describe("where the names of the lines go", () => {
     expect(high + SIZE).toBeLessThanOrEqual(low);
   });
 });
+
+describe("a single line and what it is compared with", () => {
+  const strokes = (series: readonly object[], columns = true) => {
+    const { columns: shared, ...alone } = option(series);
+    return piecesOf(open(columns ? { ...alone, columns: shared } : alone))
+      .filter(({ type }) => type === "ec-polyline")
+      .map(({ style }) => [style.stroke, (style as { opacity?: number }).opacity]);
+  };
+  const own = { data: [1, 3, 2, 4] };
+  const before = { data: [2, 2, 1, 3], compared: true, muted: true };
+
+  it("is read as well on an axis as in columns: its figure goes beside (ADR 0424)", () => {
+    expect(strokes([own, before], false)).toEqual(strokes([own, before]));
+  });
+
+  it("stays quiet when there are several lines, each with its own", () => {
+    const several = [own, before, { data: [4, 4, 4, 4] }, before];
+    expect(strokes(several, false)[1]).not.toEqual(strokes(several)[1]);
+  });
+});

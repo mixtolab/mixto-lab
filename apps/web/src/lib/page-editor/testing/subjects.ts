@@ -164,6 +164,8 @@ export function problems(given: Subject, document: DocumentObject): unknown[] {
     const {
       model: _model,
       slots: _slots,
+      // The server asks for the other period apart, once the page says which one is looked at.
+      compare: _compare,
       currency: _currency,
       ...asked
     } = widget.modelData as {

@@ -27,7 +27,10 @@ import {
   sizesOf,
   toDecimals,
 } from "./columns";
+import type { PeriodName } from "./compared-name";
+import { startsOf } from "./gathered";
 import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
+import { monthsText } from "./period";
 import {
   type FigureTone,
   LONG_NAMES,
@@ -43,7 +46,7 @@ import type { AxesChoice, MarginsChoice, SeriesPart } from "./series";
 
 /** Writes the texts of the figures (`widgets.figures`): the kit does not know the language. */
 export type FigureTranslate = (
-  key: "headline" | "now" | "projection" | "difference" | "rank",
+  key: "headline" | "now" | "projection" | "difference" | "rank" | "inPeriod",
   values?: Record<string, string | number>,
 ) => string;
 /** The same for what every widget says (`widgets.shared`). */
@@ -65,6 +68,8 @@ export interface Contrast extends Measure {
   readonly name: string;
   /** What its line says on its first stretch, and the card beside its value. */
   readonly lead: string;
+  /** Its name is that of some whole months or years: a figure is «in» them. */
+  readonly whole?: boolean | undefined;
   /** The place of its measure in `values`; `null`, the comparison of the query. */
   readonly position: number | null;
 }
@@ -114,7 +119,7 @@ export function contrastsOf(
   main: WidgetResult,
   part: SeriesPart,
   quiet: readonly SeriesPart[],
-  period: { readonly name: string; readonly lead: string } | null,
+  period: PeriodName | null,
   comparable: Writers["comparable"],
 ): readonly Contrast[] {
   const own = measureOf(main, part.slot, part.position);
@@ -377,15 +382,36 @@ export type FiguresView = TableView & StripRows;
 /** The same of several drawings, each with its rows, in the order they were asked for. */
 export type StripsView = TableView & { readonly strips: readonly StripRows[] };
 
-/** The heads of the columns: a day by its number, and the rest as it is written on an axis. */
+/** How the heads are written, when who asks for them knows more than their dates say. */
+export interface HeadsHow {
+  /** They are days one after another. */
+  readonly daily?: boolean | undefined;
+  /** What each date starts, for a few of them or one on its own (`startsOf`). */
+  readonly starts?: ReturnType<typeof startsOf> | undefined;
+  /** The first day of a column over the last one, when one beside the other does not fit. */
+  readonly piled?: boolean | undefined;
+}
+
+/** The years under the months, each one where it starts: repeated, they are read as figures. */
+export const saidOnce = (years: readonly (string | undefined)[]): (string | undefined)[] => {
+  let last: string | undefined;
+  return years.map((year) => {
+    if (year === undefined || year === last) return undefined;
+    last = year;
+    return year;
+  });
+};
+
+/**
+ * The heads of the columns: a day by its number, a date that starts a month or a year as that month
+ * or that year, and the rest as it is written on an axis.
+ */
 export function headsOf(
   { keys, axis }: Pick<TableAsked, "keys" | "axis">,
   groups: readonly ColumnGroup[],
   write: Writers,
   writtenIn: Exclude<WrittenIn, string>,
-  daily = dayByDay(keys),
-  /** The first day of a column over the last one, when one beside the other does not fit. */
-  piled = false,
+  { daily = dayByDay(keys), starts = startsOf(keys), piled = false }: HeadsHow = {},
 ): { readonly heads: readonly PlotHead[]; readonly corner: string | null } {
   const text = write.of(axis);
   const said = (key: unknown) => text(key === "" ? null : key);
@@ -406,7 +432,33 @@ export function headsOf(
         over: calendar.weekdayShort(key),
         full: calendar.full(key),
       })),
-      corner: calendar.months(first, last),
+      corner: monthsText(calendar, first, last),
+    };
+  }
+  if (starts !== null) {
+    const years = (from: number, to: number) => {
+      const [one, other] = [calendar.year(day(from)), calendar.year(day(to))];
+      return one === other ? one : `${one}–${other}`;
+    };
+    if (starts === "year") {
+      const heads = groups.map(({ from, to }) => ({
+        text: years(from, to),
+        full: years(from, to),
+      }));
+      return { heads, corner: null };
+    }
+    const oneYear = calendar.year(first) === calendar.year(last);
+    const unders = saidOnce(groups.map(({ from, to }) => (oneYear ? undefined : years(from, to))));
+    return {
+      heads: groups.map(({ from, to }, at) => ({
+        text: monthsText(calendar, day(from), day(to)),
+        ...(unders[at] === undefined ? {} : { under: unders[at] }),
+        full:
+          from === to
+            ? calendar.month(day(from))
+            : `${monthsText(calendar, day(from), day(to))} ${years(from, to)}`,
+      })),
+      corner: oneYear ? calendar.year(first) : null,
     };
   }
   const full = (from: number, to: number) =>
@@ -422,7 +474,7 @@ export function headsOf(
         text: from === to ? number(from) : `${number(from)}–${number(to)}`,
         full: full(from, to),
       })),
-      corner: calendar.months(first, last),
+      corner: monthsText(calendar, first, last),
     };
   }
   const oneYear = days.every((key) => key.slice(0, 4) === first.slice(0, 4));
@@ -551,7 +603,7 @@ function rowsOf(
       ...(bare && !inPoints ? { unit: t.inPercent } : {}),
       figures: changes.map(({ change, text }) => ({
         text: change === null ? NOTHING : unsigned(text),
-        tone: contrast.key === chosen?.key ? toneOf(change, goodWhen) : "quiet",
+        tone: toneOf(change, goodWhen),
       })),
     });
   }
@@ -611,7 +663,7 @@ export function stripsView(
   const all = rowsIn(rows(keys.map((_, at) => ({ from: at, to: at }))));
   const split = splitOf(room, [...all.map(nameOf), ...beside], table.margins);
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
-    headsOf(table, given, write, environment, daily, piled);
+    headsOf(table, given, write, environment, { daily, piled });
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,
@@ -624,6 +676,7 @@ export function stripsView(
           Math.max(
             room.widthOf(heads[at]?.text ?? ""),
             room.widthOf(heads[at]?.over ?? ""),
+            room.widthOf(heads[at]?.under ?? ""),
             ...written.map((row) => room.widthOf(row.figures[at]?.text ?? "")),
           ),
         );

@@ -3,6 +3,7 @@ import { checkChartOption } from "@mixto/charts";
 import { factoryTheme } from "@mixto/core";
 import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { Headline } from "@mixto/widgets-kit/headline";
 import { seriesFields, seriesOption } from "@mixto/widgets-kit/series";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -377,6 +378,61 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
     expect(drawn({}).tooltip).toEqual({ trigger: "axis" });
   });
 
+  it("the figure goes with everything it is compared with, and says each one (ADR 0424)", () => {
+    const year: WidgetResult = {
+      ...compared,
+      slots: { axis: ["dia"], values: ["venta", "tickets"] },
+      comparison: {
+        ...compared.comparison,
+        measures: ["venta", "tickets"],
+        values: [
+          ["8", 1],
+          ["15", 1],
+          ["9", 1],
+        ],
+        against: { kind: "previous_year" },
+        periods: {
+          current: { from: "2026-01-01", to: "2026-12-31" },
+          comparison: { from: "2025-01-01", to: "2025-12-31" },
+        },
+      },
+    } as unknown as WidgetResult;
+    const given = { headline: "total", names: ["Sales", "Goal"], styles: ["solid", "target"] };
+    const html = plain(render("en", { main: year, extra: {} }, given));
+    expect(html).toContain("Sales, 2 mar 20 15 in 2025 +5 · +33,3");
+    expect(html).toContain("4 Goal");
+    // What each stroke is and the dates of the other period are already said there.
+    expect(html).not.toContain("Compared");
+    expect(html.match(/Goal/g)).toHaveLength(1);
+  });
+
+  it("a name that the title already says is not said twice", () => {
+    const html = (title: string) =>
+      plain(
+        renderToStaticMarkup(
+          <Headline
+            title={title}
+            summary={{
+              name: "Sales",
+              when: "2026",
+              single: false,
+              value: 30,
+              text: String,
+              base: null,
+              amount: null,
+              change: null,
+              tone: "plain",
+              partial: false,
+            }}
+            t={(_, values) => `${values?.name}, ${values?.when}`}
+            shared={(key) => key}
+          />,
+        ),
+      );
+    expect(html("sales ")).toBe("2026 30");
+    expect(html("How it goes")).toBe("Sales, 2026 30");
+  });
+
   it("the words: what it is compared with is called as it was written", () => {
     const html = plain(
       render("en", { main: compared, extra: {} }, { headline: "total", comparedName: "Plan" }),
@@ -388,7 +444,7 @@ describe("what whoever builds the page changes on screen (version 6, ADR 0339)",
   it("the sample beside the figure is as its line: the same color and the same dashes", () => {
     const html = (more: object) =>
       render("en", { main: compared, extra: {} }, { headline: "total", ...more });
-    expect(html({})).toContain("bg-chart-muted");
+    expect(html({})).toContain("bg-chart-guide");
     expect(html({ comparedColor: "chart3" })).toContain("bg-chart-3");
     expect(html({ comparedColor: "chart3", comparedStroke: "dashed" })).toContain(
       "border-dashed border-chart-3",

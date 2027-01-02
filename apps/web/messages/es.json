@@ -3365,6 +3365,7 @@
       "projection": "Proyección",
       "total": "total",
       "headline": "{name}, {when}",
+      "inPeriod": "{value} en {name}",
       "against": {
         "previous_period": "anterior",
         "previous_year": "año anterior",

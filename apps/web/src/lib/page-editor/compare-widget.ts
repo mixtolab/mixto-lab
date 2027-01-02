@@ -3,7 +3,8 @@
  * look at (ADR 0430): what its panel reads and writes. It is the same for a dataset and for a model; only
  * where the period comes from is different.
  */
-import type { SHIFT_UNITS } from "@mixto/core";
+import { type GroupEntry, groupField, type SHIFT_UNITS } from "@mixto/core";
+import { isDate } from "./column-use";
 import { isRecord, toCurrentVersion } from "./document";
 import { parameterVariable, periodParameters } from "./insert-widget";
 import type {
@@ -149,6 +150,57 @@ export function setSamePoint(document: DocumentObject, id: string, on: boolean):
     const { until: _until, ...rest } = record(bound.compare);
     bound.compare = on ? { ...rest, until: "same_point" } : rest;
   });
+}
+
+/**
+ * What a new widget of the page is compared with: what a control of the page says; without one, what
+ * the last widget that compares does, so that the page speaks of one other period; and the first of
+ * all, the year before, which has the same seasons.
+ */
+function pageAgainst(document: DocumentObject, id: string): Against {
+  const control = Object.entries(record(document.variables)).find(
+    ([, variable]) => record(variable).type === "comparison",
+  );
+  if (control !== undefined) return { kind: "variable", name: control[0] };
+  const others = list(document.widgets).map(record);
+  const known = others.flatMap((widget) => {
+    const against = widget.id === id ? null : againstOf(widget);
+    return against === null || against === "other" ? [] : [against];
+  });
+  return known.at(-1) ?? { kind: "previous_year" };
+}
+
+/**
+ * A widget that has just been born, compared if its type starts that way (ADR 0424) and its data has
+ * a period to do it with. Over a dataset, the date it goes by has to be that of the period: with
+ * another one the rows of the two periods cannot be paired, and the chart would come out failed.
+ */
+export function startCompared(
+  document: DocumentObject,
+  id: string,
+  type: EditorWidgetType,
+  source: { readonly dataset: EditorDataset } | { readonly model: EditorModel },
+): DocumentObject {
+  const widget = widgetIn(document, id);
+  if (type.startsCompared !== true || type.data?.compare !== true || widget === null) {
+    return document;
+  }
+  const against = pageAgainst(document, id);
+  if ("model" in source) {
+    if (missingInModel(widget, source.model) === "date") return document;
+    if (list(record(widget.modelData).measures).length === 0) return document;
+    return setSamePoint(setComparison(document, id, null, against), id, true);
+  }
+  const { dataset } = source;
+  const period = comparedPeriod(type, widget, dataset);
+  if (period === null) return document;
+  const column = periodParameters(dataset).find(({ name }) => name === period)?.column;
+  const grouped = list(record(record(widget.data).shape).groupBy) as readonly GroupEntry[];
+  const dates = grouped
+    .map(groupField)
+    .filter((name) => dataset.columns.some((one) => one.name === name && isDate(one)));
+  if (dates.some((name) => name !== column)) return document;
+  return setSamePoint(setComparison(document, id, dataset, against, period), id, true);
 }
 
 // ── The sets ───────────────────────────────────────────────────────────────────────────

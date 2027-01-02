@@ -318,6 +318,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         ),
         clears: version.events.clear !== undefined,
         ...(version.starts === undefined ? {} : { starts: version.starts }),
+        ...(version.startsCompared === true ? { startsCompared: true as const } : {}),
         optionSchema,
       },
     ];

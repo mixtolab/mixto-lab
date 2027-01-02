@@ -379,6 +379,7 @@ const wider = (slots: Readonly<Record<string, SlotDeclaration>>) =>
  */
 const v7: WidgetVersion = {
   ...v6,
+  startsCompared: true,
   // A strip also goes in a narrow column, one figure under the other.
   size: {
     phone: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },

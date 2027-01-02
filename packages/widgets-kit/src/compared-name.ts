@@ -39,6 +39,8 @@ export function comparedName(
 export interface PeriodName {
   readonly name: string;
   readonly lead: string;
+  /** Its name is that of some whole months or years: a figure is «in» them. */
+  readonly whole?: boolean | undefined;
 }
 
 /** Writes what the query compares with (`widgets.figures.against`). */
@@ -49,7 +51,8 @@ export type WriteAgainst = (
 
 /**
  * `null` if the result compares nothing, or could not. What whoever builds the page wrote (`called`)
- * is what it is called everywhere.
+ * is what it is called everywhere. Whole months or a whole year are called by their name, which is
+ * as short as «previous year» and says which one.
  */
 export function periodName(
   main: WidgetResult,
@@ -68,6 +71,8 @@ export function periodName(
     return { name: before, lead: before };
   }
   const dates = showPeriods ? comparison.periods?.comparison : null;
+  const named = dates ? write.period(dates.from, dates.to) : null;
+  if (named?.whole) return { name: named.text, lead: named.text, whole: true };
   // Of another year it says which: the same days of two years would read the same.
   const now = comparison.periods?.current.from.slice(0, 4);
   const range = dates
@@ -116,7 +121,8 @@ export function comparedNames(
 
 /**
  * The dates of the two periods that are compared, short: «1–28 oct» and «1–28 sept». Each with its
- * year if without it they would read the same or are of two years. `null` without both periods.
+ * year if without it they would read the same or are of two years; and by their names, «2026» and
+ * «2025», if both are whole. `null` without both periods.
  */
 export function periodNames(
   main: WidgetResult,
@@ -126,6 +132,8 @@ export function periodNames(
   if (comparison === undefined || "failed" in comparison) return null;
   if (!comparison.periods?.comparison) return null;
   const { current, comparison: other } = comparison.periods;
+  const [one, before] = [current, other].map(({ from, to }) => write.period(from, to));
+  if (one?.whole && before?.whole) return { current: one.text, compared: before.text };
   const year = (day: string) => day.slice(0, 4);
   const withYear = new Set([current.from, current.to, other.from, other.to].map(year)).size > 1;
   return {

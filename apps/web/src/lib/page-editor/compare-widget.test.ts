@@ -27,6 +27,7 @@ import type {
   EditorParameter,
 } from "./model";
 import { initialModelChoice, modelFieldsFor, withField } from "./model-widget";
+import { type Datum, startWith } from "./place-field";
 import { widgetIn } from "./widget-options";
 
 const registry = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
@@ -334,5 +335,97 @@ describe("comparing a widget over a dataset", () => {
     expect(againstOf({ data: { compare: { against: { kind: "rule", name: "r" } } } })).toBe(
       "other",
     );
+  });
+});
+
+describe("a new widget that starts compared (ADR 0424)", () => {
+  const dated = (column: string): EditorDataset => ({
+    id: "0197a000-0000-7000-8000-0000000000d1",
+    name: "Runs",
+    columns: [
+      { name: "day", type: "date", label: null },
+      { name: "serviced", type: "date", label: null },
+      { name: "hours", type: "decimal", label: null },
+    ] as unknown as EditorDataset["columns"],
+    parameters: [
+      {
+        name: "stretch",
+        type: "date_range",
+        itemType: null,
+        needsValue: false,
+        hasDefault: true,
+        default: { kind: "fixed", from: "2026-01-01", to: "2026-01-31" },
+        column,
+        label: null,
+        choices: [],
+      } as EditorParameter,
+    ],
+  });
+  const born = (
+    type: string,
+    source: EditorDataset | EditorModel,
+    document: DocumentObject,
+    column = "hours",
+  ) => {
+    const datum: Datum =
+      "fields" in source
+        ? { kind: "model", model: source, field: source.fields.find(isFigure) as EditorModelField }
+        : {
+            kind: "column",
+            dataset: source,
+            column: source.columns.find(
+              ({ name }) => name === column,
+            ) as EditorDataset["columns"][number],
+          };
+    const made = startWith(document, typeOf(type), datum, "A chart", TYPES, undefined);
+    if (made === null) throw new Error(type);
+    return { ...made, widget: widgetIn(made.document, made.id) };
+  };
+  const isFigure = (field: EditorModelField) => field.role === "measure";
+  const page = () => emptyPageDocument("Machines");
+
+  it("takes the year before, up to the same point, over a dataset and over a model", () => {
+    for (const source of [dated("day"), MODEL]) {
+      for (const type of ["line-chart", "kpi-row", "kpi-card"]) {
+        const { widget, document } = born(type, source, page());
+        expect([type, againstOf(widget)]).toEqual([type, { kind: "previous_year" }]);
+        expect(stopsAtSamePoint(widget)).toBe(true);
+        const checked = validatePageWidgets(document, registry);
+        expect(checked.ok ? [] : checked.problems).toEqual([]);
+      }
+    }
+  });
+
+  it("is compared with what the page already is: its control, or the last one that compares", () => {
+    const first = born("line-chart", MODEL, page());
+    const shifted = setComparison(first.document, first.id, null, STARTING_SHIFT);
+    expect(againstOf(born("kpi-row", MODEL, shifted).widget)).toEqual(STARTING_SHIFT);
+    const controlled = {
+      ...shifted,
+      variables: { before: { type: "comparison", label: "Against", default: null } },
+    } as DocumentObject;
+    expect(againstOf(born("kpi-row", MODEL, controlled).widget)).toEqual({
+      kind: "variable",
+      name: "before",
+    });
+  });
+
+  it("is not when it would fail: no period, no date, or a date that is not of the period", () => {
+    const { parameters: _none, ...alone } = dated("day");
+    expect(againstOf(born("line-chart", { ...alone, parameters: [] }, page()).widget)).toBeNull();
+    // The date that is proposed is that of the period; the one somebody brings may be another.
+    expect(againstOf(born("line-chart", dated("serviced"), page()).widget)).not.toBeNull();
+    expect(
+      againstOf(born("line-chart", dated("serviced"), page(), "serviced").widget),
+    ).not.toBeNull();
+    expect(againstOf(born("line-chart", dated("serviced"), page(), "day").widget)).toBeNull();
+    // A total goes by no date: there is nothing that could not be paired.
+    expect(againstOf(born("kpi-row", dated("serviced"), page()).widget)).not.toBeNull();
+    const dateless = { ...MODEL, fields: MODEL.fields.filter(({ name }) => name !== "date") };
+    expect(againstOf(born("kpi-row", dateless, page()).widget)).toBeNull();
+  });
+
+  it("is not in the types that do not ask for it", () => {
+    expect(againstOf(born("table", MODEL, page()).widget)).toBeNull();
   });
 });

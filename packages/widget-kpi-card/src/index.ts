@@ -160,6 +160,7 @@ export const widget: WidgetDefinition = {
     4: {
       ...v3,
       starts: { question: "figure" },
+      startsCompared: true,
       options: OPTIONS_V3.extend({ smooth: z.boolean().default(true) }),
       optionLabels: { ...v3.optionLabels, smooth: t("Minigráfico curvo", "Curved sparkline") },
       askOnAdd: { ...v3.askOnAdd, trend: ["accent", "smooth"] },
