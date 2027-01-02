@@ -1235,3 +1235,11 @@ export function roundAsWritten(value: number, decimals: number): number {
   const read = Number(writer.format(value));
   return read === 0 ? 0 : read;
 }
+
+/** The significant digits of a number that a computer keeps whole: what goes after them is noise. */
+const SURE_DIGITS = 15;
+
+/** A number without the noise of its arithmetic: 0.1 + 0.2 is 0.3. */
+export function withoutNoise(value: number): number {
+  return Number(value.toPrecision(SURE_DIGITS));
+}

@@ -23,6 +23,7 @@ import {
   sameMagnitude,
   VALUE_FORMAT_KINDS,
   type ValueFormat,
+  withoutNoise,
   writtenNumbers,
 } from "./format";
 
@@ -810,6 +811,13 @@ describe("el número como queda escrito (ADR 0184)", () => {
     expect(roundAsWritten(Number.NaN, 1)).toBeNaN();
     expect(roundAsWritten(0.25, 101)).toBe(0.25);
     expect(roundAsWritten(0.25, 1.5)).toBe(0.25);
+  });
+
+  it("takes the noise of its arithmetic off a number, and nothing that it brings", () => {
+    expect(withoutNoise(0.1 + 0.2)).toBe(0.3);
+    expect(withoutNoise(1.005 * 100)).toBe(100.5);
+    expect(withoutNoise(-1234567.891)).toBe(-1234567.891);
+    expect(withoutNoise(0)).toBe(0);
   });
 });
 

@@ -3,7 +3,12 @@
  * under the other: with those of each value, 1.1 over 0.979 does not say which one is larger. A list of
  * names with their figure is a column too (ADR 0474).
  */
-import { DATASET_COLUMN_MAX_DECIMALS, resolveFormat, roundAsWritten } from "@mixto/core/format";
+import {
+  DATASET_COLUMN_MAX_DECIMALS,
+  resolveFormat,
+  roundAsWritten,
+  withoutNoise,
+} from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
 import type { ValueForm } from "./choices";
 import { decimalsIn } from "./columns";
@@ -11,13 +16,11 @@ import { abbreviates, oneForm, toNumber, type Writers } from "./numbers";
 
 /** Of a figure that comes out of a division, as when it is written alone (ADR 0261). */
 const SHORT_DECIMALS = 2;
-/** The significant digits of a number that a computer keeps whole: what goes after them is noise. */
-const SURE_DIGITS = 15;
 
 /** The decimals a value needs to be written whole, without the zeros that end it. */
 function brought(value: unknown): number {
   if (Number.isInteger(value)) return 0;
-  if (typeof value === "number") return decimalsIn([Number(value.toPrecision(SURE_DIGITS))]);
+  if (typeof value === "number") return decimalsIn([withoutNoise(value)]);
   const [, decimals = ""] = /\.(\d+)$/.exec(String(value).trim()) ?? [];
   return decimals.replace(/0+$/, "").length;
 }
