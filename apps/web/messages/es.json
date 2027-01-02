@@ -3243,12 +3243,44 @@
         "resetLabel": "Volver todos los filtros a los valores de la página"
       }
     },
+    "parts": {
+      "name": "Parte",
+      "others": "Otras",
+      "rest": "{name} ({count})",
+      "gone": "Ya no están",
+      "nothing": "No hay ninguna parte mayor que cero.",
+      "up": "Más subió",
+      "down": "Más bajó",
+      "largest": "La mayor",
+      "half": "{count, plural, one {Hace la mitad} other {Hacen la mitad}}",
+      "over": "Sobre {value}",
+      "under": "Bajo {value}",
+      "of": "{count} de {total}",
+      "rose": "Subió",
+      "fell": "Bajó",
+      "same": "Sin cambio",
+      "both": "{amount} · {percent}",
+      "was": "{share} (era {before})",
+      "ofPart": "De {name}",
+      "inPart": "{name}, {part}",
+      "ofRise": "De todo lo que subió",
+      "ofFall": "De todo lo que bajó",
+      "overIt": "Sobre eso",
+      "underIt": "Bajo eso",
+      "parts": "Partes",
+      "skipped": "Sin valor o en cero",
+      "inside": "Dentro de {name}",
+      "changesBy": "Mayores cambios por {name}",
+      "changes": "Mayores cambios",
+      "largestBy": "Los mayores por {name}",
+      "largestOnes": "Los mayores",
+      "belowZero": "{count, plural, one {No se dibuja, se resta} other {No se dibujan, se restan}}",
+      "sortBy": "Ordenar por {name}",
+      "fewer": "Ver menos"
+    },
     "donut": {
       "label": "Las partes de un total",
-      "labelApart": "La cifra de cada parte",
-      "legend": "{value} · {share}",
-      "skipped": "{count, plural, one {# fila sin un valor mayor que cero no se dibuja.} other {# filas sin un valor mayor que cero no se dibujan.}}",
-      "nothing": "No hay ninguna parte mayor que cero."
+      "labelApart": "La cifra de cada parte"
     },
     "heatmap": {
       "label": "Una medida en el cruce de dos dimensiones",

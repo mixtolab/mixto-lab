@@ -14,7 +14,47 @@ const NOTICE = "notice";
 /** It only joins names that come from the data. */
 const DATA = "data";
 
+/** The words of the widgets that draw parts, which are the same for all of them (ADR 0405). */
+const OF_PARTS: Readonly<Record<string, string>> = {
+  nothing: NOTICE,
+  name: NOTICE,
+  sortBy: NOTICE,
+  fewer: NOTICE,
+  belowZero: NOTICE,
+  rest: DATA,
+  inPart: DATA,
+  both: DATA,
+  others: "restName",
+  gone: "goneName",
+  up: "facts.name",
+  down: "facts.name",
+  largest: "facts.name",
+  half: "facts.name",
+  over: "facts.name",
+  under: "facts.name",
+  of: "facts.detail",
+  inside: "withinName",
+  changes: "withinName",
+  changesBy: "withinName",
+  largestOnes: "withinName",
+  largestBy: "withinName",
+  rose: "cardChange",
+  fell: "cardChange",
+  same: "cardChange",
+  was: "cardShare",
+  ofPart: "cardShare",
+  overIt: "cardShare",
+  underIt: "cardShare",
+  ofRise: "cardPart",
+  ofFall: "cardPart",
+  parts: "showCard",
+  skipped: "showCard",
+};
+/** Which widgets say them. */
+const PARTS: readonly string[] = ["donut"];
+
 const WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  donut: { ...OF_PARTS, label: NOTICE, labelApart: NOTICE },
   heatmap: {
     label: NOTICE,
     repeated: NOTICE,
@@ -91,7 +131,6 @@ const PENDING: readonly string[] = [
   "bullet-chart",
   "combo-chart",
   "declarative-chart",
-  "donut",
   "findings",
   "goal-gauge",
   "kpi-card",
@@ -106,8 +145,11 @@ const PENDING: readonly string[] = [
 
 const types = editorWidgetTypes(buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false }));
 const written: Readonly<Record<string, unknown>> = messages.widgets;
-const wordsOf = (type: string) =>
-  written[type.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())];
+const wordsOf = (type: string): object | undefined => {
+  const found = written[type.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())];
+  if (typeof found !== "object" || found === null) return undefined;
+  return PARTS.includes(type) ? { ...messages.widgets.parts, ...found } : found;
+};
 const own = types.filter(({ type }) => wordsOf(type) !== undefined).map(({ type }) => type);
 
 describe("the words of a widget", () => {

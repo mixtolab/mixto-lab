@@ -64,23 +64,35 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
 
   const donut = chart("Share");
   let panel = await configure("Share", "Dona");
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
-  await panel.getByRole("textbox", { name: "Texto bajo el total" }).fill("Ventas");
+  const unfold = (section: string) =>
+    panel.getByRole("button", { name: section, exact: true }).click();
+  await unfold("Total");
+  const name = panel.getByRole("textbox", { name: "Nombre", exact: true });
+  await name.fill("Ventas");
   await expect(donut.getByText("Ventas", { exact: true })).toBeVisible();
   // Emptied, it says «Total» again.
-  await panel.getByRole("textbox", { name: "Texto bajo el total" }).fill("");
+  await name.fill("");
   await expect(donut.getByText("Total", { exact: true })).toBeVisible();
-  await panel.getByRole("textbox", { name: "Texto bajo el total" }).fill("Ventas");
-  // Without a hole there is no middle to configure.
-  await panel.getByRole("button", { name: "Entera", exact: true }).click();
-  await expect(panel.getByRole("textbox", { name: "Texto bajo el total" })).toHaveCount(0);
-  await expect(donut.getByText("Ventas", { exact: true })).toHaveCount(0);
-  await panel.getByRole("button", { name: "Dona", exact: true }).click();
+  await name.fill("Ventas");
+  // One made before keeps its colors, its columns and nothing said above.
+  const parts = donut.getByRole("table");
+  await expect(parts.getByRole("row").nth(1)).toContainText("%");
+  await expect(donut.getByText("Hacen la mitad")).toHaveCount(0);
+  await unfold("Lo que se dice arriba");
+  await panel.getByRole("button", { name: "Agregar cifra", exact: true }).click();
+  await expect(donut.getByText("La mayor", { exact: true })).toBeVisible();
+  // Without a middle, the whole is the first thing said above.
+  await unfold("Forma");
+  const shape = panel.getByRole("combobox", { name: "Forma" });
+  await shape.selectOption({ label: "Entera" });
+  await expect(donut.locator('[data-hoop="pie"]')).toBeVisible();
   await expect(donut.getByText("Ventas", { exact: true })).toBeVisible();
-  await expect(donut.getByRole("list")).toBeVisible();
+  await shape.selectOption({ label: "Anillo" });
+  await expect(donut.locator('[data-hoop="donut"]')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("donut.png") });
-  await panel.getByLabel("Lista de partes", { exact: true }).click();
-  await expect(donut.getByRole("list")).toHaveCount(0);
+  await unfold("Tabla");
+  await panel.getByLabel("Mostrar la tabla", { exact: true }).click();
+  await expect(parts).toHaveCount(0);
 
   const treemap = chart("Areas");
   panel = await configure("Areas", "Árbol de rectángulos");
@@ -91,8 +103,6 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
 
   const heatmap = chart("Crossing");
   panel = await configure("Crossing", "Mapa de calor");
-  const unfold = (section: string) =>
-    panel.getByRole("button", { name: section, exact: true }).click();
   await unfold("Cifras de arriba");
   // One made before keeps what it said: no figures, no summary and no totals.
   const crossing = heatmap.getByRole("table");

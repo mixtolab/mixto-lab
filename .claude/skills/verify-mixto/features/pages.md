@@ -159,9 +159,10 @@ widgets is drawn or says what state it is in.
   `clic rol=button nombre=@widgets.table.onlySelected`.
 
 - **Composition and relationship.** The page of `e2e/composicion.ts` (the dataset of sales by zone,
-  channel and store, and the five widgets), created through the API. The charts are drawn on canvas:
-  what is read is the figure, the cell's text and the screenshot.
-  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=figure nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=figure nombre=@widgets.treemap.label + ver rol=figure nombre=@widgets.scatter.label + captura nombre-de-archivo=composicion`.
+  channel and store, and the five widgets), created through the API. The donut is an image with its
+  table, both with the same name. The rest are drawn on canvas: what is read is the figure, the cell's
+  text and the screenshot.
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=img nombre=@widgets.donut.label + ver dentro-rol=region "dentro-nombre=<título de la dona>" texto=Total + ver rol=figure nombre=@widgets.treemap.label + ver rol=figure nombre=@widgets.scatter.label + captura nombre-de-archivo=composicion`.
   The quadrant count goes under the scatter: `ver "texto=Estrellas: 2 puntos"`, if the page names the
   top right one that way (the key has a plural: look for it written out). With `--telefono`, each one
   full width. That the treemap says the share of the total and not the value (`labels: "share"`) is

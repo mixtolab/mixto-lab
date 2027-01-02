@@ -997,9 +997,6 @@ importers:
 
   packages/widget-donut:
     dependencies:
-      '@mixto/charts':
-        specifier: workspace:*
-        version: link:../charts
       '@mixto/core':
         specifier: workspace:*
         version: link:../core
